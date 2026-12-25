@@ -1,9 +1,9 @@
 // Reglas del juego: tiempo, necesidades, acciones y autonomía. Sin nada de pantalla.
 import { MINUTES_PER_SECOND, WAKE_UP, RATES, REST_HOUR, OFFLINE_MAX_HOURS, OFFLINE_CAP, PLAYER_SPEED, NEKO, HOME, YIELD, SOLID,
-  RECIPES, BUILDS, ITEM_NAMES, MAX_CHILDREN, MAX_MEMORIES, MAX_LOGS } from './config.js';
-import { SIGHTS, dist, nearestRiver, resourcesNear, radiusOf, clearSolid, findRoute, walk, freeSpot, screenToWorldDir } from './world.js';
+  RECIPES, BUILDS, ITEM_NAMES, MAX_CHILDREN, MAX_MEMORIES, MAX_LOGS, REGROW } from './config.js';
+import { SIGHTS, dist, nearestRiver, resourcesNear, radiusOf, setAmount, hash, findRoute, walk, freeSpot, screenToWorldDir } from './world.js';
 import { newChild } from './state.js';
-import { isChild, addBond, willHelp, isBedtime, startOrder, closeOrder, updateOrder, satisfy, assignBeds, sizeOf, floorAt, campOf, needsLeft, missingFor, workOn, putDown, deliver, supplyNear, fellTree,
+import { isChild, addBond, willHelp, isBedtime, startOrder, closeOrder, updateOrder, satisfy, assignBeds, sizeOf, phaseOf, inCamp, campOf, needsLeft, missingFor, workOn, putDown, deliver, supplyNear, fellTree,
   jobFor, nextStep, orderAct, drinkAct, bedAct } from './camp.js';
 
 const clamp = v => Math.max(0, Math.min(100, v));
@@ -16,7 +16,11 @@ export function advanceClock(s, minutes) {
   s.minute += minutes;
   while (s.minute >= 1440) {
     s.minute -= 1440; s.day++;
-    for (const r of s.resources) if (r.type === 'berry' || (r.type === 'grass' && !(r.amount < r.max && floorAt(s, r.x, r.y)))) r.amount = r.max; // rebrotan cada día, menos bajo el piso
+    for (const r of s.resources) {
+      if (r.amount < 0) continue; // lo que se quitó no vuelve
+      if (r.type === 'berry' || r.type === 'grass') r.amount = r.max;
+      else if (r.type === 'tree' && r.amount === 0 && hash(r.x * 10, r.y * 10, s.day) < REGROW && !inCamp(s, r) && everyone(s).every(c => dist(c, r) > 3)) setAmount(s, r, r.max);
+    }
   }
 }
 
@@ -50,13 +54,16 @@ export function sleep(s) {
   advanceClock(s, minutes);
   restHours(s, minutes / 60, 100, 100);
   for (const c of [...s.twins, ...s.children]) c.act = null;
-  startOrder(s);
+  s.player.bed = null; startOrder(s);
 }
+// Ya acostado y de noche: toca pasar a la mañana siguiente. De día solo es una siesta.
+export const fallsAsleep = s => !!s.player.bed && s.player.bed.time > 2 && phaseOf(s.minute).id === 'night';
 
 // ---------- Acciones de Otoosan ----------
 const SHORE = 1.2; // a esta distancia de la orilla se alcanza el agua
 export function nearbyTarget(s) {
-  const p = s.player, plans = s.structures.filter(b => b.plan && dist(b, p) - sizeOf(b.type) / 2 < 1.5).sort((a, b) => dist(a, p) - dist(b, p));
+  const p = s.player; if (p.bed) return { kind: 'up', d: 0 };
+  const plans = s.structures.filter(b => b.plan && dist(b, p) - sizeOf(b.type) / 2 < 1.5).sort((a, b) => dist(a, p) - dist(b, p));
   let item = null; for (const o of s.items) { const d = dist(o, p); if (d < 1.4 && (!item || d < item.d)) item = { kind: 'pickup', item: o, d }; }
   if (p.carry) { // con troncos al hombro: entregar, guardar, sumar otro o dejarlos
     const plan = plans.find(b => b.plan.need.wood > 0); if (plan) return { kind: 'give', plan, d: 0 };
@@ -67,6 +74,7 @@ export function nearbyTarget(s) {
   if (plan) return { kind: needsLeft(plan.plan).length ? 'supply' : 'hammer', plan, d: 0 };
   let best = item;
   for (const r of resourcesNear(s, p.x, p.y, 3)) { if (r.amount <= 0) continue; const d = dist(r, p) - radiusOf(r); if (d < 1.5 && (!best || d < best.d)) best = { kind: r.type, r, d }; }
+  if (!item) for (const b of s.structures) if (b.type === 'bed' && !b.plan) { const d = Math.max(0, Math.max(Math.abs(b.x - p.x), Math.abs(b.y - p.y)) - 1); if (d < 0.8 && (!best || d < best.d)) best = { kind: 'bed', bed: b, d }; }
   const w = Math.min(nearestRiver(p.x, p.y).edge, ...s.structures.filter(b => b.type === 'well' && !b.plan).map(b => dist(b, p) - SOLID.well));
   if (w < SHORE && (!best || w < best.d)) return { kind: 'water', d: w };
   return best || (plans[0] ? { kind: 'missing', plan: plans[0], d: 0 } : null);
@@ -75,6 +83,8 @@ export function nearbyTarget(s) {
 export function gather(s) {
   const t = nearbyTarget(s), p = s.player;
   if (!t) return 'Acércate a un árbol, piedra, arbusto, hierba o al río.';
+  if (t.kind === 'up') { p.bed = null; return 'Te levantaste.'; }
+  if (t.kind === 'bed') { p.bed = { b: t.bed, time: 0 }; return phaseOf(s.minute).id === 'night' ? 'Buenas noches…' : 'Te acostaste a descansar. Muévete para levantarte.'; }
   if (t.kind === 'water') { s.inventory.water++; return 'Llenaste un recipiente con agua.'; }
   if (t.kind === 'pickup') { s.items.splice(s.items.indexOf(t.item), 1); p.carry = { type: 'log', n: (p.carry?.n || 0) + 1 }; return `Cargas ${p.carry.n} ${p.carry.n > 1 ? 'troncos' : 'tronco'}.`; }
   if (t.kind === 'putdown') { putDown(s, p); return 'Dejaste los troncos.'; }
@@ -88,12 +98,12 @@ export function gather(s) {
     if (h) { extra = traits(h).strength; add(h, 'energy', -1); add(h, 'social', -4); helped = ` ${h.name} te ayudó.`; }
   }
   if (t.kind === 'tree') {
-    t.r.amount = Math.max(0, t.r.amount - 1 - extra);
+    setAmount(s, t.r, Math.max(0, t.r.amount - 1 - extra));
     if (t.r.amount) return `Talas el árbol.${helped}`;
-    clearSolid(s, t.r); const n = fellTree(s, t.r); return `¡Cayó! ${n > 1 ? `Hay ${n} troncos` : 'Hay un tronco'} en el suelo.${helped}`;
+    const n = fellTree(s, t.r); return `¡Cayó! ${n > 1 ? `Hay ${n} troncos` : 'Hay un tronco'} en el suelo.${helped}`;
   }
   const key = YIELD[t.kind], n = (key === 'wood' ? 2 : 1) + extra;
-  s.inventory[key] += n; if (--t.r.amount === 0) clearSolid(s, t.r);
+  s.inventory[key] += n; setAmount(s, t.r, t.r.amount - 1);
   return `+${n} ${ITEM_NAMES[key]}.${helped}`;
 }
 
@@ -112,9 +122,9 @@ export function drink(s, c) {
   return c === s.player ? 'Bebiste agua.' : `${c.name} bebió agua.`;
 }
 
-export function care(s) {
-  const c = [...s.twins, ...s.children].sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
-  if (dist(c, s.player) > 3) return 'Acércate a alguien de la familia.';
+export function care(s, chosen) {
+  const c = chosen || [...s.twins, ...s.children].sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
+  if (dist(c, s.player) > 3) return `Acércate a ${chosen ? c.name : 'alguien de la familia'}.`;
   if (c.needs.social > 5) addBond(c, 4);
   add(c, 'social', -22); add(c, 'fun', -8);
   c.memories.push('Momento cariñoso con Otoosan'); c.memories = c.memories.slice(-MAX_MEMORIES);
@@ -281,6 +291,8 @@ export function tick(s, input, dt, rng = Math.random) {
   advanceClock(s, dt * MINUTES_PER_SECOND);
   updateOrder(s); s.falls = s.falls.filter(f => (f.t += dt) < 0.9);
   p.moving = false;
+  if (p.bed && (dir.m || !s.structures.includes(p.bed.b))) p.bed = null;
+  if (p.bed) { p.bed.time += dt; add(p, 'energy', 2 * dt); }
   if (dir.m) {
     const step = PLAYER_SPEED * dir.m * (isCritical(p) ? 0.6 : 1) * (1 - 0.08 * (p.carry?.n || 0)) * dt;
     p.moving = walk(s, p, dir.x, dir.y, step) > step * 0.2; p.face = dir;

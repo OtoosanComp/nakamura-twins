@@ -22,6 +22,8 @@ node juego/pruebas/navegador.cjs       # necesita Playwright
 - Máximo 7 hijas. Dormir nunca genera descendencia; solo el evento familiar explícito.
 - Mecánicas al estilo Family Time y Stardew Valley con la vista 2.5D. Cada momento del día la familia pide algo: agua, comida o camas.
 - Consecuencias suaves: si las descuidas baja el cariño y dejan de ayudar (`HELP_BOND`), pero nadie muere.
+- Terreno: a menos de 6 cuadros de una construcción no quedan tocones ni rebrotan árboles (`CAMP_REACH`); más lejos rebrotan en unos días (`REGROW`). Construir limpia un cuadro alrededor.
+- Familia sin menús: se toca a cada quien y sale su tarjeta, con el juego andando. Solo las hijas cambian de nombre.
 - Romance opcional entre adultos con fundido a negro, sin contenido sexual. Va en la fase de familia.
 
 ## Estado

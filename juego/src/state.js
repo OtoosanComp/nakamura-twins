@@ -1,7 +1,7 @@
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
 import { VERSION, MAP, HOME, SOLID, BUILDS, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
 import { seedResources, isFree, freeSpot, findRoute } from './world.js';
-import { settledInventory, needsLeft } from './camp.js';
+import { settledInventory, needsLeft, tidy } from './camp.js';
 
 export const KEY = 'ftn_save', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
 
@@ -60,7 +60,7 @@ export function normalize(raw, now = Date.now()) {
   if (isObj(raw.inventory)) for (const k in s.inventory) s.inventory[k] = Math.floor(num(raw.inventory[k], s.inventory[k], 0, 9999));
   s.familyEventLog = list(raw.familyEventLog).slice(-50);
   const amounts = isObj(raw.amounts) ? raw.amounts : {}; // solo se guardan los recursos que cambiaron
-  for (const r of s.resources) r.amount = Math.floor(num(amounts[r.id], r.max, 0, r.max));
+  for (const r of s.resources) r.amount = Math.floor(num(amounts[r.id], r.max, -1, r.max));
   for (const b of list(raw.structures).filter(b => Object.hasOwn(BUILDS, b.type)).slice(0, 400)) {
     const at = { x: num(b.x, HOME.x - shift, 1, MAP - 1) + shift, y: num(b.y, HOME.y - shift, 1, MAP - 1) + shift };
     const spot = shift ? freeSpot(s, at.x, at.y, SOLID[b.type]) : at; // el bosque nuevo puede tener algo ahí
@@ -73,6 +73,7 @@ export function normalize(raw, now = Date.now()) {
     }
     s.structures.push(made);
   }
+  for (const b of s.structures) tidy(s, b); // limpia también los campamentos de versiones anteriores
   for (const i of list(raw.items).slice(0, 300)) if (i.type === 'log' && Number.isFinite(i.x) && Number.isFinite(i.y)) s.items.push({ type: 'log', x: num(i.x, 0, 1, MAP - 1), y: num(i.y, 0, 1, MAP - 1) });
   if (isObj(raw.order) && ['morning', 'afternoon', 'night'].includes(raw.order.phase) && Array.isArray(raw.order.left)) {
     s.order = { phase: raw.order.phase, kind: { morning: 'water', afternoon: 'food', night: 'bed' }[raw.order.phase], left: raw.order.left.filter(id => [...s.twins, ...s.children].some(c => c.id === id)) };

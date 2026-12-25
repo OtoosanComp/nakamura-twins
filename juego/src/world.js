@@ -134,7 +134,7 @@ export function* resourcesNear(s, x, y, reach) {
   const { cells } = indexOf(s), lo = v => Math.max(0, Math.floor((v - reach) / CELL)), hi = v => Math.min(COLS - 1, Math.floor((v + reach) / CELL));
   for (let j = lo(y); j <= hi(y); j++) for (let i = lo(x); i <= hi(x); i++) yield* cells[j * COLS + i];
 }
-export const radiusOf = o => (o.plan || (o.amount === 0 && o.type !== 'berry') ? 0 : SOLID[o.type] || 0); // los planos se pueden atravesar
+export const radiusOf = o => (o.plan || o.amount < 0 || (o.amount === 0 && o.type !== 'berry') ? 0 : SOLID[o.type] || 0); // los planos se pueden atravesar
 
 function* solidsNear(s, x, y, reach) {
   for (const r of resourcesNear(s, x, y, reach + 1)) if (radiusOf(r)) yield r;
@@ -142,10 +142,10 @@ function* solidsNear(s, x, y, reach) {
   yield* LANDMARKS;
 }
 
-export function isFree(s, x, y, r = BODY) {
+export function isFree(s, x, y, r = BODY, ignore) {
   if (!(x >= 1 && y >= 1 && x <= MAP - 1 && y <= MAP - 1)) return false;
   if (waterAt(x, y).edge < r - 0.005 && !(r <= BODY && fordAt(x, y))) return false;
-  for (const o of solidsNear(s, x, y, r)) if (Math.hypot(o.x - x, o.y - y) < radiusOf(o) + r - 0.005) return false;
+  for (const o of solidsNear(s, x, y, r)) if (o.type !== ignore && Math.hypot(o.x - x, o.y - y) < radiusOf(o) + r - 0.005) return false;
   return true;
 }
 
@@ -206,8 +206,11 @@ export function navOf(s) {
   for (const b of s.structures) if (radiusOf(b) && !ix.built.has(b)) { ix.built.add(b); stamp(ix.nav, b, radiusOf(b), 1); }
   return ix.nav;
 }
-// Un árbol talado o una piedra agotada dejan el paso libre.
-export function clearSolid(s, r) { const ix = indexOf(s); if (ix.nav && r.type !== 'berry' && SOLID[r.type]) stamp(ix.nav, r, SOLID[r.type], -1); }
+// Cambia lo que queda de un recurso y pone al día las rutas: lo agotado deja pasar y lo que rebrota estorba. -1 = se quitó para siempre.
+export function setAmount(s, r, n) {
+  const was = radiusOf(r), ix = indexOf(s); r.amount = n; const now = radiusOf(r);
+  if (ix.nav && was !== now) stamp(ix.nav, r, SOLID[r.type], now ? 1 : -1);
+}
 
 export function unstamp(s, b) { const ix = indexOf(s); if (ix.nav && ix.built.delete(b)) stamp(ix.nav, b, SOLID[b.type], -1); }
 

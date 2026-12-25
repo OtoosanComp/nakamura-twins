@@ -2,8 +2,8 @@ import test from 'node:test';
 import { CAST } from '../src/cast.js';
 import assert from 'node:assert/strict';
 import { newState, normalize, serialize, save, load, KEY, BACKUP, BROKEN, OLD_KEY } from '../src/state.js';
-import { tick, sleep, applyOffline, advanceClock, gather, eat, drink, care, familyEvent, nearbyTarget } from '../src/sim.js';
-import { isFree, nearestRiver, screenToWorldDir, toScreen, walk, findRoute, clearSolid, SIGHTS, FORDS, LANDMARKS } from '../src/world.js';
+import { tick, sleep, applyOffline, advanceClock, gather, eat, drink, care, familyEvent, nearbyTarget, fallsAsleep } from '../src/sim.js';
+import { isFree, nearestRiver, screenToWorldDir, toScreen, walk, findRoute, setAmount, navOf, SIGHTS, FORDS, LANDMARKS } from '../src/world.js';
 import { NEKO, PLAYER_SPEED, HOME, MAP, BUILDS } from '../src/config.js';
 import * as camp from '../src/camp.js';
 
@@ -172,6 +172,44 @@ test('las estructuras, troncos y el cariño se guardan; los datos raros se desca
   assert.equal(c.items.length, 1); assert.equal(c.order, null); assert.ok(c.structures.every(o => BUILDS[o.type] && Number.isFinite(o.x))); tick(c, STILL, 0.1, rng());
 });
 
+const put = (s, type, x, y, extra) => { const o = { id: `${type}${x}_${y}`, type, look: type === 'tree' ? 'oak1' : type, x, y, amount: 3, max: 3, ...extra }; s.resources.push(o); return o; };
+const sameNav = s => assert.deepEqual(navOf(s), navOf({ ...s, resources: s.resources.map(r => ({ ...r })) }), 'las rutas coinciden con el terreno');
+
+test('los árboles talados rebrotan lejos, pero nunca a 6 cuadros del campamento', () => {
+  const s = clear(); deck(s, 60, 48, 1, 1); const cut = { amount: 0 };
+  const inside6 = [put(s, 'tree', 66.9, 48.5, cut), put(s, 'tree', 60.5, 42.2, cut)], far = [put(s, 'tree', 68, 48.5, cut), put(s, 'tree', 75, 60, cut)]; navOf(s);
+  for (let d = 0; d < 40; d++) sleep(s);
+  assert.deepEqual(inside6.map(r => r.amount), [0, 0]); assert.deepEqual(far.map(r => r.amount), [3, 3]); assert.ok(!isFree(s, 75, 60)); sameNav(s);
+  const back = put(s, 'tree', 80, 40, cut), me = s.player; Object.assign(me, { x: 80.5, y: 40 }); for (let d = 0; d < 40; d++) sleep(s); assert.equal(back.amount, 0, 'no crece encima de nadie');
+});
+
+test('construir limpia un cuadro alrededor y guarda lo que había; con la herramienta se quita lo demás', () => {
+  const s = clear(), on = put(s, 'berry', 50.5, 46.4), beside = put(s, 'berry', 51.8, 46.5), away = put(s, 'berry', 53.4, 46.5), grass = put(s, 'grass', 50.5, 45.3), stump = put(s, 'tree', 51.6, 47, { amount: 0 }); navOf(s);
+  const { berries, fiber } = s.inventory; assert.equal(camp.placePlan(s, 'floor', 50.5, 46.5), null);
+  assert.deepEqual([on, beside, away, grass].map(r => r.amount), [-1, -1, 3, -1]); assert.deepEqual([s.inventory.berries, s.inventory.fiber], [berries + 6, fiber + 3]); assert.ok(isFree(s, 50.5, 46.5)); sameNav(s);
+  assert.match(camp.uproot(s, camp.plantAt(s, 53.2, 46.6)), /arbusto.*3 bayas/); assert.equal(camp.plantAt(s, 53.2, 46.6), undefined || null); sleep(s); assert.equal(away.amount, -1, 'no vuelve al día siguiente'); assert.equal(stump.amount, 0); sameNav(s);
+});
+
+test('un campamento de la versión anterior también queda limpio, y lo quitado se guarda', () => {
+  const s = newState(), bush = s.resources.find(r => r.type === 'berry'), other = s.resources.filter(r => r.type === 'berry')[5]; camp.uproot(s, other);
+  const raw = JSON.parse(serialize(s)); raw.structures.push({ type: 'floor', x: Math.floor(bush.x) + 0.5, y: Math.floor(bush.y) + 0.5 });
+  const n = normalize(raw), get = (s, r) => s.resources.find(o => o.id === r.id).amount; assert.equal(get(n, bush), -1); assert.equal(get(n, other), -1);
+  const again = normalize(JSON.parse(serialize(n))); assert.deepEqual(again.inventory, n.inventory, 'no regala bayas cada vez que cargas');
+});
+
+test('Otoosan se acuesta: de día es siesta, de noche pasa al día siguiente', () => {
+  const s = clear(); deck(s, 49, 45, 2, 2); const bed = built(s, 'bed', 50, 46); Object.assign(s.player, { x: 50, y: 47.4 }); s.player.needs.energy = 40;
+  assert.equal(nearbyTarget(s).kind, 'bed'); assert.match(gather(s), /acostaste/); for (let i = 0; i < 100; i++) tick(s, STILL, 0.05, rng()); assert.ok(s.player.needs.energy > 49); assert.equal(fallsAsleep(s), false);
+  assert.equal(nearbyTarget(s).kind, 'up'); tick(s, { x: 0, y: 1 }, 0.05, rng()); assert.equal(s.player.bed, null, 'moverse lo levanta');
+  Object.assign(s.player, { x: 50, y: 47.4 }); s.minute = 1200; assert.match(gather(s), /Buenas noches/); assert.equal(fallsAsleep(s), false); for (let i = 0; i < 50; i++) tick(s, STILL, 0.05, rng()); assert.equal(fallsAsleep(s), true);
+  assert.ok(!('bed' in JSON.parse(serialize(s)).player)); sleep(s); assert.deepEqual([s.day, s.minute, s.player.bed, s.player.needs.energy], [2, 480, null, 100]);
+  gather(s); assert.ok(s.player.bed); camp.removeBuild(s, bed); tick(s, STILL, 0.05, rng()); assert.equal(s.player.bed, null); assert.equal(s.children.length, 0, 'dormir nunca genera descendencia');
+});
+
+test('cuidar a quien elegiste, no a la más cercana', () => {
+  const s = newState(), [t, y] = s.twins; Object.assign(t, { x: s.player.x + 1, y: s.player.y }); Object.assign(y, { x: s.player.x + 2, y: s.player.y }); y.needs.social = 60; care(s, y); assert.equal(y.needs.social, 38); y.x += 9; assert.match(care(s, y), /Acércate a Yami/);
+});
+
 test('offline: tope de 8 horas y sin llegar a niveles críticos', () => {
   const now = 1e12, s = newState(now - 1000 * 3600e3); s.player.needs.thirst = 69; s.twins[0].needs.hunger = 88;
   assert.equal(applyOffline(s, now), 8); assert.equal(s.player.needs.thirst, 70); assert.equal(s.twins[0].needs.hunger, 88); assert.equal(s.minute, 960);
@@ -249,7 +287,7 @@ test('Otoosan cruza un vado con el joystick sin saltos ni caer al agua', () => {
 test('las rutas rodean obstáculos y se actualizan al talar', () => {
   const s = newState(); s.resources = []; for (let i = -6; i <= 6; i++) s.resources.push({ id: 'w' + i, type: 'tree', x: 52, y: 48 + i * 0.8, amount: 1, max: 1 });
   const goal = { x: 56, y: 48 }, round = findRoute(s, HOME, goal, 0.4); assert.ok(round.length > 1);
-  for (const r of s.resources.filter(r => Math.abs(r.y - 48) < 1)) { r.amount = 0; clearSolid(s, r); } assert.equal(findRoute(s, HOME, goal, 0.4).length, 1);
+  for (const r of s.resources.filter(r => Math.abs(r.y - 48) < 1)) setAmount(s, r, 0); assert.equal(findRoute(s, HOME, goal, 0.4).length, 1);
   const w = LANDMARKS[0]; assert.ok(!isFree(s, w.x, w.y)); assert.ok(!isFree(s, 0.5, 40) && !isFree(s, MAP, 40) && !isFree(s, NaN, 40));
 });
 

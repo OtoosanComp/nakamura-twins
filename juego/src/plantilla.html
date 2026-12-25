@@ -16,6 +16,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#17221b;color:var(--in
 #clock{top:var(--t);right:var(--r);min-height:40px;display:flex;flex-direction:column;align-items:flex-end;gap:3px;color:inherit;font-weight:400;font-size:13px}
 .wish{font-weight:600;color:#ffd98a}.wish.done{color:#b9dd9c}
 #inventory{top:calc(var(--t) + 84px);left:var(--l);display:flex;gap:10px;padding:5px 10px;font-size:12px;font-variant-numeric:tabular-nums}#inventory span{white-space:nowrap}#inventory img{width:18px;height:18px;vertical-align:-4px}
+#card{display:none;left:var(--l);right:var(--r);bottom:calc(var(--b) + 134px);max-width:430px;margin:auto;padding:8px}#card.show{display:block}
+.who{display:flex;gap:6px;align-items:center}.who div{flex:1;min-width:0;text-align:center}.who b{display:block;font-size:15px}.who span{display:block;font-size:11px;color:#d6ddd0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who button{min-width:44px;padding:4px;font-size:17px}
+#cbars{display:flex;justify-content:space-around;margin:7px 0}#cbars .track{width:44px}
+.give{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.give button{padding:4px;font-size:11px}.give img{width:20px;height:20px;vertical-align:-5px;margin-right:3px}
+#card.show~#hint{bottom:calc(var(--b) + 290px)}
+#night{position:fixed;inset:0;background:#0b0f16;color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:20px;opacity:0;pointer-events:none;transition:opacity .9s}#night.show{opacity:1;pointer-events:auto}
+input{grid-column:1/-1;font:600 16px system-ui,sans-serif;color:var(--ink);background:#141d18;border:1px solid var(--accent);border-radius:11px;padding:11px;min-height:46px;width:100%;user-select:text;-webkit-user-select:text}
 #map{grid-column:1/-1;display:block;width:100%;height:auto;border-radius:10px;background:#17221b}
 #meter{position:fixed;top:calc(var(--t) + 62px);right:var(--r);font-size:11px;text-shadow:0 1px 2px #000}
 #hint,#toast{position:fixed;left:50%;transform:translateX(-50%);background:#17231ef2;border-radius:10px;padding:8px 13px;max-width:90vw;text-align:center;pointer-events:none}
@@ -32,12 +39,18 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,#action.r
 .dialog h2{font-size:18px;margin:0 0 6px}.dialog p{color:#d6ddd0;margin:0 0 13px;white-space:pre-line}
 #mb{display:grid;grid-template-columns:1fr 1fr;gap:7px}#mb button{text-align:left;white-space:pre-line}#close{margin-top:10px;width:100%}
 @media(max-width:380px){.actions{gap:4px}.actions button{font-size:10px}.track{width:26px}}
-@media(max-height:480px){.actions{grid-template-columns:repeat(4,64px);width:auto}#hint{bottom:var(--b);max-width:30vw}#toast{top:var(--t);left:60%;max-width:36vw}}
+@media(max-height:480px){.actions{grid-template-columns:repeat(4,64px);width:auto}#hint{bottom:var(--b);max-width:30vw}#toast{top:var(--t);left:60%;max-width:36vw}
+#card{bottom:var(--b);left:calc(var(--l) + 136px);right:calc(var(--r) + 282px)}#card.show~#hint{bottom:calc(var(--b) + 150px)}.who{gap:4px}.who button{min-width:34px}#cbars .track{width:28px}}
 </style>
 </head>
 <body>
 <canvas id="world"></canvas>
 <div class="panel" id="needs"></div><button class="panel" id="clock" aria-label="Abrir el mapa"></button><div class="panel" id="inventory"></div><div id="meter"></div>
+<div class="panel" id="card" role="group" aria-label="Familia">
+<div class="who"><button id="prev" aria-label="Anterior">‹</button><button id="rename" aria-label="Cambiar nombre">✏️</button><div><b id="cname"></b><span id="cinfo"></span></div><button id="uncard" aria-label="Cerrar tarjeta">✕</button><button id="next" aria-label="Siguiente">›</button></div>
+<div id="cbars"></div>
+<div class="give"><button id="gfood"></button><button id="gwater"></button><button id="gcare">💜 Cuidar</button></div>
+</div>
 <div id="hint" role="status">Cargando el bosque…</div><div id="toast" role="status"></div>
 <div id="joy" aria-label="Joystick"><div id="knob"></div></div>
 <div class="actions">
@@ -45,6 +58,7 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,#action.r
 <button id="craft"><i>📐</i>Construir</button><button id="family"><i>🐾</i>Familia</button><button id="sleep"><i>🌙</i>Dormir</button><button id="settings"><i>⚙️</i>Ajustes</button>
 </div>
 <div id="modal"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mt"><h2 id="mt"></h2><p id="mp"></p><div id="mb"></div><button id="close">Cerrar</button></div></div>
+<div id="night" role="status"></div>
 <script>
 /*JUEGO*/
 </script>

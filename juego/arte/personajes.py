@@ -114,7 +114,7 @@ def stride(a, far):
     back = lean(-far); back[..., :3] *= .72
     return over(body, over(lean(far), back))
 F, S, B = view(64, 435, 89, 156), view(176, 437, 82, 154, True), view(283, 436, 87, 155)
-cast['otoosan'] = dict(f0=F, f1=lifted(F, False), f2=lifted(F, True), fz=F, b0=B, b1=lifted(B, False), b2=lifted(B, True), s0=S, s1=stride(S, .5), s2=stride(S, -.5), s3=S)
+cast['otoosan'] = dict(f0=F, f1=lifted(F, False), f2=lifted(F, True), fz=closed_eyes(F, [(188, 122, 214, 154), (250, 122, 272, 155)]), b0=B, b1=lifted(B, False), b2=lifted(B, True), s0=S, s1=stride(S, .5), s2=stride(S, -.5), s3=S)
 
 # Tamaño guardado: adultos a la mitad; las niñas, más pequeñas en pantalla, a un tercio.
 SCALE = {'tsuki': .5, 'yami': .5, 'otoosan': .5, 'lavender': .36, 'copper': .36}

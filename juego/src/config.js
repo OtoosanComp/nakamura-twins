@@ -44,6 +44,8 @@ export const BUILDS = {
   chest: { name: 'Almacén', cost: { wood: 4 }, work: 3, size: 1, about: 'Aquí llevan todo' },
   well: { name: 'Pozo', cost: { stone: 8, wood: 2 }, work: 6, size: 1, about: 'Agua en el campamento' },
 };
+export const CAMP_REACH = 6;     // cuadros alrededor de cada construcción donde no vuelven a crecer árboles ni quedan tocones
+export const REGROW = 0.25;      // probabilidad diaria de que rebrote un árbol talado lejos del campamento
 export const LOG_WOOD = 2;       // madera que da cada tronco
 export const MAX_LOGS = 3;       // troncos que carga Otoosan
 export const HELP_BOND = 35;     // con menos cariño que esto, dejan de ayudar

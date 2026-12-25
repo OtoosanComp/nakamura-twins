@@ -1,6 +1,6 @@
 // El campamento: momentos del día, pedidos de la familia, planos, troncos, almacén y tareas. Sin nada de pantalla.
-import { PHASES, BUILDS, SOLID, BODY, HOME, NEKO, HELP_BOND, LOG_WOOD, ITEM_NAMES, MAP } from './config.js';
-import { dist, waterAt, nearestRiver, resourcesNear, radiusOf, isFree, freeSpot, unstamp } from './world.js';
+import { PHASES, BUILDS, SOLID, BODY, HOME, NEKO, HELP_BOND, LOG_WOOD, CAMP_REACH, ITEM_NAMES, MAP } from './config.js';
+import { dist, waterAt, nearestRiver, resourcesNear, radiusOf, isFree, freeSpot, unstamp, setAmount } from './world.js';
 
 export const isChild = c => c.id.startsWith('child');
 export const shownFamily = s => [...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
@@ -65,21 +65,35 @@ export function campOf(s) {
   return { x: b.x, y: b.y, reach: (SOLID[b.type] || 0) + 1 };
 }
 
+// ---------- Terreno ----------
+const gap = (b, o) => Math.max(Math.abs(b.x - o.x), Math.abs(b.y - o.y)) - sizeOf(b.type) / 2; // cuadros libres entre una construcción y algo
+export const nearBuild = (s, o, reach) => s.structures.some(b => gap(b, o) < reach);
+export const inCamp = (s, o) => nearBuild(s, o, CAMP_REACH) || gap(campOf(s), o) < CAMP_REACH;
+// Quita para siempre un arbusto o una mata de hierba y guarda lo que tenía.
+export function uproot(s, r) {
+  const key = r.type === 'berry' ? 'berries' : 'fiber', n = r.amount; s.inventory[key] += n; setAmount(s, r, -1);
+  return `Quitaste ${r.type === 'berry' ? 'el arbusto' : 'la hierba'}.${n ? ` +${n} ${ITEM_NAMES[key]}.` : ''}`;
+}
+export const plantAt = (s, x, y) => near([...resourcesNear(s, x, y, 1)].filter(r => (r.type === 'berry' || r.type === 'grass') && r.amount >= 0 && dist(r, { x, y }) < 0.9), { x, y });
+// Deja libre un cuadro alrededor de cada construcción, para que nada se encime y quepa otra al lado.
+export function tidy(s, b) { for (const r of resourcesNear(s, b.x, b.y, 3)) if ((r.type === 'berry' || r.type === 'grass') && r.amount >= 0 && gap(b, r) < 1) uproot(s, r); }
+
 // Devuelve el motivo por el que no se puede colocar, o null si se puede.
 export function cannotPlace(s, type, x, y) {
   const half = sizeOf(type) / 2;
   if (x - half < 1 || y - half < 1 || x + half > MAP - 1 || y + half > MAP - 1) return 'Ahí termina el bosque.';
   if (waterAt(x, y).edge < half + 0.2) return 'Muy cerca del agua.';
-  for (const r of resourcesNear(s, x, y, 3)) if (radiusOf(r) && Math.abs(r.x - x) < half + radiusOf(r) * 0.8 && Math.abs(r.y - y) < half + radiusOf(r) * 0.8) return 'Hay algo que estorba.';
+  for (const r of resourcesNear(s, x, y, 3)) if (r.type !== 'berry' && radiusOf(r) && Math.abs(r.x - x) < half + radiusOf(r) * 0.8 && Math.abs(r.y - y) < half + radiusOf(r) * 0.8) return 'Hay algo que estorba.';
   if (s.structures.some(b => touches(b, type, x, y) && (b.type === 'floor') === (type === 'floor'))) return 'Ese lugar ya está ocupado.';
   if (type === 'floor') return s.structures.some(b => !BUILDS[b.type]?.floor && touches(b, type, x, y)) ? 'Ese lugar ya está ocupado.' : null;
   if (BUILDS[type].floor) for (const i of half === 1 ? [-0.5, 0.5] : [0]) for (const j of half === 1 ? [-0.5, 0.5] : [0]) if (!floorAt(s, x + i, y + j)) return 'Va sobre piso de madera.';
-  return isFree(s, x, y, SOLID[type]) ? null : 'Hay algo que estorba.';
+  return isFree(s, x, y, SOLID[type], 'berry') ? null : 'Hay algo que estorba.';
 }
 export function placePlan(s, type, x, y) {
   const at = snap(type, x, y), why = cannotPlace(s, type, at.x, at.y);
   if (why) return why;
-  s.structures.push({ type, ...at, plan: { need: { ...BUILDS[type].cost }, work: BUILDS[type].work } });
+  const b = { type, ...at, plan: { need: { ...BUILDS[type].cost }, work: BUILDS[type].work } };
+  s.structures.push(b); tidy(s, b);
   return null;
 }
 export function buildAt(s, x, y) { const hit = s.structures.filter(b => touches(b, 'floor', x, y)); return hit.find(b => b.type !== 'floor') || hit[0]; }
@@ -92,7 +106,7 @@ export function removeBuild(s, b) {
 export const needsLeft = plan => Object.entries(plan.need).filter(([, n]) => n > 0);
 export function finishBuild(s, b) {
   delete b.plan;
-  if (b.type === 'floor') { for (const r of resourcesNear(s, b.x, b.y, 1)) if (r.type === 'grass' && floorAt(s, r.x, r.y)) r.amount = 0; return; }
+  if (b.type === 'floor') return;
   for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME); // que nadie quede dentro
   for (const o of s.items) if (!isFree(s, o.x, o.y, 0.1)) Object.assign(o, freeSpot(s, o.x, o.y, 0.1) || HOME);
   s.news.push(`¡Listo! ${BUILDS[b.type].name}.`);
@@ -216,6 +230,6 @@ export function drinkAct(s, c) {
 export function bedAct(s, c, rng) {
   const spot = assignBeds(s).get(c.id);
   if (spot) return { kind: 'sleep', bed: spot.b, slot: spot.slot, x: spot.b.x, y: spot.b.y, reach: SOLID[spot.b.type] + 0.9, time: Infinity };
-  const camp = campOf(s), at = freeSpot(s, camp.x + (rng() * 2 - 1) * 3, camp.y + (rng() * 2 - 1) * 3) || c;
+  const camp = campOf(s), turn = rng() * Math.PI * 2, far = 2.6 + rng() * 1.4, at = freeSpot(s, camp.x + Math.cos(turn) * far, camp.y + Math.sin(turn) * far) || c; // cerca, pero sin pegarse a la cama de nadie
   return { kind: 'sleep', x: at.x, y: at.y, reach: 0.7, time: Infinity };
 }
