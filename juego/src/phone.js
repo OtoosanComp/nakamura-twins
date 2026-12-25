@@ -3,6 +3,8 @@ export const phone = globalThis.Telefono || null;
 export const phoneStore = phone && { getItem: k => phone.leer(k) || null, setItem: (k, v) => { if (!phone.guardar(k, v)) throw new Error('No se pudo guardar'); }, removeItem: k => phone.guardar(k, '') };
 export function phoneState() { try { return phone ? JSON.parse(phone.estado()) : null; } catch { return null; } } // { temp, nivel, modelo, android }
 
+export function phoneEdges() { try { return JSON.parse(phone.bordes()); } catch { return [0, 0, 0, 0]; } } // lo que tapa la cámara: izquierda, arriba, derecha, abajo
+
 // Código para llevar una partida de un lado a otro: el guardado comprimido, en letras y números.
 const MARK_CODE = 'FTN1-';
 const squeeze = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());

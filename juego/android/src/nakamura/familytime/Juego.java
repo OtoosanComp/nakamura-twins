@@ -37,6 +37,7 @@ public class Juego extends Activity {
     private WebView web;
     private FrameLayout marco;
     private long ultimoAtras;
+    private volatile String bordes = "[0,0,0,0]";
 
     @Override
     protected void onCreate(Bundle estado) {
@@ -44,9 +45,11 @@ public class Juego extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         marco = new FrameLayout(this);
         marco.setBackgroundColor(getColor(R.color.fondo));
-        marco.setOnApplyWindowInsetsListener((v, i) -> { // que la cámara frontal no tape los botones
+        marco.setOnApplyWindowInsetsListener((v, i) -> { // el bosque llena la pantalla; el juego aparta sus botones de la cámara frontal
             DisplayCutout c = i.getDisplayCutout();
-            if (c == null) v.setPadding(0, 0, 0, 0); else v.setPadding(c.getSafeInsetLeft(), c.getSafeInsetTop(), c.getSafeInsetRight(), c.getSafeInsetBottom());
+            float d = getResources().getDisplayMetrics().density;
+            bordes = c == null ? "[0,0,0,0]" : "[" + Math.round(c.getSafeInsetLeft() / d) + "," + Math.round(c.getSafeInsetTop() / d) + "," + Math.round(c.getSafeInsetRight() / d) + "," + Math.round(c.getSafeInsetBottom() / d) + "]";
+            web.evaluateJavascript("window.FTN && FTN.layout()", null);
             return i;
         });
         setContentView(marco);
@@ -175,6 +178,11 @@ public class Juego extends Activity {
             ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
             CharSequence t = c == null || c.getItemCount() == 0 ? null : c.getItemAt(0).coerceToText(Juego.this);
             return t == null ? "" : t.toString();
+        }
+
+        @JavascriptInterface
+        public String bordes() { // lo que tapa la cámara: izquierda, arriba, derecha y abajo
+            return bordes;
         }
 
         @JavascriptInterface

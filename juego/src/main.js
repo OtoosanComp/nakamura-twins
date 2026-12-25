@@ -1,7 +1,7 @@
 // Arranque, controles, interfaz y bucle principal.
 import { GAME, RECIPES, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT } from './config.js';
 import { newWorld } from './land.js';
-import { phone, phoneStore, packSave, unpackSave, createProbe } from './phone.js';
+import { phone, phoneStore, phoneEdges, packSave, unpackSave, createProbe } from './phone.js';
 import { PAST, load, save, newState, normalize, serialize, moveAway, peek, past } from './state.js';
 import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, craft, canCraft, costText, births, mood, activity, isCritical, fallsAsleep } from './sim.js';
 import { gift, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, whyNotBoth, tooTired, names, childWhyNot, invite, decideScene, finishScene } from './bond.js';
@@ -34,6 +34,7 @@ let turned = false, upright = false; // upright: si la app ya puso el teléfono 
 function layout() {
   if (phone && upright !== (s.settings.view === 'tall')) phone.girar(upright = !upright); const w = window.innerWidth, h = window.innerHeight; turned = !phone && s.settings.view === 'wide' && h > w && matchMedia('(pointer: coarse)').matches;
   const [W, H] = turned ? [h, w] : [w, h], g = $('game'); g.classList.toggle('turn', turned); g.style.width = W + 'px'; g.style.height = H + 'px';
+  if (phone) phoneEdges().forEach((v, i) => g.style.setProperty(['--el', '--et', '--er', '--eb'][i], v + 'px'));
   if (ready) { view.resize(s.settings.quality, W, H); if (builder.on) builder.redraw(); else view.draw(s, 0, time, chosen); }
 }
 const spot = e => (turned ? { x: e.clientY, y: window.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }); // punto tocado, ya en el juego
@@ -369,5 +370,5 @@ async function boot() {
 boot();
 // El botón Atrás del teléfono: cierra lo que esté abierto. false: no había nada que cerrar.
 function back() { if (dreaming || $('modal').classList.contains('fixed')) return true; if ($('modal').classList.contains('show')) { close(); return true; } if (builder?.on) { builder.close(); return true; } if (chosen) { chosen = null; hud(true); return true; } return false; }
-window.FTN = { back, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), zoomTo, get builder() { return builder; }, sound, // para pruebas
+window.FTN = { back, layout, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), zoomTo, get builder() { return builder; }, sound, // para pruebas
   screen: (x, y) => { const q = builder.on ? builder.screen(x, y) : view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };

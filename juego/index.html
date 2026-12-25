@@ -8,7 +8,7 @@
 :root{--ink:#f7f3e9;--panel:#17231eee;--line:#ffffff30;--accent:#b9a2e2}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#17221b;color:var(--ink);font:13px/1.35 system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
-#game{--l:max(8px,env(safe-area-inset-left));--r:max(8px,env(safe-area-inset-right));--t:max(8px,env(safe-area-inset-top));--b:max(10px,env(safe-area-inset-bottom));position:fixed;top:0;left:0;overflow:hidden;container:game/size}
+#game{--l:max(8px,env(safe-area-inset-left),var(--el,0px));--r:max(8px,env(safe-area-inset-right),var(--er,0px));--t:max(8px,env(safe-area-inset-top),var(--et,0px));--b:max(10px,env(safe-area-inset-bottom),var(--eb,0px));position:fixed;top:0;left:0;overflow:hidden;container:game/size}
 #game.turn{--l:max(8px,env(safe-area-inset-top));--t:max(8px,env(safe-area-inset-right));--r:max(8px,env(safe-area-inset-bottom));--b:max(10px,env(safe-area-inset-left));left:100%;transform:rotate(90deg);transform-origin:0 0}
 #world{position:absolute;inset:0;width:100%;height:100%;touch-action:none}i{font-style:normal}img{vertical-align:middle}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:7px 10px}
@@ -1636,6 +1636,8 @@ const past = store => { try { return peek(JSON.parse(store.getItem(PAST))); } ca
 const phone = globalThis.Telefono || null;
 const phoneStore = phone && { getItem: k => phone.leer(k) || null, setItem: (k, v) => { if (!phone.guardar(k, v)) throw new Error('No se pudo guardar'); }, removeItem: k => phone.guardar(k, '') };
 function phoneState() { try { return phone ? JSON.parse(phone.estado()) : null; } catch { return null; } } // { temp, nivel, modelo, android }
+
+function phoneEdges() { try { return JSON.parse(phone.bordes()); } catch { return [0, 0, 0, 0]; } } // lo que tapa la cámara: izquierda, arriba, derecha, abajo
 
 // Código para llevar una partida de un lado a otro: el guardado comprimido, en letras y números.
 const MARK_CODE = 'FTN1-';
@@ -3427,6 +3429,7 @@ let turned = false, upright = false; // upright: si la app ya puso el teléfono 
 function layout() {
   if (phone && upright !== (s.settings.view === 'tall')) phone.girar(upright = !upright); const w = window.innerWidth, h = window.innerHeight; turned = !phone && s.settings.view === 'wide' && h > w && matchMedia('(pointer: coarse)').matches;
   const [W, H] = turned ? [h, w] : [w, h], g = $('game'); g.classList.toggle('turn', turned); g.style.width = W + 'px'; g.style.height = H + 'px';
+  if (phone) phoneEdges().forEach((v, i) => g.style.setProperty(['--el', '--et', '--er', '--eb'][i], v + 'px'));
   if (ready) { view.resize(s.settings.quality, W, H); if (builder.on) builder.redraw(); else view.draw(s, 0, time, chosen); }
 }
 const spot = e => (turned ? { x: e.clientY, y: window.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }); // punto tocado, ya en el juego
@@ -3762,7 +3765,7 @@ async function boot() {
 boot();
 // El botón Atrás del teléfono: cierra lo que esté abierto. false: no había nada que cerrar.
 function back() { if (dreaming || $('modal').classList.contains('fixed')) return true; if ($('modal').classList.contains('show')) { close(); return true; } if (builder?.on) { builder.close(); return true; } if (chosen) { chosen = null; hud(true); return true; } return false; }
-window.FTN = { back, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), zoomTo, get builder() { return builder; }, sound, // para pruebas
+window.FTN = { back, layout, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), zoomTo, get builder() { return builder; }, sound, // para pruebas
   screen: (x, y) => { const q = builder.on ? builder.screen(x, y) : view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };
 }));
 </script>
