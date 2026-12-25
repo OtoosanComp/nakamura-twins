@@ -1,46 +1,148 @@
-// Geometría del mundo: río, obstáculos y movimiento con colisiones. Sin nada de pantalla.
-import { MAP, HW, HH, SOLID, BODY, RIVER_HALF, AMOUNT } from './config.js';
+// Geometría del mundo: río, senderos, recursos, obstáculos, movimiento y rutas. Sin nada de pantalla.
+import { MAP, HOME, CLEARING, HW, HH, SOLID, BODY, FORD_HALF, AMOUNT } from './config.js';
 
-export const RIVER = Array.from({ length: MAP }, (_, i) => ({ x: 6 + i * 0.65, y: 37 + Math.sin(i * 0.22) * 2.4 }));
+// Azar repetible: el mismo bosque en todas las partidas, así el guardado solo anota lo que cambió.
+export function hash(x, y, k = 0) {
+  let n = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(k + 11, 1274126177);
+  n = Math.imul(n ^ (n >>> 13), 1103515245); n = Math.imul(n ^ (n >>> 15), 2654435761); return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+export function noise(x, y, k) {
+  const i = Math.floor(x), j = Math.floor(y), s = v => v * v * (3 - 2 * v), u = s(x - i), v = s(y - j);
+  const top = hash(i, j, k) * (1 - u) + hash(i + 1, j, k) * u, low = hash(i, j + 1, k) * (1 - u) + hash(i + 1, j + 1, k) * u;
+  return top * (1 - v) + low * v;
+}
 
-export function nearestRiver(x, y) {
-  let best = { x: 0, y: 0, d: Infinity };
-  for (let i = 1; i < RIVER.length; i++) {
-    const a = RIVER[i - 1], b = RIVER[i], vx = b.x - a.x, vy = b.y - a.y;
-    const k = Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / (vx * vx + vy * vy)));
+// Curva suave por una lista de puntos [x, y, ancho].
+function curve(points, steps) {
+  const out = [], at = i => points[Math.max(0, Math.min(points.length - 1, i))];
+  for (let i = 0; i < points.length - 1; i++) for (let n = 0; n < steps; n++) {
+    const t = n / steps, [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    const f = k => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t);
+    out.push({ x: f(0), y: f(1), w: b[2] + (c[2] - b[2]) * t });
+  }
+  const e = at(points.length - 1); out.push({ x: e[0], y: e[1], w: e[2] });
+  return out;
+}
+
+// Punto más cercano de una línea quebrada; w es el ancho ahí.
+function nearestOn(line, x, y) {
+  let best = { x: 0, y: 0, d: Infinity, w: 0, i: 0 };
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], vx = b.x - a.x, vy = b.y - a.y;
+    const k = Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / (vx * vx + vy * vy || 1)));
     const px = a.x + vx * k, py = a.y + vy * k, d = Math.hypot(x - px, y - py);
-    if (d < best.d) best = { x: px, y: py, d };
+    if (d < best.d) best = { x: px, y: py, d, w: a.w + (b.w - a.w) * k, i };
   }
   return best;
 }
 
-// Mismo mapa que la 0.2 (misma semilla), sin los recursos que caían dentro del río o sobre el punto de inicio.
-export function seedResources() {
-  const out = []; let seed = 91827;
-  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let i = 0; i < 170; i++) {
-    const x = 2 + rnd() * (MAP - 4), y = 2 + rnd() * (MAP - 4), r = rnd();
-    const type = r < 0.42 ? 'tree' : r < 0.63 ? 'stone' : r < 0.83 ? 'berry' : 'grass';
-    if (nearestRiver(x, y).d < 1.2 || Math.hypot(x - 24, y - 24) < 1.2) continue;
-    out.push({ id: 'r' + i, x, y, type, amount: AMOUNT[type], max: AMOUNT[type] });
+// ---------- Río, vados, senderos y lugares ----------
+export const LANDMARKS = [
+  { type: 'waterfall', name: 'La cascada', x: 18.5, y: 24, visit: { x: 22, y: 20.8 } },
+  { type: 'giant', name: 'El Gran Roble', x: 81, y: 20, visit: { x: 79, y: 22 } },
+];
+export const RIVER = curve([[19.4, 24, 1.5], [24, 24.6, 1.2], [29, 31, 1], [33, 42, 1.1], [37, 54, 1], [48, 61, 1.5], [60, 60.5, 1], [70, 64, 1.1], [80, 77, 3.4], [88, 84, 1.4], [108, 98, 1.6]], 12);
+export const nearestRiver = (x, y) => { const n = nearestOn(RIVER, x, y); n.edge = n.d - n.w; return n; }; // edge: distancia a la orilla
+
+export const FORDS = [[34.5, 47], [54, 61], [73, 67]].map(([x, y]) => {
+  const n = nearestRiver(x, y), a = RIVER[n.i - 1], b = RIVER[n.i], l = Math.hypot(b.x - a.x, b.y - a.y);
+  const nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l, r = n.w + 1, ends = [{ x: n.x + nx * r, y: n.y + ny * r }, { x: n.x - nx * r, y: n.y - ny * r }];
+  ends.sort((p, q) => Math.hypot(p.x - HOME.x, p.y - HOME.y) - Math.hypot(q.x - HOME.x, q.y - HOME.y));
+  return { x: n.x, y: n.y, line: ends }; // line[0] es la orilla del campamento
+});
+const xy = p => [p.x, p.y];
+export const TRAILS = [
+  [xy(HOME), [51, 54], xy(FORDS[1].line[0]), xy(FORDS[1].line[1]), [56, 70], [49, 80], [38, 86]],
+  [xy(HOME), [42, 48], xy(FORDS[0].line[0]), xy(FORDS[0].line[1]), [24, 54], [15, 66]],
+  [xy(HOME), [43, 40], [35, 28], [27, 21], [22, 20.5]],
+  [xy(HOME), [57, 45], [68, 37], [76, 27], [79, 22.5]],
+  [[57, 45], [67, 52], xy(FORDS[2].line[0]), xy(FORDS[2].line[1]), [68, 80]],
+].map(t => curve(t.map(p => [...p, 0]), 8));
+export const SIGHTS = [...LANDMARKS.map(l => ({ name: l.name, ...l.visit })), { name: 'El lago', x: 84, y: 71.5 }, { name: 'El vado', ...FORDS[1].line[0] }];
+
+// Losetas cercanas al agua y a los senderos: evita medir contra todo el río en cada paso.
+const inMap = (x, y) => x >= 0 && y >= 0 && x < MAP && y < MAP;
+function tilesAlong(lines, reach) {
+  const grid = new Uint8Array(MAP * MAP);
+  for (const l of lines) for (const p of l) {
+    const r = p.w + reach;
+    for (let y = Math.max(0, Math.floor(p.y - r)); y <= Math.min(MAP - 1, p.y + r); y++) for (let x = Math.max(0, Math.floor(p.x - r)); x <= Math.min(MAP - 1, p.x + r); x++) grid[y * MAP + x] = 1;
   }
-  return out;
+  return grid;
+}
+const nearWater = tilesAlong([RIVER], 2.6), nearTrail = tilesAlong(TRAILS, 2.6), FAR = { edge: 9 };
+export const waterAt = (x, y) => (inMap(x, y) && !nearWater[Math.floor(y) * MAP + Math.floor(x)] ? FAR : nearestRiver(x, y));
+export const trailDistance = (x, y) => (inMap(x, y) && nearTrail[Math.floor(y) * MAP + Math.floor(x)] ? Math.min(...TRAILS.map(t => nearestOn(t, x, y).d)) : 9);
+export const fordAt = (x, y) => FORDS.find(f => nearestOn(f.line, x, y).d < FORD_HALF);
+
+// ---------- Recursos ----------
+const N = MAP * 2; // cuadrícula de rutas, de media loseta
+let forestCache = null; // el bosque se calcula una vez; cada partida recibe su copia
+export const seedResources = () => (forestCache ||= growForest()).map(r => ({ ...r }));
+function growForest() {
+  const out = [], cell = 1.5;
+  for (let j = 1; j < MAP / cell - 1; j++) for (let i = 1; i < MAP / cell - 1; i++) {
+    const x = (i + 0.5 + (hash(i, j, 1) - 0.5) * 0.6) * cell, y = (j + 0.5 + (hash(i, j, 2) - 0.5) * 0.6) * cell;
+    const home = Math.hypot(x - HOME.x, y - HOME.y);
+    if (home < 3.5 || waterAt(x, y).edge < 1 || LANDMARKS.some(l => Math.hypot(l.x - x, l.y - y) < SOLID[l.type] + 1.6)) continue;
+    if (trailDistance(x, y) < 1.15 || SIGHTS.some(v => Math.hypot(v.x - x, v.y - y) < 1.5)) continue;
+    const forest = noise(x / 11, y / 11, 3), rocky = noise(x / 9, y / 9, 4), open = home < CLEARING;
+    const p = { // probabilidad de cada cosa en esta celda
+      tree: open ? 0.06 : forest > 0.42 ? Math.min(0.62, 0.16 + (forest - 0.42) * 1.5) : 0.04,
+      stone: rocky > 0.62 ? 0.14 : open ? 0.06 : 0.03, boulder: rocky > 0.7 && !open ? 0.07 : 0, log: forest > 0.4 ? 0.035 : 0.01,
+      berry: open ? 0.09 : 0.045, grass: open ? 0.13 : forest < 0.42 ? 0.13 : 0.03,
+    };
+    if (FORDS.some(f => { const a = toScreen(x - f.x, y - f.y); return Math.abs(a.x) < 95 && a.y > 0 && a.y < 190; })) p.tree = 0; // que ningún árbol tape el vado
+    let u = hash(i, j, 5), type = null;
+    for (const k in p) if ((u -= p[k]) < 0) { type = k; break; }
+    if (!type) continue;
+    const v = hash(i, j, 6), pick = (...names) => names[Math.floor(v * names.length)];
+    const look = type === 'tree' ? (v < 0.05 ? 'dead' : v < 0.13 ? 'sapling' : noise(x / 14, y / 14, 7) > 0.52 ? (v < 0.6 ? 'pine0' : 'pine1') : v < 0.6 ? 'oak1' : 'oak0')
+      : { stone: () => pick('rock0', 'rock1', 'rock2', 'rock3'), boulder: () => pick('boulder0', 'boulder1'), log: () => pick('log0', 'log1', 'log2', 'log3'), berry: () => 'berry', grass: () => pick('grass0', 'grass1', 'grass2') }[type]();
+    out.push({ id: `c${i}_${j}`, x, y, type, look, amount: AMOUNT[type], max: AMOUNT[type] });
+  }
+  return openPockets(out);
+}
+// Quita lo que encierra huecos sin salida, para que nadie quede atrapado entre árboles.
+function openPockets(list) {
+  for (let round = 0; round < 6; round++) {
+    const nav = navOf({ resources: list, structures: [] }), seen = nav.slice(), queue = [Math.floor(HOME.y * 2) * N + Math.floor(HOME.x * 2)];
+    seen[queue[0]] = 1;
+    while (queue.length) { const k = queue.pop(); for (const d of [1, -1, N, -N]) if (!seen[k + d]) { seen[k + d] = 1; queue.push(k + d); } }
+    const pockets = []; seen.forEach((v, k) => { if (!v) pockets.push({ x: (k % N + 0.5) / 2, y: (Math.floor(k / N) + 0.5) / 2 }); });
+    if (!pockets.length) break;
+    list = list.filter(r => !radiusOf(r) || !pockets.some(p => Math.hypot(p.x - r.x, p.y - r.y) < radiusOf(r) + 0.7));
+  }
+  return list;
 }
 
-const resourceRadius = r => (r.type === 'berry' || r.amount > 0 ? SOLID[r.type] || 0 : 0);
+// Índice espacial: solo se revisan los recursos cercanos, no los del mapa entero.
+export const CELL = 4;
+const COLS = Math.ceil(MAP / CELL), INDEX = new WeakMap();
+function indexOf(s) {
+  let ix = INDEX.get(s.resources);
+  if (!ix) {
+    ix = { cells: Array.from({ length: COLS * COLS }, () => []), nav: null, built: 0 };
+    for (const r of s.resources) ix.cells[Math.floor(r.y / CELL) * COLS + Math.floor(r.x / CELL)].push(r);
+    INDEX.set(s.resources, ix);
+  }
+  return ix;
+}
+export function* resourcesNear(s, x, y, reach) {
+  const { cells } = indexOf(s), lo = v => Math.max(0, Math.floor((v - reach) / CELL)), hi = v => Math.min(COLS - 1, Math.floor((v + reach) / CELL));
+  for (let j = lo(y); j <= hi(y); j++) for (let i = lo(x); i <= hi(x); i++) yield* cells[j * COLS + i];
+}
+export const radiusOf = o => (o.amount === 0 && o.type !== 'berry' ? 0 : SOLID[o.type] || 0);
 
 function* solidsNear(s, x, y, reach) {
-  for (const list of [s.resources, s.structures]) for (const o of list) {
-    if (Math.abs(o.x - x) > reach + 1 || Math.abs(o.y - y) > reach + 1) continue;
-    const r = list === s.resources ? resourceRadius(o) : SOLID[o.type] || 0;
-    if (r) yield { x: o.x, y: o.y, r };
-  }
+  for (const r of resourcesNear(s, x, y, reach + 1)) if (radiusOf(r)) yield r;
+  yield* s.structures; yield* LANDMARKS;
 }
 
 export function isFree(s, x, y, r = BODY) {
-  if (x < 1 || y < 1 || x > MAP - 1 || y > MAP - 1) return false;
-  if (nearestRiver(x, y).d < RIVER_HALF + r - 0.005) return false;
-  for (const o of solidsNear(s, x, y, r)) if (Math.hypot(o.x - x, o.y - y) < o.r + r - 0.005) return false;
+  if (!(x >= 1 && y >= 1 && x <= MAP - 1 && y <= MAP - 1)) return false;
+  if (waterAt(x, y).edge < r - 0.005 && !(r <= BODY && fordAt(x, y))) return false;
+  for (const o of solidsNear(s, x, y, r)) if (Math.hypot(o.x - x, o.y - y) < radiusOf(o) + r - 0.005) return false;
   return true;
 }
 
@@ -55,12 +157,18 @@ export function walk(s, c, dx, dy, dist) {
       if (d < 1e-6) { x = ox + min; return; }
       x = ox + vx / d * min; y = oy + vy / d * min;
     };
+    const near = [...solidsNear(s, x, y, BODY + 0.3)], ford = fordAt(c.x, c.y);
     for (let k = 0; k < 3; k++) {
-      for (const o of solidsNear(s, x, y, BODY)) push(o.x, o.y, o.r + BODY);
-      const w = nearestRiver(x, y); push(w.x, w.y, RIVER_HALF + BODY);
+      for (const o of near) push(o.x, o.y, radiusOf(o) + BODY);
+      const w = waterAt(x, y);
+      if (w.edge < BODY && !fordAt(x, y)) {
+        if (ford) { // va cruzando por las piedras: se queda sobre ellas
+          const f = nearestOn(ford.line, x, y), m = (FORD_HALF - 0.01) / f.d; x = f.x + (x - f.x) * m; y = f.y + (y - f.y) * m;
+        } else push(w.x, w.y, w.w + BODY);
+      }
       x = Math.max(1, Math.min(MAP - 1, x)); y = Math.max(1, Math.min(MAP - 1, y));
     }
-    if (!isFree(s, x, y)) break;
+    if (Math.hypot(x - c.x, y - c.y) > 0.45 || !isFree(s, x, y)) break; // nunca salta de un lado a otro
     c.x = x; c.y = y;
   }
   return Math.hypot(c.x - x0, c.y - y0);
@@ -73,6 +181,84 @@ export function freeSpot(s, x, y, r = BODY, avoid = []) {
     if (isFree(s, px, py, r) && avoid.every(c => Math.hypot(c.x - px, c.y - py) > r + BODY + 0.1)) return { x: px, y: py };
   }
   return null;
+}
+
+// ---------- Rutas (A* sobre una cuadrícula de media loseta) ----------
+let waterGrid = null;
+function stamp(nav, o, r, delta) {
+  const reach = r + BODY, lo = v => Math.max(0, Math.floor((v - reach) * 2)), hi = v => Math.min(N - 1, Math.ceil((v + reach) * 2));
+  for (let j = lo(o.y); j <= hi(o.y); j++) for (let i = lo(o.x); i <= hi(o.x); i++) if (Math.hypot((i + 0.5) / 2 - o.x, (j + 0.5) / 2 - o.y) < reach) nav[j * N + i] += delta;
+}
+export function navOf(s) {
+  const ix = indexOf(s);
+  if (!waterGrid) {
+    waterGrid = new Uint8Array(N * N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const x = (i + 0.5) / 2, y = (j + 0.5) / 2;
+      waterGrid[j * N + i] = x < 1 || y < 1 || x > MAP - 1 || y > MAP - 1 || (waterAt(x, y).edge < BODY && !fordAt(x, y)) ? 1 : 0;
+    }
+    for (const l of LANDMARKS) stamp(waterGrid, l, SOLID[l.type], 1);
+  }
+  if (!ix.nav) { ix.nav = waterGrid.slice(); ix.built = 0; for (const r of s.resources) if (radiusOf(r)) stamp(ix.nav, r, radiusOf(r), 1); }
+  for (; ix.built < s.structures.length; ix.built++) { const b = s.structures[ix.built]; stamp(ix.nav, b, SOLID[b.type], 1); }
+  return ix.nav;
+}
+// Un árbol talado o una piedra agotada dejan el paso libre.
+export function clearSolid(s, r) { const ix = indexOf(s); if (ix.nav && r.type !== 'berry' && SOLID[r.type]) stamp(ix.nav, r, SOLID[r.type], -1); }
+
+// ¿Se puede ir en línea recta? Mira la misma cuadrícula, que es mucho más rápido que medir cada obstáculo.
+export function clearLine(nav, a, b, stop = 0) {
+  const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil((d - stop) / 0.2);
+  for (let i = 1; i <= n; i++) { const k = Math.min(1, i * 0.2 / d); if (nav[Math.floor((a.y + (b.y - a.y) * k) * 2) * N + Math.floor((a.x + (b.x - a.x) * k) * 2)]) return false; }
+  return true;
+}
+
+const pathCost = new Float32Array(N * N), from = new Int32Array(N * N), seen = new Uint32Array(N * N), closed = new Uint32Array(N * N);
+let search = 0;
+const heapK = [], heapV = [];
+function heapPush(k, v) {
+  let i = heapK.length; heapK.push(k); heapV.push(v);
+  while (i) { const p = (i - 1) >> 1; if (heapK[p] <= k) break; heapK[i] = heapK[p]; heapV[i] = heapV[p]; i = p; }
+  heapK[i] = k; heapV[i] = v;
+}
+function heapPop() {
+  const top = heapV[0], k = heapK.pop(), v = heapV.pop(), n = heapK.length;
+  if (n) {
+    let i = 0;
+    for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && heapK[c + 1] < heapK[c]) c++; if (heapK[c] >= k) break; heapK[i] = heapK[c]; heapV[i] = heapV[c]; i = c; }
+    heapK[i] = k; heapV[i] = v;
+  }
+  return top;
+}
+function astar(nav, a, b, reach) {
+  const gx = b.x * 2 - 0.5, gy = b.y * 2 - 0.5, stop = Math.max(0.75, reach * 2 - 0.3); // en celdas
+  const start = Math.floor(a.y * 2) * N + Math.floor(a.x * 2);
+  const left = (i, j) => Math.max(0, Math.hypot(i - gx, j - gy) - stop);
+  search++; heapK.length = heapV.length = 0; pathCost[start] = 0; seen[start] = search; from[start] = -1; heapPush(0, start);
+  for (let steps = 0; heapK.length && steps < 12000; steps++) {
+    const cur = heapPop(); if (closed[cur] === search) continue; closed[cur] = search;
+    const ci = cur % N, cj = (cur - ci) / N;
+    if (left(ci, cj) === 0) { const path = []; for (let k = cur; k !== -1; k = from[k]) path.push({ x: (k % N + 0.5) / 2, y: (Math.floor(k / N) + 0.5) / 2 }); return path.reverse(); }
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const i = ci + di, j = cj + dj, k = j * N + i;
+      if (i < 0 || j < 0 || i >= N || j >= N || nav[k] || closed[k] === search) continue;
+      if (di && dj && (nav[cj * N + i] || nav[j * N + ci])) continue; // no corta esquinas
+      const g = pathCost[cur] + (di && dj ? 1.4142 : 1);
+      if (seen[k] !== search || g < pathCost[k]) { seen[k] = search; pathCost[k] = g; from[k] = cur; heapPush(g + left(i, j) * 1.4, k); }
+    }
+  }
+  return null;
+}
+// Lista de puntos hasta quedar a menos de `reach` del destino. null = no hay camino.
+export function findRoute(s, a, b, reach) {
+  const nav = navOf(s);
+  if (clearLine(nav, a, b, reach)) return [{ x: b.x, y: b.y }];
+  const path = astar(nav, a, b, reach); if (!path) return null;
+  const out = []; let at = a;
+  for (let i = 1; i < path.length; i++) if (!clearLine(nav, at, path[i])) { at = path[i - 1]; if (i > 1) out.push(at); }
+  out.push(path[path.length - 1]);
+  return out;
 }
 
 export const toScreen = (x, y) => ({ x: (x - y) * HW, y: (x + y) * HH });

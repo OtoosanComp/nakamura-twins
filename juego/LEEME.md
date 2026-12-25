@@ -3,7 +3,8 @@
 Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni conexión.
 
 - `index.html`: el juego completo en un solo archivo. **Se genera; no se edita a mano.**
-- `src/`: código. `config.js` (equilibrio), `world.js` (mapa y colisiones), `state.js` (guardado), `sim.js` (reglas y autonomía), `render.js` (dibujo), `main.js` (interfaz y bucle), `plantilla.html`.
+- `src/`: código. `config.js` (equilibrio), `world.js` (mapa, colisiones y rutas), `scenery.js` (adornos), `state.js` (guardado), `sim.js` (reglas y autonomía), `render.js` (dibujo), `main.js` (interfaz y bucle), `plantilla.html`.
+- `src/atlas.js`: imágenes del bosque, generadas por `arte/recortar.py` a partir de la lámina de naturaleza.
 - `original/`: prototipo 0.2 sin modificar.
 
 ```
@@ -20,5 +21,6 @@ node juego/pruebas/navegador.cjs       # necesita Playwright
 - Romance opcional entre adultos con fundido a negro, sin contenido sexual. Va en la fase de familia.
 
 ## Estado
-Fase A (estabilización) terminada. El arte y el evento familiar son provisionales.
-Falta: rutas reales entre obstáculos (Fase B), sprites (C), rutinas y ayuda autónoma (D), herramientas, almacén y cocina (E), romance, crecimiento y tareas de las hijas (F).
+Fases A (estabilización) y B (mundo natural) terminadas. Los personajes y el evento familiar son provisionales.
+El bosque es siempre el mismo (azar repetible); la partida solo guarda los recursos que cambiaron. Si cambia la generación, hay que subir `VERSION` y migrar.
+Falta: sprites de personajes (C), rutinas y ayuda autónoma (D), herramientas, almacén y cocina (E), romance, crecimiento y tareas de las hijas (F).

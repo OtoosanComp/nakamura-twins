@@ -1,6 +1,6 @@
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
-import { VERSION, MAP, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
-import { seedResources, isFree, freeSpot } from './world.js';
+import { VERSION, MAP, HOME, SOLID, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
+import { seedResources, isFree, freeSpot, findRoute } from './world.js';
 
 export const KEY = 'ftn_save', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
 
@@ -8,12 +8,12 @@ export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 
 
 export const newState = (now = Date.now()) => ({
   version: VERSION, day: 1, minute: 480, lastSeen: now,
-  player: { id: 'otoosan', name: 'Otoosan', x: 24, y: 24, needs: { hunger: 12, thirst: 15, energy: 90 } },
+  player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
   inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0 },
   structures: [], children: [], familyEventLog: [],
   twins: [
-    { id: 'tsuki', name: 'Tsuki', x: 26, y: 22, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, memories: [] },
-    { id: 'yami', name: 'Yami', x: 22, y: 25, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, memories: [] },
+    { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, memories: [] },
+    { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, memories: [] },
   ],
   resources: seedResources(),
   settings: defaultSettings(),
@@ -29,43 +29,48 @@ const num = (v, def, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? M
 const list = v => (Array.isArray(v) ? v.filter(isObj) : []);
 const text = (v, def) => (typeof v === 'string' && v ? v.slice(0, 60) : def);
 
-function readPerson(raw, base) {
+const OLD_SHIFT = 24; // hasta la 0.3 el mapa era de 48x48 y ahora ese claro está en el centro de uno de 96x96
+
+function readPerson(raw, base, shift) {
   raw = isObj(raw) ? raw : {};
   const from = isObj(raw.needs) ? raw.needs : raw; // en la 0.2 las necesidades de Otoosan iban sueltas
   for (const k in base.needs) base.needs[k] = num(from[k], base.needs[k], 0, 100);
-  base.x = num(raw.x, base.x, 1, MAP - 1); base.y = num(raw.y, base.y, 1, MAP - 1);
+  base.x = num(raw.x, base.x - shift, 1, MAP - 1) + shift; base.y = num(raw.y, base.y - shift, 1, MAP - 1) + shift;
   if (base.memories && Array.isArray(raw.memories)) base.memories = raw.memories.filter(m => typeof m === 'string').slice(-MAX_MEMORIES);
   return base;
 }
 
 // Convierte datos guardados en una partida válida, rellenando lo que falte. null = irrecuperable.
 export function normalize(raw, now = Date.now()) {
-  if (!isObj(raw) || (raw.version !== 2 && raw.version !== VERSION)) return null;
-  const s = newState(now);
+  if (!isObj(raw) || ![2, 3, VERSION].includes(raw.version)) return null;
+  const s = newState(now), shift = raw.version < 4 ? OLD_SHIFT : 0;
   s.day = Math.floor(num(raw.day, 1, 1, 1e6)); s.minute = num(raw.minute, 480, 0, 1439.99);
   s.lastSeen = num(raw.lastSeen, now, 0, now);
-  readPerson(raw.player, s.player);
-  s.twins.forEach(t => readPerson(list(raw.twins).find(o => o.id === t.id), t));
+  readPerson(raw.player, s.player, shift);
+  s.twins.forEach(t => readPerson(list(raw.twins).find(o => o.id === t.id), t, shift));
   s.children = list(raw.children).slice(0, MAX_CHILDREN).map((c, i) => {
     const copper = c.hair === 'copper' || /^#(c7|b7)/.test(c.hair);
-    const child = readPerson(c, newChild(i + 1, s.player.x, s.player.y, copper ? 'copper' : 'lavender'));
+    const child = readPerson(c, newChild(i + 1, s.player.x, s.player.y, copper ? 'copper' : 'lavender'), shift);
     child.name = text(c.name, child.name);
     return child;
   });
   if (isObj(raw.inventory)) for (const k in s.inventory) s.inventory[k] = Math.floor(num(raw.inventory[k], s.inventory[k], 0, 9999));
-  s.structures = list(raw.structures).filter(b => ['fire', 'shelter'].includes(b.type)).slice(0, 60)
-    .map(b => ({ type: b.type, x: num(b.x, 24, 1, MAP - 1), y: num(b.y, 24, 1, MAP - 1) }));
   s.familyEventLog = list(raw.familyEventLog).slice(-50);
-  // La 0.2 guardaba los recursos completos; ahora solo la cantidad de los que cambiaron.
-  const amounts = raw.version === 2 ? Object.fromEntries(list(raw.resources).map(r => [r.id, r.amount])) : isObj(raw.amounts) ? raw.amounts : {};
+  const amounts = isObj(raw.amounts) ? raw.amounts : {}; // solo se guardan los recursos que cambiaron
   for (const r of s.resources) r.amount = Math.floor(num(amounts[r.id], r.max, 0, r.max));
+  for (const b of list(raw.structures).filter(b => ['fire', 'shelter'].includes(b.type)).slice(0, 60)) {
+    const at = { x: num(b.x, HOME.x - shift, 1, MAP - 1) + shift, y: num(b.y, HOME.y - shift, 1, MAP - 1) + shift };
+    const spot = shift ? freeSpot(s, at.x, at.y, SOLID[b.type]) : at; // el bosque nuevo puede tener algo ahí
+    if (spot) s.structures.push({ type: b.type, ...spot });
+  }
   const o = isObj(raw.settings) ? raw.settings : {}, set = s.settings;
   if ([30, 60].includes(o.fps)) set.fps = o.fps;
   if ([1, 1.5, 2].includes(o.quality)) set.quality = o.quality;
   if ([3, 5, 7].includes(o.visibleChildren)) set.visibleChildren = o.visibleChildren;
   set.meter = o.meter === true;
-  // En la 0.2 se podía guardar estando dentro de un árbol o del río.
-  for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || { x: 24, y: 24 });
+  // Una partida anterior pudo guardarse donde ahora hay un árbol o agua.
+  for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME);
+  if (shift) for (const c of [s.player, ...s.twins, ...s.children]) if (!findRoute(s, HOME, c, 0.5)) Object.assign(c, HOME);
   return s;
 }
 

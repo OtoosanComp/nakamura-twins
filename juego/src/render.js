@@ -1,7 +1,9 @@
 // Dibujo en Canvas. Todo se pinta una vez en lienzos ocultos y luego solo se copia: menos trabajo, menos calor.
-// El arte es provisional; en las fases B y C estos sprites se sustituyen por PNG sin tocar las reglas.
-import { MAP, HW, HH, RIVER_HALF } from './config.js';
-import { RIVER, toScreen } from './world.js';
+// El bosque usa la lámina de naturaleza (atlas.js). Los personajes siguen siendo provisionales hasta la fase C.
+import { MAP, HOME, HW, HH, CLEARING } from './config.js';
+import { ATLAS } from './atlas.js';
+import { RIVER, FORDS, TRAILS, LANDMARKS, CELL, hash, noise, resourcesNear, toScreen } from './world.js';
+import { makeScenery } from './scenery.js';
 import { activity } from './sim.js';
 
 const LOOKS = {
@@ -9,16 +11,16 @@ const LOOKS = {
   lavender: { hair: '#b9a2e2', shade: '#9179bf', eye: '#3c9a58', cloth: '#2c2836', trim: '#b9a2e2', accent: '#26222e', cat: true },
   copper: { hair: '#bb5a36', shade: '#8f3f25', eye: '#3c9a58', cloth: '#2f282c', trim: '#c9714c', accent: '#8f3f25', cat: true, long: true },
 };
-const PAD = 40;
+const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
 
-export function createRenderer(canvas) {
+export function createRenderer(canvas, art) {
   const cx = canvas.getContext('2d', { alpha: false });
-  let W = 0, H = 0, D = 1, sprites = new Map(), ground = null;
+  let W = 0, H = 0, D = 1, sprites = new Map(), chunks = new Map(), scenery = null, buckets = null;
   const cam = { x: null, y: null };
 
   function resize(quality) {
     const d = Math.min(window.devicePixelRatio || 1, quality);
-    if (d !== D) sprites = new Map();
+    if (d !== D) { sprites = new Map(); chunks = new Map(); }
     D = d; W = window.innerWidth; H = window.innerHeight;
     canvas.width = Math.round(W * D); canvas.height = Math.round(H * D);
   }
@@ -35,39 +37,81 @@ export function createRenderer(canvas) {
   }
   const put = (s, x, y) => cx.drawImage(s.c, x - s.ax, y - s.ay, s.w, s.h);
 
-  function paintGround() {
-    const c = document.createElement('canvas'); c.width = MAP * HW * 2 + PAD * 2; c.height = MAP * HH * 2 + PAD * 2;
-    const g = c.getContext('2d', { alpha: false });
-    g.fillStyle = '#2f4a34'; g.fillRect(0, 0, c.width, c.height);
-    g.setTransform(HW, HH, -HW, HH, MAP * HW + PAD, PAD); // a partir de aquí se dibuja en losetas
-    const tones = ['#5f8052', '#618354', '#5c7d50', '#638656'];
-    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) { g.fillStyle = tones[(x * 7 + y * 13 + x * y) % 4]; g.fillRect(x, y, 1.03, 1.03); }
-    g.lineCap = g.lineJoin = 'round';
-    for (const [w, color] of [[RIVER_HALF * 2 + 0.5, '#8a8a64'], [RIVER_HALF * 2, '#4f8fa3'], [RIVER_HALF, '#5fa3b5']]) {
-      g.beginPath(); RIVER.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.lineWidth = w; g.strokeStyle = color; g.stroke();
-    }
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    return c;
-  }
-
   const blob = (g, color, x, y, rx, ry = rx, a = 0) => { g.fillStyle = color; g.beginPath(); g.ellipse(x, y, rx, ry, a, 0, 7); g.fill(); };
   const poly = (g, color, ...p) => { g.fillStyle = color; g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.closePath(); g.fill(); };
 
-  const PROPS = {
-    tree: [80, 100, 40, 88, g => { blob(g, '#0003', 0, 0, 18, 8); g.fillStyle = '#5b4632'; g.fillRect(-5, -30, 10, 31); blob(g, '#2f5c3b', 0, -48, 27, 25); blob(g, '#3d7047', -8, -56, 19, 17); blob(g, '#4f8553', -11, -62, 10, 8); }],
-    stump: [40, 30, 20, 20, g => { blob(g, '#0003', 0, 1, 12, 6); g.fillStyle = '#5b4632'; g.fillRect(-8, -9, 16, 10); blob(g, '#5b4632', 0, 1, 8, 4); blob(g, '#c3a071', 0, -9, 8, 4); }],
-    stone: [50, 40, 25, 28, g => { blob(g, '#0003', 0, 1, 18, 7); poly(g, '#7f857d', -16, 0, -12, -13, 0, -18, 13, -12, 16, 0, 6, 5, -8, 5); poly(g, '#a5aaa0', -12, -13, 0, -18, 13, -12, 2, -7); }],
-    berry: [56, 50, 28, 36, g => bush(g, true)],
-    bush: [56, 50, 28, 36, g => bush(g, false)],
-    grass: [30, 34, 15, 28, g => { g.strokeStyle = '#a9c17f'; g.lineWidth = 2.5; for (const x of [-9, -4, 1, 6, 10]) { g.beginPath(); g.moveTo(x / 3, 0); g.quadraticCurveTo(x / 2, -10, x, -18 + Math.abs(x)); g.stroke(); } }],
-    fire: [60, 60, 30, 42, g => { blob(g, '#0003', 0, 2, 22, 10); for (let i = 0; i < 9; i++) blob(g, '#8b8f88', Math.cos(i * 0.7) * 17, Math.sin(i * 0.7) * 8, 5, 4); g.strokeStyle = '#5b4632'; g.lineWidth = 5; g.beginPath(); g.moveTo(-9, 2); g.lineTo(8, -5); g.moveTo(9, 2); g.lineTo(-8, -5); g.stroke(); poly(g, '#d9813c', -9, -3, -4, -20, 0, -14, 4, -28, 10, -3); poly(g, '#f2cf84', -4, -3, 1, -15, 5, -3); }],
-    shelter: [130, 110, 65, 82, g => { blob(g, '#0003', 0, 4, 54, 24); poly(g, '#3b3026', -34, 14, -10, -56, 14, 26); poly(g, '#5c7d45', -10, -56, 14, 26, 52, 4, 26, -66); poly(g, '#6d9152', -10, -56, 2, -15, 39, -31, 26, -66); g.strokeStyle = '#7d6044'; g.lineWidth = 5; g.beginPath(); g.moveTo(-36, 16); g.lineTo(-7, -64); g.moveTo(16, 28); g.lineTo(-13, -64); g.stroke(); }],
-  };
-  function bush(g, berries) {
-    blob(g, '#0003', 0, 1, 20, 8); blob(g, '#375f38', 0, -11, 19, 15); blob(g, '#467545', -5, -16, 12, 9);
-    if (berries) for (const [x, y] of [[-9, -8], [0, -16], [9, -11], [2, -5], [-4, -21]]) blob(g, '#c0465f', x, y, 3);
+  const TREES = { oak0: 17, oak1: 24, pine0: 22, pine1: 16, sapling: 9, dead: 12, giant: 50 }; // radio de la sombra
+  function piece(name, size = 1) {
+    const [sx, sy, w, h, ax, ay, scale] = ATLAS[name], k = scale * size, shade = TREES[name] || 0, pad = 4;
+    return sprite(`p${name}${size === 1 ? '' : size.toFixed(1)}`, w * k + pad * 2, h * k + pad * 2 + (shade ? 10 : 0), ax * k + pad, ay * k + pad, g => {
+      if (shade) blob(g, '#1d2a1838', 0, 2, shade * 1.7, shade * 0.8);
+      g.imageSmoothingQuality = 'high'; g.drawImage(art, sx, sy, w, h, -ax * k, -ay * k, w * k, h * k);
+    });
   }
-  const prop = name => { const [w, h, ax, ay, paint] = PROPS[name]; return sprite('p' + name, w, h, ax, ay, paint); };
+
+  // ---------- Suelo ----------
+  const tint = color => sprite('tint' + color, 128, 128, 64, 64, g => { const f = g.createRadialGradient(0, 0, 0, 0, 0, 64); f.addColorStop(0, color); f.addColorStop(1, color + '00'); g.fillStyle = f; g.fillRect(-64, -64, 128, 128); });
+  const line = pts => { const p = new Path2D(); pts.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); return p; };
+  const trailPaths = TRAILS.map(line);
+  function riverPath(grow) { // contorno del río con ancho variable
+    const a = [], b = [];
+    RIVER.forEach((p, i) => { const q = RIVER[i + 1] || p, o = RIVER[i - 1] || p, l = Math.hypot(q.x - o.x, q.y - o.y) || 1, w = Math.max(0.05, p.w + grow + (hash(i, 0, 50) - 0.5) * 0.12), nx = -(q.y - o.y) / l * w, ny = (q.x - o.x) / l * w; a.push({ x: p.x + nx, y: p.y + ny }); b.push({ x: p.x - nx, y: p.y - ny }); });
+    const p = line([...a, ...b.reverse()]); p.closePath(); return p;
+  }
+  const water = [[0.42, '#7b7446'], [0.16, '#5a5233'], [0, '#86aca0'], [-0.1, '#5b8f89'], [-0.32, '#4b7f7c'], [-0.75, '#427271']].map(([w, c]) => [riverPath(w), c]);
+  const iso = (g, k, ox, oy) => g.setTransform(k * HW, k * HH, -k * HW, k * HH, ox, oy);
+
+  function paintChunk(ci, cj) {
+    const k = Math.min(D, 1.5), c = document.createElement('canvas'); c.width = c.height = Math.round(CHUNK * k);
+    const g = c.getContext('2d', { alpha: false }), X = ci * CHUNK, Y = cj * CHUNK, flat = () => g.setTransform(k, 0, 0, k, -X * k, -Y * k);
+    flat(); g.fillStyle = '#6f8246'; g.fillRect(X, Y, CHUNK, CHUNK);
+    const dab = (color, x, y, w, h, a) => { g.globalAlpha = a; g.drawImage(tint(color).c, x - w / 2, y - h / 2, w, h); };
+    for (let y = Math.floor(Y / 26) - 3; y * 26 < Y + CHUNK + 60; y++) for (let x = Math.floor(X / 44) - 3; x * 44 < X + CHUNK + 90; x++) {
+      const px = (x + hash(x, y, 60)) * 44, py = (y + hash(x, y, 61)) * 26, wx = (px / HW + py / HH) / 2, wy = (py / HH - px / HW) / 2;
+      const f = noise(wx / 11, wy / 11, 3), v = hash(x, y, 62), out = Math.max(-wx, -wy, wx - MAP, wy - MAP);
+      if (out > 1) { dab('#26351f', px, py, 190, 110, Math.min(1, out / 7)); continue; }
+      dab(f > 0.5 ? (v < 0.5 ? '#566a35' : '#5f6a3a') : v < 0.5 ? '#87974f' : '#7a8f4a', px, py, 110 + v * 70, 60 + v * 34, 0.5);
+    }
+    g.globalAlpha = 1;
+    const h = toScreen(HOME.x, HOME.y); dab('#98a35c', h.x, h.y, CLEARING * 85, CLEARING * 42, 0.7); g.globalAlpha = 1;
+    const near = (q, m) => q.x > X - m && q.x < X + CHUNK + m && q.y > Y - m && q.y < Y + CHUNK + m, touches = (pts, m) => pts.some(p => near(toScreen(p.x, p.y), m));
+    iso(g, k, -X * k, -Y * k); g.lineCap = g.lineJoin = 'round';
+    const trails = trailPaths.filter((_, i) => touches(TRAILS[i], 130));
+    if (trails.length) for (const [w, color, a] of [[1.7, '#7d7a48', 0.35], [1.25, '#8d7b50', 0.6], [0.8, '#9c8a60', 0.6]]) { g.globalAlpha = a; g.strokeStyle = color; g.lineWidth = w; for (const p of trails) g.stroke(p); }
+    g.globalAlpha = 1;
+    if (touches(RIVER, 330)) for (const [p, color] of water) { g.fillStyle = color; g.fill(p); }
+    flat();
+    for (const t of TRAILS) t.forEach((p, i) => { const q = toScreen(p.x + (hash(i, 1, 63) - 0.5) * 1.5, p.y + (hash(i, 2, 63) - 0.5) * 1.5); if (near(q, 60)) dab(hash(i, 3, 63) < 0.5 ? '#75864a' : '#a3936a', q.x, q.y, 60, 26, 0.55); });
+    g.globalAlpha = 1;
+    for (const f of FORDS) { const [a, b] = f.line, n = Math.round(Math.hypot(a.x - b.x, a.y - b.y) / 0.62); for (let i = 0; i <= n; i++) { const q = toScreen(a.x + (b.x - a.x) * i / n + (hash(i, 4, 64) - 0.5) * 0.3, a.y + (b.y - a.y) * i / n + (hash(i, 5, 64) - 0.5) * 0.3); if (near(q, 60)) { blob(g, '#2b4d4c66', q.x, q.y + 4, 22, 9); stampAt(g, piece('step' + (i % 3), 1.1), q); } } }
+    for (const o of scenery.flat) { const q = o.q; if (near(q, 50)) { g.globalAlpha = o.alpha || 1; stampAt(g, piece(o.name, Math.round((o.size || 1) * 10) / 10), q); } }
+    return c;
+  }
+  const stampAt = (g, s, q) => g.drawImage(s.c, q.x - s.ax, q.y - s.ay, s.w, s.h);
+
+  // Pinta lo visible y adelanta como mucho un trozo por cuadro, para que caminar no dé tirones.
+  function ground(ox, oy) {
+    const need = new Set(), span = m => [Math.floor((-ox - m) / CHUNK), Math.floor((W - ox + m) / CHUNK), Math.floor((-oy - m) / CHUNK), Math.floor((H - oy + m) / CHUNK)];
+    const [a, b, c, d] = span(0);
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const key = i + ',' + j; need.add(key);
+      let t = chunks.get(key); if (!t) { t = paintChunk(i, j); chunks.set(key, t); }
+      cx.drawImage(t, i * CHUNK + ox, j * CHUNK + oy, CHUNK + 0.5, CHUNK + 0.5);
+    }
+    const [e, f, m, n] = span(200); let spare = 1;
+    for (let j = m; j <= n; j++) for (let i = e; i <= f; i++) { const key = i + ',' + j; need.add(key); if (spare && !chunks.has(key)) { spare--; chunks.set(key, paintChunk(i, j)); } }
+    if (chunks.size > need.size + 4) for (const key of chunks.keys()) if (!need.has(key)) { chunks.delete(key); if (chunks.size <= need.size + 4) break; }
+  }
+
+  // Adornos altos y recursos agrupados por zonas de 4x4 losetas.
+  function prepare(s) {
+    scenery = makeScenery(s); for (const o of scenery.flat) o.q = toScreen(o.x, o.y);
+    const map = new Map();
+    for (const o of scenery.tall) { const i = Math.floor(o.x / CELL), j = Math.floor(o.y / CELL), key = i * 1000 + j; if (!map.has(key)) map.set(key, []); map.get(key).push(o); }
+    buckets = [];
+    for (let j = -3; j < MAP / CELL + 3; j++) for (let i = -3; i < MAP / CELL + 3; i++) buckets.push({ i, j, q: toScreen((i + 0.5) * CELL, (j + 0.5) * CELL), tall: map.get(i * 1000 + j) || [] });
+  }
+  const lookOf = r => (r.amount > 0 ? r.look : r.type === 'tree' ? 'stump' : r.type === 'berry' ? 'bush' : null);
 
   // Personaje provisional. pose: 0 quieta, 1 y 2 caminar, 3 sentada.
   function person(look, back, pose) {
@@ -113,39 +157,55 @@ export function createRenderer(canvas) {
     g.font = `${bold ? 700 : 500} ${size}px system-ui,sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#17231e'; g.strokeText(text, 0, 0); g.fillStyle = '#fff'; g.fillText(text, 0, 0);
   });
 
+  // Brillos que bajan con la corriente y espuma de la cascada: lo único animado del paisaje.
+  function ripples(ox, oy, time) {
+    cx.lineWidth = 1.5; cx.strokeStyle = '#cfe3da'; cx.lineCap = 'round';
+    for (let i = 1; i < RIVER.length - 1; i++) {
+      const a = RIVER[i], b = RIVER[i + 1], q = toScreen(a.x, a.y); if (q.x + ox < -120 || q.x + ox > W + 120 || q.y + oy < -80 || q.y + oy > H + 80) continue;
+      for (let n = 0; n < 2; n++) {
+        const t = (time * 0.35 + hash(i, n, 70)) % 1, side = (hash(i, n, 71) - 0.5) * 1.3 * a.w, l = Math.hypot(b.x - a.x, b.y - a.y) || 1, dx = (b.x - a.x) / l, dy = (b.y - a.y) / l;
+        const p = toScreen(a.x + dx * t * 0.8 - dy * side, a.y + dy * t * 0.8 + dx * side), e = toScreen(dx * 0.22, dy * 0.22);
+        cx.globalAlpha = Math.sin(t * Math.PI) * 0.45; cx.beginPath(); cx.moveTo(p.x + ox - e.x, p.y + oy - e.y); cx.lineTo(p.x + ox + e.x, p.y + oy + e.y); cx.stroke();
+      }
+    }
+    cx.globalAlpha = 1;
+  }
+
   function draw(s, dt, time) {
     const p = s.player, k = cam.x === null ? 1 : 1 - Math.exp(-dt * 9);
     cam.x = cam.x === null ? p.x : cam.x + (p.x - cam.x) * k; cam.y = cam.y === null ? p.y : cam.y + (p.y - cam.y) * k;
     const c0 = toScreen(cam.x, cam.y), ox = W / 2 - c0.x, oy = H * 0.52 - c0.y;
     const at = o => { const q = toScreen(o.x, o.y); return { x: q.x + ox, y: q.y + oy }; };
-    ground ||= paintGround();
+    if (!scenery) prepare(s);
     cx.setTransform(D, 0, 0, D, 0, 0);
-    cx.fillStyle = '#2f4a34'; cx.fillRect(0, 0, W, H);
-    cx.drawImage(ground, ox - MAP * HW - PAD, oy - PAD);
+    ground(ox, oy); ripples(ox, oy, time);
 
     const items = [], pp = at(p);
-    const seen = q => q.x > -70 && q.x < W + 70 && q.y > -40 && q.y < H + 100;
-    for (const r of s.resources) {
-      const name = r.amount > 0 ? r.type : r.type === 'tree' ? 'stump' : r.type === 'berry' ? 'bush' : null;
-      const q = at(r); if (name && seen(q)) items.push({ z: r.x + r.y, q, name });
+    const seen = q => q.x > -110 && q.x < W + 110 && q.y > -30 && q.y < H + 180;
+    const add = (o, name, size) => { const q = at(o); if (seen(q)) items.push({ z: o.x + o.y, q, name, size }); };
+    for (const b of buckets) {
+      if (b.q.x + ox < -230 || b.q.x + ox > W + 230 || b.q.y + oy < -90 || b.q.y + oy > H + 240) continue;
+      for (const o of b.tall) add(o, o.name, o.size);
+      if (b.i >= 0 && b.j >= 0 && b.i < MAP / CELL && b.j < MAP / CELL) for (const r of resourcesNear(s, (b.i + 0.5) * CELL, (b.j + 0.5) * CELL, 0)) { const name = lookOf(r); if (name) add(r, name); }
     }
-    for (const b of s.structures) { const q = at(b); if (seen(q)) items.push({ z: b.x + b.y, q, name: b.type }); }
+    for (const b of [...s.structures, ...LANDMARKS]) add(b, b.type);
     const people = [p, ...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
     for (const c of people) { const q = at(c); if (seen(q)) items.push({ z: c.x + c.y, q, c }); }
     items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
 
     const pz = p.x + p.y;
-    for (const { z, q, name, c } of items) {
+    for (const { z, q, name, size, c } of items) {
       if (name) {
-        const hides = (name === 'tree' || name === 'shelter') && z > pz && Math.abs(q.x - pp.x) < 34 && q.y - pp.y < 80;
-        if (hides) cx.globalAlpha = 0.45;
-        put(prop(name), q.x, q.y); cx.globalAlpha = 1; continue;
+        const sp = piece(name, size ? Math.round(size * 10) / 10 : 1), up = q.y - pp.y;
+        const hides = z > pz && sp.h > 80 && name !== 'waterfall' && Math.abs(q.x - pp.x) < sp.w * 0.42 && up > 0 && up < sp.h * 0.92;
+        if (hides) cx.globalAlpha = 0.4;
+        put(sp, q.x, q.y); cx.globalAlpha = 1; continue;
       }
       const child = c.id.startsWith('child'), look = c.hair || 'otoosan', f = c.face || { x: 1, y: 1 };
       const sx = f.x - f.y, back = f.x + f.y < -0.25 * Math.hypot(f.x, f.y);
       const pose = c.act?.kind === 'rest' && c.act.there ? 3 : c.moving ? 1 + (Math.floor(time * 7) % 2) : 0;
-      const size = child ? 0.66 : 1;
-      cx.save(); cx.translate(q.x, q.y); cx.scale(sx < 0 ? -size : size, size); put(person(look, back, pose), 0, 0); cx.restore();
+      const k = child ? 0.66 : 1;
+      cx.save(); cx.translate(q.x, q.y); cx.scale(sx < 0 ? -k : k, k); put(person(look, back, pose), 0, 0); cx.restore();
     }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const far = c => Math.hypot(c.x - p.x, c.y - p.y);
@@ -158,5 +218,32 @@ export function createRenderer(canvas) {
     }
   }
 
-  return { resize, draw, recenter: () => { cam.x = null; } };
+  // Mapa general para la ventana del reloj.
+  function drawMap(target, s) {
+    if (!scenery) prepare(s);
+    const w = 720, g = target.getContext('2d'), k = w / (MAP * HW * 2), at = o => { const q = toScreen(o.x, o.y); return { x: q.x * k + w / 2, y: q.y * k }; };
+    target.width = w; target.height = w / 2;
+    iso(g, k, w / 2, 0); g.fillStyle = '#7f9150'; g.fillRect(0, 0, MAP, MAP); g.save(); g.beginPath(); g.rect(0, 0, MAP, MAP); g.clip();
+    g.fillStyle = '#4b6236'; for (const r of s.resources) if (r.type === 'tree' && r.amount) { g.beginPath(); g.arc(r.x, r.y, 0.95, 0, 7); g.fill(); }
+    g.strokeStyle = '#b39f72'; g.lineWidth = 1; for (const p of trailPaths) g.stroke(p);
+    g.fillStyle = '#5f9a96'; g.fill(riverPath(0.3)); g.restore();
+    g.setTransform(1, 0, 0, 1, 0, 0); g.textAlign = 'center'; g.lineJoin = 'round';
+    const taken = [], font = '600 20px system-ui,sans-serif';
+    const mark = (o, text, color, r) => {
+      const q = at(o); blob(g, '#17231e', q.x, q.y, r + 3); blob(g, color, q.x, q.y, r); taken.push([q.x - r, q.y - r, r * 2, r * 2]); return { q, r, text };
+    };
+    const name = ({ q, r, text }) => { // busca un lado libre para que los nombres no se encimen
+      g.font = font; const tw = g.measureText(text).width, gap = r + 6;
+      const spots = [[-tw / 2, -gap - 20], [-tw / 2, gap], [gap + 2, -10], [-tw - gap - 2, -10], [gap, -gap - 26], [-tw - gap, gap + 4], [gap, gap + 6], [-tw - gap, -gap - 26], [-tw / 2, -gap - 46], [-tw / 2, gap + 24]].map(([x, y]) => [q.x + x, q.y + y, tw, 20]);
+      const b = spots.find(b => b[0] > 4 && b[0] + tw < w - 4 && b[1] > 2 && taken.every(o => b[0] > o[0] + o[2] || b[0] + b[2] < o[0] || b[1] > o[1] + o[3] || b[1] + b[3] < o[1])) || spots[0];
+      taken.push(b); g.textAlign = 'left'; g.textBaseline = 'top'; g.lineWidth = 5; g.strokeStyle = '#17231e'; g.strokeText(text, b[0], b[1]); g.fillStyle = '#fff'; g.fillText(text, b[0], b[1]);
+    };
+    const marks = LANDMARKS.map(l => mark(l, l.name, '#e6d9a8', 5));
+    marks.push(mark({ x: 80, y: 77 }, 'El lago', '#8fc4bf', 5), mark(s.structures[0] || HOME, s.structures.length ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, LOOKS[c.hair].hair, 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
+    marks.reverse().forEach(name);
+  }
+
+  const icon = name => { const [x, y, w, h] = ATLAS[name], c = document.createElement('canvas'); c.width = c.height = 64; const k = 64 / Math.max(w, h); c.getContext('2d').drawImage(art, x, y, w, h, (64 - w * k) / 2, (64 - h * k) / 2, w * k, h * k); return c.toDataURL(); };
+
+  return { resize, draw, drawMap, icon, recenter: () => { cam.x = null; } };
 }

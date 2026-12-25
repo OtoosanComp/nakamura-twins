@@ -1,7 +1,9 @@
 // Arranque, controles, interfaz y bucle principal.
-import { RECIPES, MAX_CHILDREN } from './config.js';
+import { RECIPES, ITEM_NAMES, MAX_CHILDREN } from './config.js';
 import { load, save, newState, normalize, serialize } from './state.js';
 import { tick, applyOffline, sleep, gather, nearbyTarget, eat, drink, care, craft, canCraft, costText, familyEvent, mood, activity, isCritical } from './sim.js';
+import { ATLAS_URL } from './atlas.js';
+import { navOf } from './world.js';
 import { createRenderer } from './render.js';
 
 const $ = id => document.getElementById(id);
@@ -11,8 +13,9 @@ const store = { // en algunos navegadores el solo hecho de tocar localStorage la
 let { state: s, status } = load(store);
 let canSave = status !== 'nostorage';
 applyOffline(s);
-const view = createRenderer($('world'));
-const resize = () => { view.resize(s.settings.quality); view.draw(s, 0, 0); };
+const art = new Image(), view = createRenderer($('world'), art);
+let ready = false;
+const resize = () => { if (ready) { view.resize(s.settings.quality); view.draw(s, 0, 0); } };
 
 // ---------- Avisos y ventanas ----------
 let toastTimer;
@@ -36,8 +39,8 @@ function persist(manual) {
 }
 
 // ---------- Panel superior ----------
-const ICONS = { wood: '🪵', stone: '🪨', fiber: '🌿', berries: '🍓', water: '💧', rope: '🪢', fish: '🐟' };
-const TARGET = { tree: ['🪓', 'Talar'], stone: ['🪨', 'Piedra'], berry: ['🍓', 'Bayas'], grass: ['🌿', 'Fibra'], water: ['💧', 'Agua'] };
+const ICONS = { wood: 'iconWood', stone: 'iconStone', fiber: 'grass2', berries: 'iconBerry', water: 'iconWater', rope: 'iconRope' }, img = {};
+const TARGET = { tree: ['🪓', 'Talar'], log: ['wood', 'Leña'], stone: ['stone', 'Piedra'], boulder: ['stone', 'Picar'], berry: ['berries', 'Bayas'], grass: ['fiber', 'Fibra'], water: ['water', 'Agua'] };
 const last = {};
 const put = (id, html) => { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; } }; // solo textos propios, nunca datos guardados
 function bar(icon, name, v, high) { // high = 100 es bueno (energía)
@@ -47,11 +50,11 @@ function bar(icon, name, v, high) { // high = 100 es bueno (energía)
 function hud(force) {
   if (force) for (const k in last) delete last[k];
   const h = Math.floor(s.minute / 60), m = Math.floor(s.minute % 60 / 10) * 10;
-  put('clock', `<b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  put('clock', `🗺️ <b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
   put('needs', [s.player, ...s.twins].map(c => `<b>${c.name}</b>${bar('🍖', 'Hambre', c.needs.hunger)}${bar('💧', 'Sed', c.needs.thirst)}${bar('⚡', 'Energía', c.needs.energy, true)}`).join(''));
-  put('inventory', Object.entries(ICONS).filter(([k]) => k !== 'fish' || s.inventory.fish).map(([k, i]) => `<span>${i} ${s.inventory[k]}</span>`).join(''));
+  put('inventory', Object.keys(ICONS).map(k => `<span role="img" aria-label="${ITEM_NAMES[k]} ${s.inventory[k]}">${img[k]} ${s.inventory[k]}</span>`).join(''));
   const t = nearbyTarget(s), [icon, name] = t ? TARGET[t.kind] : ['✋', 'Recoger'];
-  put('action', `<i>${icon}</i>${name}`); $('action').classList.toggle('ready', !!t);
+  put('action', `<i>${img[icon] || icon}</i>${name}`); $('action').classList.toggle('ready', !!t);
   const p = s.player.needs;
   put('hint', !isCritical(s.player) ? '' : p.thirst >= 90 ? 'Tienes mucha sed: caminas más lento. Bebe en el río.' : p.hunger >= 90 ? 'Tienes mucha hambre: caminas más lento. Come bayas.' : 'Estás sin fuerzas: caminas más lento. Duerme un poco.');
 }
@@ -77,6 +80,10 @@ $('family').onclick = $('needs').onclick = () => {
 };
 const askEvent = () => modal('Evento familiar', 'Es opcional y solo ocurre si lo confirmas aquí. Esta versión de prueba añade una niña a la familia.', [
   { label: 'Sí, ampliar la familia', fn: () => { toast(familyEvent(s)); persist(); } }]);
+$('clock').onclick = () => {
+  modal('Mapa', 'Toca fuera para volver.'); const c = document.createElement('canvas'); c.id = 'map'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Mapa del bosque');
+  $('mb').append(c); view.drawMap(c, s);
+};
 $('sleep').onclick = () => modal('Dormir', 'La familia descansa hasta las 08:00. Recuperan energía, pero despiertan con algo de hambre y sed.', [
   { label: 'Dormir', fn: () => { sleep(s); persist(); toast(`Día ${s.day}. La familia descansó.`); } }]);
 function settings() {
@@ -88,7 +95,7 @@ function settings() {
     pick('meter', !o.meter, o.meter ? 'Ocultar medidor' : 'Mostrar medidor'),
     { label: 'Guardar ahora', fn: () => persist(true) },
     { label: 'Nueva partida', fn: () => modal('¿Empezar de cero?', 'Se borrará la partida actual. No se puede deshacer.', [{ label: 'Borrar y empezar', fn: () => {
-      const keep = s.settings; s = newState(); s.settings = keep; view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
+      const keep = s.settings; s = newState(); s.settings = keep; navOf(s); view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
     } }]) },
   ]);
 }
@@ -135,7 +142,7 @@ function loop(now) {
     meterAt = now; count = cost = 0;
   }
 }
-function start() { if (!frame && !document.hidden) { before = meterAt = performance.now(); count = cost = 0; frame = requestAnimationFrame(loop); } }
+function start() { if (ready && !frame && !document.hidden) { before = meterAt = performance.now(); count = cost = 0; frame = requestAnimationFrame(loop); } }
 function stop() { cancelAnimationFrame(frame); frame = 0; keys.clear(); stopJoy(); }
 document.addEventListener('visibilitychange', () => { // al salir: guardar y parar del todo; al volver: ponerse al día
   if (document.hidden) { s.lastSeen = Date.now(); persist(); stop(); } else { applyOffline(s); hud(true); start(); }
@@ -144,7 +151,15 @@ addEventListener('pagehide', () => { s.lastSeen = Date.now(); persist(); });
 addEventListener('pageshow', start);
 addEventListener('resize', resize);
 
-resize(); hud(); start();
-toast({ new: 'Explora, reúne recursos y cuida a tu familia.', ok: 'Bienvenido de vuelta.', migrated: 'Partida de la versión 0.2 recuperada.', backup: 'La partida estaba dañada. Se recuperó la copia anterior.',
-  lost: 'La partida guardada estaba dañada. Empiezas una nueva.', nostorage: 'Este navegador no permite guardar la partida.' }[status]);
+async function boot() {
+  art.src = ATLAS_URL;
+  try { await art.decode(); } catch { if (!art.naturalWidth) { $('hint').textContent = 'No se pudieron cargar las imágenes. Vuelve a abrir el juego.'; return; } }
+  for (const k in ICONS) img[k] = `<img src="${view.icon(ICONS[k])}" alt="">`;
+  $('eat').firstChild.innerHTML = img.berries; $('drink').firstChild.innerHTML = img.water;
+  navOf(s); // prepara las rutas antes de empezar, no a mitad del juego
+  ready = true; resize(); hud(); start();
+  toast({ new: 'Explora, reúne recursos y cuida a tu familia.', ok: 'Bienvenido de vuelta.', migrated: 'Partida de la versión 0.2 recuperada.', backup: 'La partida estaba dañada. Se recuperó la copia anterior.',
+    lost: 'La partida guardada estaba dañada. Empiezas una nueva.', nostorage: 'Este navegador no permite guardar la partida.' }[status]);
+}
+boot();
 window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize }; // para pruebas

@@ -1,7 +1,7 @@
 // Reglas del juego: tiempo, necesidades, acciones y autonomía. Sin nada de pantalla.
-import { MINUTES_PER_SECOND, WAKE_UP, RATES, REST_HOUR, OFFLINE_MAX_HOURS, OFFLINE_CAP, PLAYER_SPEED, NEKO, SOLID,
+import { MINUTES_PER_SECOND, WAKE_UP, RATES, REST_HOUR, OFFLINE_MAX_HOURS, OFFLINE_CAP, PLAYER_SPEED, NEKO, SOLID, HOME, YIELD,
   RECIPES, ITEM_NAMES, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
-import { nearestRiver, walk, freeSpot, screenToWorldDir } from './world.js';
+import { SIGHTS, nearestRiver, resourcesNear, radiusOf, clearSolid, findRoute, walk, freeSpot, screenToWorldDir } from './world.js';
 import { newChild } from './state.js';
 
 const clamp = v => Math.max(0, Math.min(100, v));
@@ -44,24 +44,25 @@ export function sleep(s) {
 }
 
 // ---------- Acciones de Otoosan ----------
+const SHORE = 1.2; // a esta distancia de la orilla se alcanza el agua
 export function nearbyTarget(s) {
   const p = s.player; let best = null;
-  for (const r of s.resources) { if (r.amount <= 0) continue; const d = dist(r, p); if (d < 1.9 && (!best || d < best.d)) best = { kind: r.type, r, d }; }
-  const w = nearestRiver(p.x, p.y).d;
-  return w < 1.8 && (!best || w - 0.5 < best.d) ? { kind: 'water', d: w } : best;
+  for (const r of resourcesNear(s, p.x, p.y, 3)) { if (r.amount <= 0) continue; const d = dist(r, p) - radiusOf(r); if (d < 1.5 && (!best || d < best.d)) best = { kind: r.type, r, d }; }
+  const w = nearestRiver(p.x, p.y).edge;
+  return w < SHORE && (!best || w < best.d) ? { kind: 'water', d: w } : best;
 }
 
 export function gather(s) {
   const t = nearbyTarget(s);
   if (!t) return 'Acércate a un árbol, piedra, arbusto, hierba o al río.';
   if (t.kind === 'water') { s.inventory.water++; return 'Llenaste un recipiente con agua.'; }
-  const key = { tree: 'wood', stone: 'stone', berry: 'berries', grass: 'fiber' }[t.kind];
-  let n = t.kind === 'tree' ? 2 : 1, helped = '';
-  if (t.kind === 'tree' || t.kind === 'stone') { // la fuerza nekomimi: si una gemela está cerca, carga más
+  const key = YIELD[t.kind], heavy = key === 'wood' || key === 'stone';
+  let n = key === 'wood' ? 2 : 1, helped = '';
+  if (heavy) { // la fuerza nekomimi: si una gemela está cerca, carga más
     const h = s.twins.filter(c => dist(c, s.player) < 3.5 && c.needs.energy > 25 && c.act?.kind !== 'rest').sort((a, b) => traits(b).strength - traits(a).strength)[0];
     if (h) { n += traits(h).strength; add(h, 'energy', -1); add(h, 'social', -4); helped = ` ${h.name} te ayudó a cargar.`; }
   }
-  s.inventory[key] += n; t.r.amount--;
+  s.inventory[key] += n; if (--t.r.amount === 0) clearSolid(s, t.r);
   return `+${n} ${ITEM_NAMES[key]}.${helped}`;
 }
 
@@ -74,7 +75,7 @@ export function eat(s, c) {
 
 export function drink(s, c) {
   if (c.needs.thirst < 3) return `${c.name} no tiene sed.`;
-  if (c === s.player && nearestRiver(c.x, c.y).d < 1.8) { add(c, 'thirst', -60); return 'Bebiste agua del río.'; }
+  if (c === s.player && nearestRiver(c.x, c.y).edge < SHORE) { add(c, 'thirst', -60); return 'Bebiste agua del río.'; }
   if (s.inventory.water < 1) return 'No tienes agua. Llénala en el río.';
   s.inventory.water--; add(c, 'thirst', -40);
   return c === s.player ? 'Bebiste agua.' : `${c.name} bebió agua.`;
@@ -116,7 +117,7 @@ const LABEL = {
   drink: 'Va al río a beber', eat: 'Busca bayas', rest: 'Descansando', otoosan: 'Buscando a Otoosan',
   sister: 'Buscando a su hermana', explore: 'Explorando', observe: 'Observando el bosque', play: 'Jugando',
 };
-export const activity = c => (c.act ? (c.act.kind === 'otoosan' && c.act.there ? 'Con Otoosan' : c.act.kind === 'sister' && c.act.there ? 'Con su hermana' : LABEL[c.act.kind]) : 'Pensando');
+export const activity = c => (c.act ? (c.act.place ? `De paseo: ${c.act.place}` : c.act.kind === 'otoosan' && c.act.there ? 'Con Otoosan' : c.act.kind === 'sister' && c.act.there ? 'Con su hermana' : LABEL[c.act.kind]) : 'Pensando');
 export function mood(c) {
   const n = c.needs;
   return n.thirst > 75 ? 'Sedienta' : n.hunger > 75 ? 'Hambrienta' : n.energy < 20 ? 'Cansada' : n.social > 75 ? 'Necesita compañía' : n.fun > 75 ? 'Aburrida' : 'Bien';
@@ -124,11 +125,11 @@ export function mood(c) {
 
 function urgentAct(s, c, level) {
   const n = c.needs;
-  if (n.thirst > level && !(c.dry > 0)) { const w = nearestRiver(c.x, c.y); return { kind: 'drink', x: w.x, y: w.y, reach: 1.3, time: 2 }; }
+  if (n.thirst > level && !(c.dry > 0)) { const w = nearestRiver(c.x, c.y); return { kind: 'drink', x: w.x, y: w.y, reach: w.w + 0.7, time: 2 }; }
   if (n.hunger > level) {
     let best = null;
     for (const r of s.resources) if (r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && (!best || dist(r, c) < dist(best, c))) best = r;
-    if (best) return { kind: 'eat', id: best.id, x: best.x, y: best.y, reach: 1.1, time: 2 };
+    if (best) return { kind: 'eat', id: best.id, x: best.x, y: best.y, reach: 1.2, time: 2 };
   }
   return null;
 }
@@ -151,7 +152,8 @@ function decide(s, c, rng) {
   if (kind === 'sister') return { kind, follow: 'sister', reach: 1.2, time };
   if (kind === 'rest') return { kind, x: c.x, y: c.y, reach: 9, time: 999 };
   if (kind === 'observe') return { kind, x: c.x, y: c.y, reach: 9, time };
-  const home = child ? s.player : s.structures[0] || { x: 24, y: 24 }, far = child ? 3 : 7;
+  if (kind === 'explore' && rng() < 0.3) { const v = SIGHTS[Math.floor(rng() * SIGHTS.length)]; return { kind, place: v.name, x: v.x, y: v.y, reach: 1.5, time: time + 4 }; }
+  const home = child ? s.player : s.structures[0] || HOME, far = child ? 3 : 11;
   const at = freeSpot(s, home.x + (rng() * 2 - 1) * far, home.y + (rng() * 2 - 1) * far) || home;
   return { kind, x: at.x, y: at.y, reach: 0.5, time: time / 2 };
 }
@@ -163,47 +165,61 @@ function finish(s, c) {
   c.act = null;
 }
 
+let routeBudget = 0; // como mucho una ruta larga por cuadro, para no provocar tirones
+
+function giveUp(c) { // no hay camino o algo le estorba: cambia de plan un momento
+  if (c.act.kind === 'eat') c.avoid = c.act.id;
+  if (c.act.kind === 'drink') c.dry = 6;
+  c.act = { kind: 'observe', x: c.x, y: c.y, reach: 9, time: 2 }; c.route = null;
+}
+
 // Se ejecuta unas 3 veces por segundo por personaje, no en cada cuadro.
 function think(s, c, dt, rng) {
   c.dry = Math.max(0, (c.dry || 0) - dt);
   const calm = c.act && c.act.kind !== 'drink' && c.act.kind !== 'eat';
-  if (calm) { const u = urgentAct(s, c, c.act.kind === 'rest' ? 85 : 60); if (u) c.act = u; }
-  if (!c.act) { c.act = decide(s, c, rng); c.act.best = Infinity; c.act.stuck = 0; }
+  if (calm) { const u = urgentAct(s, c, c.act.kind === 'rest' ? 85 : 60); if (u) { c.act = u; c.route = null; } }
+  if (!c.act) { c.act = decide(s, c, rng); c.route = null; }
   const a = c.act;
   if (a.follow) { const o = a.follow === 'player' ? s.player : s.twins.find(t => t !== c); a.x = o.x; a.y = o.y; }
-  const d = dist(a, c);
-  a.there = d <= a.reach + (a.there ? 0.8 : 0); // margen para no arrancar y parar sin cesar
+  a.there = dist(a, c) <= a.reach + (a.there ? 0.8 : 0); // margen para no arrancar y parar sin cesar
   if (a.there) {
-    a.time -= dt; a.stuck = 0; a.best = Infinity;
+    c.route = null; a.time -= dt; a.stuck = 0;
     if (a.kind === 'rest') { add(c, 'energy', RATES.rest * dt); if (c.needs.energy >= 90) a.time = 0; }
     if (a.kind === 'otoosan' || a.kind === 'sister') add(c, 'social', -1.2 * dt);
     if (a.kind === 'explore' || a.kind === 'play' || a.kind === 'sister') add(c, 'fun', -2 * dt);
     if (a.time <= 0) finish(s, c);
     return;
   }
-  // Si sigue a alguien, basta con que se mueva; si va a un punto fijo, tiene que acercarse.
-  const advancing = a.follow ? a.from && dist(a.from, c) > 0.15 : d < a.best - 0.15;
-  a.stuck = advancing ? 0 : a.stuck + dt; a.from = { x: c.x, y: c.y }; if (d < a.best - 0.15) a.best = d;
-  if (a.stuck > 2.5) { // sin rutas todavía (Fase B): si no avanza, cambia de plan
-    if (a.kind === 'eat') c.avoid = a.id;
-    if (a.kind === 'drink') c.dry = 6;
-    c.act = { kind: 'observe', x: c.x, y: c.y, reach: 9, time: 2, best: Infinity, stuck: 0 };
+  a.trip = (a.trip || 0) + dt;
+  a.stuck = a.from && dist(a.from, c) < 0.12 ? (a.stuck || 0) + dt : 0; a.from = { x: c.x, y: c.y };
+  if (a.stuck > 2.5 || (a.trip > 90 && !a.follow)) return giveUp(c);
+  if (!c.route || dist(c.route.to, a) > 1 || a.stuck > 1) {
+    if (routeBudget <= 0) return;
+    routeBudget--;
+    let points = findRoute(s, c, a, a.reach);
+    if (!points) { // sin camino: a la segunda prueba en línea recta, por si solo quedó rodeada por algo que construiste
+      c.lost = (c.lost || 0) + 1;
+      if (c.lost % 2) return giveUp(c);
+      points = [{ x: a.x, y: a.y }];
+    } else c.lost = 0;
+    c.route = { to: { x: a.x, y: a.y }, points };
   }
 }
 
-function updateFamily(s, c, dt, rng, visible) {
+function updateFamily(s, c, dt, rng) {
   const n = c.needs, t = traits(c);
   add(c, 'hunger', RATES.hunger * dt); add(c, 'thirst', RATES.thirst * dt); add(c, 'social', RATES.social * dt); add(c, 'fun', RATES.fun * dt);
   c.clock = (c.clock ?? rng() * 0.35) + dt; // desfase inicial: no piensan todas a la vez
   if (c.clock >= 0.35) { think(s, c, c.clock, rng); c.clock = 0; }
   const a = c.act; c.moving = false;
-  if (!a || a.there) { if (a?.kind !== 'rest') add(c, 'energy', -RATES.energyIdle * dt); return; }
-  const dx = a.x - c.x, dy = a.y - c.y, d = Math.hypot(dx, dy);
-  if (d <= a.reach) return;
-  const run = (d > 5 || a.kind === 'drink' || a.kind === 'eat') && n.energy > 10;
-  const step = Math.min(d, (run ? t.run : t.walk) * dt);
-  const done = walk(s, c, dx / d, dy / d, step);
-  c.moving = visible && done > step * 0.2; c.face = { x: dx, y: dy };
+  if (!a || a.there || !c.route) { if (a?.kind !== 'rest') add(c, 'energy', -RATES.energyIdle * dt); return; }
+  const left = dist(a, c); if (left <= a.reach) return;
+  const points = c.route.points;
+  while (points.length > 1 && dist(points[0], c) < 0.3) points.shift();
+  const dx = points[0].x - c.x, dy = points[0].y - c.y, d = Math.hypot(dx, dy); if (d < 0.02) return;
+  const run = (left > 5 || a.kind === 'drink' || a.kind === 'eat') && !a.place && n.energy > 10; // de paseo no corre
+  const step = Math.min(d, (run ? t.run : a.place ? t.walk * 1.6 : t.walk) * dt), done = walk(s, c, dx / d, dy / d, step);
+  c.moving = done > step * 0.2; c.face = { x: dx, y: dy };
   add(c, 'energy', -RATES.energyMove * t.tire * dt);
 }
 
@@ -214,6 +230,7 @@ function updateHidden(c, dt) {
 
 export function tick(s, input, dt, rng = Math.random) {
   const p = s.player, dir = screenToWorldDir(input.x, input.y);
+  routeBudget = 1;
   advanceClock(s, dt * MINUTES_PER_SECOND);
   p.moving = false;
   if (dir.m) {
@@ -223,7 +240,7 @@ export function tick(s, input, dt, rng = Math.random) {
   add(p, 'hunger', RATES.hunger * dt); add(p, 'thirst', RATES.thirst * dt);
   add(p, 'energy', -(p.moving ? RATES.energyMove : RATES.energyIdle) * dt);
   const shown = s.children.slice(0, s.settings.visibleChildren), family = [...s.twins, ...shown];
-  for (const c of family) updateFamily(s, c, dt, rng, true);
+  for (const c of family) updateFamily(s, c, dt, rng);
   for (const c of s.children.slice(shown.length)) updateHidden(c, dt);
   for (let i = 0; i < family.length; i++) { // espacio personal: que no se encimen
     const a = family[i];

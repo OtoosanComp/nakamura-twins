@@ -5,11 +5,11 @@ const phone = { ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, de
 (async () => {
   const browser = await chromium.launch();
   const open = async (opts = phone, save) => {
-    const c = await browser.newContext(opts), p = await c.newPage(); p.errors = [];
+    const c = await browser.newContext(opts), p = await c.newPage(); p.setDefaultTimeout(6000); p.errors = [];
     p.on('pageerror', e => p.errors.push(e.message)); p.on('console', m => m.type() === 'error' && p.errors.push(m.text()));
     await p.route('**/*', r => (r.request().url() === URL_ ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : r.fulfill({ status: 204 })));
     if (save) await p.addInitScript(v => { if (!sessionStorage.ok) { sessionStorage.ok = 1; localStorage.setItem('ftn_save', v); } }, save);
-    await p.goto(URL_); await p.waitForTimeout(500); return p;
+    await p.goto(URL_); await p.waitForSelector('#toast.show'); await p.waitForTimeout(300); return p;
   };
   const shot = (p, n) => (out ? p.screenshot({ path: path.join(out, n + '.png') }) : null);
   const S = (p, f) => p.evaluate(f);
@@ -20,6 +20,13 @@ const phone = { ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, de
     return bad;
   });
   const tests = {
+    async 'el bosque se ve en todos los rincones del mapa'() {
+      const p = await open();
+      for (const [n, x, y] of [['cascada', 22, 21.5], ['roble', 79, 22.5], ['lago', 84, 71.5], ['vado', 53.5, 59], ['borde', 2, 60], ['esquina', 94, 94], ['pinos', 24, 60]]) {
+        await S(p, `(() => { const a = FTN.state.player; a.x = ${x}; a.y = ${y}; })()`); await p.waitForTimeout(700); await shot(p, 'z_' + n);
+      }
+      assert.deepEqual(p.errors, []);
+    },
     async 'arranca, el tiempo avanza y el joystick mueve'() {
       const p = await open(); await shot(p, 'inicio');
       const m = await S(p, () => FTN.state.minute), a = await S(p, () => ({ ...FTN.state.player })), b = await p.locator('#joy').boundingBox();
@@ -30,7 +37,7 @@ const phone = { ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, de
       assert.deepEqual(p.errors, []);
     },
     async 'todos los botones, menús y el estado familiar'() {
-      const p = await open(); await S(p, () => { const s = FTN.state, t = s.resources.find(r => r.type === 'tree' && Math.hypot(r.x - 24, r.y - 24) < 8); s.resources = s.resources.filter(r => r === t || Math.hypot(r.x - t.x, r.y - t.y) > 3); s.player.x = t.x + 1; s.player.y = t.y; s.inventory.wood = 20; s.inventory.stone = 20; s.inventory.fiber = 20; s.inventory.water = 5; });
+      const p = await open(); await S(p, () => { const s = FTN.state, t = s.resources.find(r => r.type === 'tree' && Math.hypot(r.x - 48, r.y - 48) < 11); s.resources.forEach(r => { if (r !== t && Math.hypot(r.x - t.x, r.y - t.y) < 3.5) r.amount = 0; }); s.player.x = t.x + 1; s.player.y = t.y; s.inventory.wood = 20; s.inventory.stone = 20; s.inventory.fiber = 20; s.inventory.water = 5; });
       await p.waitForTimeout(500); assert.match(await p.textContent('#action'), /Talar/); await p.tap('#action'); assert.ok(await S(p, () => FTN.state.inventory.wood) > 20);
       for (const id of ['eat', 'drink', 'care']) await p.tap('#' + id);
       for (const r of ['Fogata', 'Refugio', 'Cuerda']) { await p.tap('#craft'); await p.tap(`#mb >> text=${r}`); }
@@ -40,6 +47,7 @@ const phone = { ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, de
       await p.tap('#family'); assert.match(await p.textContent('#mp'), /Tsuki: .*\n.*Hambre/); assert.ok(await p.isDisabled('text=Evento familiar (prueba)')); await shot(p, 'familia'); await p.tap('#close');
       await p.waitForTimeout(2500); await shot(p, 'siete');
       await p.tap('#settings'); await p.tap('text=Mostrar 3 hijas'); await p.tap('text=Calidad baja'); await p.tap('text=Mostrar medidor'); await shot(p, 'ajustes'); await p.tap('#close');
+      await p.tap('#clock'); assert.ok(await p.isVisible('#map')); await shot(p, 'mapa'); await p.tap('#close');
       await p.tap('#sleep'); await p.tap('#mb >> text=Dormir'); assert.equal(await S(p, () => FTN.state.day), 2); assert.equal(await S(p, () => FTN.state.children.length), 7);
       assert.deepEqual(p.errors, []);
     },
@@ -47,7 +55,7 @@ const phone = { ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, de
       const p = await open(); await S(p, () => { FTN.state.inventory.wood = 77; Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
       const m = await S(p, () => FTN.state.minute); await p.waitForTimeout(400); assert.equal(await S(p, () => FTN.state.minute), m, 'sin trabajo en segundo plano');
       await S(p, () => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(400); assert.ok(await S(p, () => FTN.state.minute) > m);
-      await p.reload(); await p.waitForTimeout(300); assert.equal(await S(p, () => FTN.state.inventory.wood), 77); assert.deepEqual(p.errors, []);
+      await p.reload(); await p.waitForSelector('#toast.show'); assert.equal(await S(p, () => FTN.state.inventory.wood), 77); assert.deepEqual(p.errors, []);
       const x = await open(phone, '{rota'); assert.match(await x.textContent('#toast'), /dañada/); assert.deepEqual(x.errors, []);
     },
     async 'nada se encima en vertical, horizontal ni pantallas pequeñas'() {
@@ -57,7 +65,7 @@ const phone = { ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, de
     async 'sin almacenamiento sigue funcionando y avisa'() {
       const c = await browser.newContext(phone), p = await c.newPage(); let err = []; p.on('pageerror', e => err.push(e.message));
       await p.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } }));
-      await p.route('**/*', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html })); await p.goto(URL_); await p.waitForTimeout(400);
+      await p.route('**/*', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html })); await p.goto(URL_); await p.waitForSelector('#toast.show');
       assert.match(await p.textContent('#toast'), /no permite guardar/); assert.deepEqual(err, []);
     },
   };

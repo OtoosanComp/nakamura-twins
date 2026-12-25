@@ -1,6 +1,8 @@
 // Valores de equilibrio y rendimiento. Todo lo ajustable vive aquí.
-export const VERSION = 3;
-export const MAP = 48;           // tamaño del mapa en losetas
+export const VERSION = 4;
+export const MAP = 96;           // tamaño del mapa en losetas
+export const CLEARING = 8;       // radio del claro inicial
+export const HOME = { x: 48, y: 48 }; // el claro donde empieza la familia
 export const HW = 30, HH = 15;   // media loseta en píxeles (isométrico 2:1)
 export const MAX_CHILDREN = 7;
 export const MAX_MEMORIES = 20;
@@ -26,10 +28,11 @@ export const NEKO = {
   child: { walk: 1.6, run: 5.2, tire: 0.9, strength: 0 },
 };
 
-export const AMOUNT = { tree: 3, stone: 2, berry: 2, grass: 3 };
-export const SOLID = { tree: 0.35, stone: 0.35, berry: 0.38, fire: 0.45, shelter: 0.9 };
+export const AMOUNT = { tree: 3, log: 2, stone: 2, boulder: 5, berry: 3, grass: 3 };
+export const YIELD = { tree: 'wood', log: 'wood', stone: 'stone', boulder: 'stone', berry: 'berries', grass: 'fiber' };
+export const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, giant: 1.1, waterfall: 2 };
 export const BODY = 0.25;        // radio de un personaje
-export const RIVER_HALF = 0.65;
+export const FORD_HALF = 0.75;   // medio ancho de los pasos de piedras
 
 export const RECIPES = {
   fire: { name: 'Fogata', cost: { wood: 4, stone: 2 }, done: 'Construiste una fogata.' },
