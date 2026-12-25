@@ -28,7 +28,7 @@ const PILLOW = { bed: [[-32, -35], [-19, -42], [-6, -49]], cot: [[15, -36]], cra
 const CAST_SCALE = 1 / CAST_DENSITY;
 const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
 const LOW = 13;    // alto de las paredes recortadas cuando estás dentro
-const tileKey = (x, y) => Math.floor(x) * 1000 + Math.floor(y);
+export const tileKey = (x, y) => Math.floor(x) * 1000 + Math.floor(y);
 export const ZOOM = { min: 0.8, near: 1.7, max: 2 };
 
 export function createRenderer(canvas, art, castArt, kitArt) {
@@ -572,5 +572,5 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   });
   const copy = () => { const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height; c.getContext('2d', { alpha: false }).drawImage(canvas, 0, 0); return c; }; // lo que se ve ahora mismo
 
-  return { pick, screen, personAt, resize, zoom, draw, drawMap, icon, plan, copy, focus: () => ({ x: cam.x, y: cam.y }), recenter: () => { cam.x = null; gait.clear(); known = null; counted = new Set(); cleared = new Set(); } };
+  return { pick, screen, personAt, resize, zoom, draw, drawMap, icon, plan, copy, focus: () => ({ x: cam.x, y: cam.y }), steps: id => Math.floor((gait.get(id)?.step || 0) / 2), recenter: () => { cam.x = null; gait.clear(); known = null; counted = new Set(); cleared = new Set(); } };
 }

@@ -6,7 +6,7 @@ import { newBeast, checkGoals } from './farm.js';
 
 export const KEY = 'ftn_save', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
 
-export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false, view: 'wide', zoom: 1 });
+export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false, view: 'wide', zoom: 1, sfx: 3, amb: 2 });
 
 export const newState = (now = Date.now()) => ({
   version: VERSION, day: 1, minute: 480, lastSeen: now,
@@ -91,6 +91,7 @@ export function normalize(raw, now = Date.now()) {
   if ([30, 60].includes(o.fps)) set.fps = o.fps;
   if ([1, 1.5, 2].includes(o.quality)) set.quality = o.quality;
   if ([3, 5, 7].includes(o.visibleChildren)) set.visibleChildren = o.visibleChildren;
+  for (const k of ['sfx', 'amb']) if ([0, 1, 2, 3].includes(o[k])) set[k] = o[k];
   set.meter = o.meter === true; set.view = o.view === 'tall' ? 'tall' : 'wide'; set.zoom = num(o.zoom, 1, 0.8, 2);
   // Una partida anterior pudo guardarse donde ahora hay un árbol o agua.
   for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME);

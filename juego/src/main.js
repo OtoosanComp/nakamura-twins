@@ -12,6 +12,7 @@ import { isChild, phaseOf, shownFamily } from './camp.js';
 import { GOALS, foodLeft, bestFood, canCook, cook, biting, stockAnimals } from './farm.js';
 import { createRenderer, ZOOM } from './render.js';
 import { createBuilder } from './builder.js';
+import { createSound, VOLUMES } from './sound.js';
 
 const $ = id => document.getElementById(id);
 const store = { // en algunos navegadores el solo hecho de tocar localStorage lanza un error
@@ -20,7 +21,8 @@ const store = { // en algunos navegadores el solo hecho de tocar localStorage la
 let { state: s, status } = load(store);
 let canSave = status !== 'nostorage';
 applyOffline(s); stockAnimals(s);
-let view = null, builder = null, sound = null, ready = false, time = 0; // view: el dibujo, y builder: el modo construir; se crean cuando ya cargaron las imágenes
+let view = null, builder = null, ready = false, time = 0; // view: el dibujo, y builder: el modo construir; se crean cuando ya cargaron las imágenes
+const sound = createSound({ state: () => s, heard: name => window.FTN?.heard?.push(name) });
 
 // ---------- Pantalla ----------
 // Se juega en horizontal. Si el teléfono está en vertical, el juego se gira por dentro y basta con ladear el teléfono.
@@ -41,7 +43,7 @@ function close() { naming = null; $('modal').classList.remove('show', 'fixed'); 
 // options: { label, fn, on, off, pic, note, stay }. stay: no cierra la ventana al tocarla.
 function modal(title, text, options = [], wide = false) {
   naming = null; $('modal').classList.remove('fixed'); $('mt').textContent = title; $('mp').textContent = text; $('mb').className = options.some(o => o.pic) ? 'cards' : ''; $('tabs').replaceChildren(); $('dialog').classList.toggle('wide', wide);
-  $('mb').replaceChildren(...options.map(button)); if (!$('modal').classList.contains('show')) $('dialog').scrollTop = 0;
+  $('mb').replaceChildren(...options.map(button)); if (!$('modal').classList.contains('show')) { $('dialog').scrollTop = 0; sound.play('open'); }
   $('modal').classList.add('show'); $('close').focus({ preventScroll: true });
 }
 function button(o) {
@@ -130,7 +132,7 @@ function askName(c, title = 'Cambiar nombre', fresh) {
   modal(title, fresh ? 'Te propongo este nombre. Cámbialo si quieres.' : `Hasta ${NAME_MAX} letras.`); $('modal').classList.toggle('fixed', !!fresh); $('mb').className = 'naming';
   const box = document.createElement('div'), show = text => { naming.text = text; box.textContent = text; }, key = (label, fn, size, name) => { const b = button({ label, stay: true, fn }); if (size) b.className = size; if (name) b.setAttribute('aria-label', name); return b; };
   const done = () => { const n = cleanName(naming.text); if (n) { c.name = n; toast(fresh ? `¡Bienvenida, ${n}!` : `Ahora se llama ${n}.`); } close(); persist(); };
-  naming = { text: c.name, done, type: k => { sound?.play('tap'); show(typeKey(naming.text, k)); } }; box.id = 'name'; box.setAttribute('role', 'status'); box.textContent = c.name;
+  naming = { text: c.name, done, type: k => show(typeKey(naming.text, k)) }; box.id = 'name'; box.setAttribute('role', 'status'); box.textContent = c.name;
   $('mb').append(box, key('Borrar', () => show(''), 'w2 small', 'Borrar todo'), ...NAME_KEYS.map(k => key(k, () => naming.type(k), k === '⌫' ? 'w2' : '', { '⌫': 'Borrar una letra', '´': 'Poner acento' }[k])),
     key('🎲 Otro nombre', () => show(randomName(s, Math.random, naming.text)), 'w3'), key('espacio', () => naming.type(' '), 'w3'), key('Listo', done, 'w4')); $('mb').lastChild.focus({ preventScroll: true });
 }
@@ -144,7 +146,7 @@ function blackout(text, during, after) { // funde a negro, hace lo que deba pasa
     setTimeout(() => { dreaming = false; $('night').classList.remove('show'); after(); }, 1100);
   }, 1100);
 }
-const dream = () => blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; });
+const dream = () => blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; sound.play('rooster', null, s.animals.some(a => a.tame && a.kind === 'chicken') ? 1 : 0.5); }); // sin gallinas, el gallo se oye a lo lejos
 
 // ---------- Mimos en la cama grande ----------
 function cozyMenu(bed) {
@@ -159,7 +161,7 @@ function cozyHud() { // los botones que salen durante la escena
     : [{ label: '💗 Solo mimos', on: true, stay: true, fn: pick('hug') }, { label: `👶 Que llegue una hija${no ? `\n${no}` : ''}`, off: !!no, stay: true, fn: ask(true) }, leave]).map(button));
 }
 function arrive() { // tras la escena, pasa la noche y llega la niña
-  let kid; const mother = finishScene(s); blackout('Pasa el tiempo…', () => { sleep(s); kid = familyEvent(s, Math.random, mother); s.news.length = 0; }, () => { if (!kid) return; delight(s, kid); delight(s, mother); sound?.play('arrive'); askName(kid, `¡Llegó una hija de ${mother.name}!`, true); });
+  let kid; const mother = finishScene(s); blackout('Pasa el tiempo…', () => { sleep(s); kid = familyEvent(s, Math.random, mother); s.news.length = 0; }, () => { if (!kid) return; delight(s, kid); delight(s, mother); sound.play('arrive'); askName(kid, `¡Llegó una hija de ${mother.name}!`, true); });
 }
 
 // ---------- Botones y menús ----------
@@ -211,8 +213,9 @@ $('clock').onclick = () => {
 $('sleep').onclick = () => modal('Dormir', 'La familia descansa hasta las 08:00. Recuperan energía, pero despiertan con algo de hambre y sed.\nTambién puedes acercarte a la cama grande y tocar «Acostarse».', [
   { label: 'Dormir hasta mañana', fn: dream }]);
 function settings() {
-  const o = s.settings, pick = (key, value, label) => ({ label, on: o[key] === value, fn: () => { o[key] = value; layout(); persist(); settings(); } });
+  const o = s.settings, pick = (key, value, label) => ({ label, on: o[key] === value, fn: () => { o[key] = value; layout(); persist(); settings(); } }), louder = (key, name) => pick(key, (o[key] + 3) % 4, `${o[key] ? '🔊' : '🔇'} ${name}: ${VOLUMES[o[key]][0]}`); // cada toque baja un punto; de apagado pasa a alto
   modal('Ajustes', canSave ? 'Si el teléfono se calienta, usa 30 FPS y calidad baja.' : 'Este navegador no permite guardar: la partida se perderá al cerrar.', [
+    louder('sfx', 'Efectos'), louder('amb', 'Bosque'),
     pick('view', 'wide', '📱 Horizontal'), pick('view', 'tall', '📱 Vertical'),
     pick('fps', 30, '30 FPS (fresco)'), pick('fps', 60, '60 FPS (fluido)'),
     pick('quality', 1, 'Calidad baja'), pick('quality', 1.5, 'Calidad media'), pick('quality', 2, 'Calidad alta'),
@@ -254,6 +257,8 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => { keys.clear(); stopJoy(); fingers.clear(); pinch = null; if (builder?.on) builder.cancel(); });
 addEventListener('contextmenu', e => e.preventDefault());
+for (const type of ['pointerup', 'touchend', 'keydown', 'click']) addEventListener(type, sound.unlock, { passive: true });
+addEventListener('click', e => { if (e.target.closest?.('button') && !s.cues.length) sound.play('tap'); }); // si la acción ya trae su sonido, el botón calla
 const down = (a, b) => (keys.has(a) || keys.has(b) ? 1 : 0);
 const input = () => ({ x: joy.x + down('d', 'arrowright') - down('a', 'arrowleft'), y: joy.y + down('s', 'arrowdown') - down('w', 'arrowup') });
 
@@ -264,13 +269,13 @@ function loop(now) {
   const gap = now - beat;
   if (gap < 1000 / s.settings.fps - 4) return; // límite de FPS: el teléfono descansa entre cuadros
   beat = now;
-  if (paused()) return;
-  const t0 = performance.now(), dt = Math.min(0.1, gap / 1000);
+  const t0 = performance.now(), dt = Math.min(0.1, gap / 1000), still = paused(); sound.frame(dt, view.steps(s.player.id), still || builder.on);
+  if (still) return;
   if (builder.on) { builder.late(); builder.step(dt); return; } // mientras construyes, el mundo espera
   time += dt; tick(s, input(), dt); view.draw(s, dt, time, chosen);
   if (s.scene?.step === 'fade') return arrive(); if (fallsAsleep(s)) return dream(); if (s.scene || sceneKey) cozyHud();
   if (s.news.length) { toast(s.news.slice(-3).join(' '), 3200); s.news.length = 0; hudAt = 0; }
-  if (biting(s.player) !== bit) { bit = !bit; hudAt = 0; if (bit) navigator.vibrate?.(80); }
+  if (biting(s.player) !== bit) { bit = !bit; hudAt = 0; if (bit) { navigator.vibrate?.(80); sound.play('bite'); } }
   if (time > hudAt) { hudAt = time + 0.4; hud(); }
   if (time > saveAt) { saveAt = time + 30; persist(); }
   cost += performance.now() - t0; count++;
@@ -279,8 +284,8 @@ function loop(now) {
     meterAt = now; count = cost = 0;
   }
 }
-function start() { if (ready && !frame && !document.hidden) { beat = meterAt = performance.now(); count = cost = 0; frame = requestAnimationFrame(loop); } }
-function stop() { cancelAnimationFrame(frame); frame = 0; keys.clear(); stopJoy(); }
+function start() { if (ready && !frame && !document.hidden) { beat = meterAt = performance.now(); count = cost = 0; frame = requestAnimationFrame(loop); if (sound.context) sound.unlock(); } }
+function stop() { cancelAnimationFrame(frame); frame = 0; sound.pause(); keys.clear(); stopJoy(); }
 document.addEventListener('visibilitychange', () => { // al salir: guardar y parar del todo; al volver: ponerse al día
   if (document.hidden) { s.lastSeen = Date.now(); persist(); stop(); } else { applyOffline(s); hud(true); start(); }
 });
@@ -296,6 +301,7 @@ async function boot() {
   builder = createBuilder({
     state: () => s, view, pic, time: () => time, stick: input, size: () => ({ width: $('game').offsetWidth, height: $('game').offsetHeight }),
     frame: () => { const g = $('game'), side = id => $(id).offsetWidth + 8; return g.offsetWidth > g.offsetHeight ? { left: side('bcats'), right: side('bitems'), top: 0, bottom: 0 } : { left: 0, right: 0, top: 60, bottom: g.offsetHeight - $('bdo').offsetTop }; }, // lo que tapan los botones
+    sound: name => sound.play(name),
     end: (changed, text) => { hud(true); if (changed) persist(); toast(text, 5000); },
   });
   $('family').firstChild.innerHTML = pic('tsuki'); $('bag').firstChild.innerHTML = pic('chest');
@@ -306,5 +312,5 @@ async function boot() {
   toast(turned ? `${hello} Ladea el teléfono: se juega en horizontal. Para volver al vertical, usa Ajustes.` : hello, turned ? 6000 : 2400);
 }
 boot();
-window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, zoomTo, get builder() { return builder; }, // para pruebas
+window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, zoomTo, get builder() { return builder; }, sound, // para pruebas
   screen: (x, y) => { const q = builder.on ? builder.screen(x, y) : view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };
