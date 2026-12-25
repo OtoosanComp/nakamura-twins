@@ -74,6 +74,12 @@ export const REGROW = 0.25;      // probabilidad diaria de que rebrote un árbol
 export const LOG_WOOD = 2;       // madera que da cada tronco
 export const MAX_LOGS = 3;       // troncos que carga Otoosan
 export const HELP_BOND = 35;     // con menos cariño que esto, dejan de ayudar
+// Cariño que da cada atención la 1.ª, 2.ª y 3.ª vez del día; después siguen contentas, pero ya no sube. daily: cuenta para tener el día completo.
+export const CARE = {
+  hug: { name: 'abrazo', gain: [4, 2, 1], daily: true }, play: { name: 'jugar', gain: [5, 2, 1], daily: true }, fish: { name: 'pescado fresco', gain: [6, 3, 1], daily: true }, cozy: { name: 'mimos en la cama', gain: [6, 2] },
+};
+export const CARE_BONUS = 4;     // premio por darle todo en un mismo día
+export const CHILD_BOND = 80;    // cariño que hace falta para tener una hija
 // Momentos del día y lo que pide la familia en cada uno.
 export const PHASES = [
   { id: 'morning', name: 'Mañana', from: 360, wants: 'water' },

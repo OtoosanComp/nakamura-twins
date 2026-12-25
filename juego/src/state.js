@@ -1,5 +1,5 @@
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
-import { VERSION, MAP, HOME, SOLID, BUILDS, BEASTS, TRUST, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
+import { VERSION, MAP, HOME, SOLID, CARE, BUILDS, BEASTS, TRUST, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
 import { seedResources, isFree, freeSpot, findRoute } from './world.js';
 import { TURNS, settledInventory, needsLeft, snap, tidy } from './camp.js';
 import { newBeast, checkGoals } from './farm.js';
@@ -13,10 +13,10 @@ export const newState = (now = Date.now()) => ({
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
   inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0 },
   structures: [], items: [], animals: [], order: null, children: [], familyEventLog: [], goals: [], done: {},
-  news: [], falls: [], puffs: [], // avisos, árboles cayendo y nubecitas: solo del momento, no se guardan
+  news: [], falls: [], puffs: [], fx: [], cues: [], play: null, scene: null, // avisos, árboles cayendo, corazones, sonidos, juego y mimos: solo del momento, no se guardan
   twins: [
-    { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, bond: 70, memories: [] },
-    { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, bond: 70, memories: [] },
+    { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, bond: 70, today: {}, memories: [] },
+    { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, bond: 70, today: {}, memories: [] },
   ],
   resources: seedResources(),
   settings: defaultSettings(),
@@ -24,7 +24,7 @@ export const newState = (now = Date.now()) => ({
 
 export function newChild(n, x, y, hair) {
   return { id: 'child_' + n, name: 'Peque ' + n, x, y, hair, needs: { hunger: 20, thirst: 18, energy: 90, social: 25, fun: 35 },
-    personality: { independence: 0.35, social: 0.85, creativity: 0.6, affection: 0.9 }, bond: 70, memories: ['Llegó a la familia Nakamura'] };
+    personality: { independence: 0.35, social: 0.85, creativity: 0.6, affection: 0.9 }, bond: 70, today: {}, memories: ['Llegó a la familia Nakamura'] };
 }
 
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -39,7 +39,7 @@ function readPerson(raw, base, shift) {
   const from = isObj(raw.needs) ? raw.needs : raw; // en la 0.2 las necesidades de Otoosan iban sueltas
   for (const k in base.needs) base.needs[k] = num(from[k], base.needs[k], 0, 100);
   base.x = num(raw.x, base.x - shift, 1, MAP - 1) + shift; base.y = num(raw.y, base.y - shift, 1, MAP - 1) + shift;
-  if ('bond' in base) base.bond = num(raw.bond, base.bond, 0, 100);
+  if ('bond' in base) { base.bond = num(raw.bond, base.bond, 0, 100); if (isObj(raw.today)) for (const k in CARE) if (raw.today[k] > 0) base.today[k] = Math.floor(num(raw.today[k], 1, 1, 9)); }
   if (base.memories && Array.isArray(raw.memories)) base.memories = raw.memories.filter(m => typeof m === 'string').slice(-MAX_MEMORIES);
   return base;
 }
@@ -83,7 +83,7 @@ export function normalize(raw, now = Date.now()) {
     b.home = { x: at(a.home, 'x', b.x), y: at(a.home, 'y', b.y) }; b.trust = farm ? Math.floor(num(a.trust, 0, 0, TRUST)) : 0;
     b.tame = farm && a.tame === true && s.animals.filter(o => o.tame).length < MAX_FARM; b.follow = b.tame && a.follow === true; b.days = Math.floor(num(a.days, 0, 0, 9)); b.ready = b.tame && a.ready === true; s.animals.push(b);
   });
-  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame']) if (raw.done[k] === true) s.done[k] = true;
+  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame', 'attention', 'toy', 'cozy']) if (raw.done[k] === true) s.done[k] = true;
   if (isObj(raw.order) && ['morning', 'afternoon', 'night'].includes(raw.order.phase) && Array.isArray(raw.order.left)) {
     s.order = { phase: raw.order.phase, kind: { morning: 'water', afternoon: 'food', night: 'bed' }[raw.order.phase], left: raw.order.left.filter(id => [...s.twins, ...s.children].some(c => c.id === id)) };
   }
@@ -101,7 +101,7 @@ export function normalize(raw, now = Date.now()) {
 }
 
 export function serialize(s, now = Date.now()) {
-  const person = ({ id, name, x, y, hair, needs, bond, memories }) => ({ id, name, x, y, hair, needs, bond, memories });
+  const person = ({ id, name, x, y, hair, needs, bond, today, memories }) => ({ id, name, x, y, hair, needs, bond, ...(today && Object.keys(today).length ? { today } : {}), memories });
   const cm = v => Math.round(v * 100) / 100;
   const animals = s.animals.filter(a => a.kind !== 'fox').map(({ kind, x, y, home, trust, tame, follow, days, ready }) => ({ kind, x: cm(x), y: cm(y), ...(trust || tame ? { trust, tame, follow, days, ready, home: { x: cm(home.x), y: cm(home.y) } } : {}) }));
   return JSON.stringify({

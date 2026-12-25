@@ -1,7 +1,9 @@
 // Arranque, controles, interfaz y bucle principal.
-import { RECIPES, DISHES, FOOD, BEASTS, ITEM_NAMES, MAX_CHILDREN } from './config.js';
+import { RECIPES, DISHES, FOOD, BEASTS, ITEM_NAMES, CARE } from './config.js';
 import { load, save, newState, normalize, serialize } from './state.js';
-import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, care, gift, craft, canCraft, costText, familyEvent, mood, activity, isCritical, fallsAsleep } from './sim.js';
+import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, craft, canCraft, costText, familyEvent, mood, activity, isCritical, fallsAsleep } from './sim.js';
+import { care, gift, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, childWhyNot, invite, decideScene, finishScene } from './bond.js';
+import { NAME_KEYS, NAME_MAX, typeKey, cleanName, randomName } from './names.js';
 import { ATLAS_URL } from './atlas.js';
 import { CAST_URL } from './cast.js';
 import { KIT_URL } from './kit.js';
@@ -18,13 +20,13 @@ const store = { // en algunos navegadores el solo hecho de tocar localStorage la
 let { state: s, status } = load(store);
 let canSave = status !== 'nostorage';
 applyOffline(s); stockAnimals(s);
-let view = null, builder = null, ready = false, time = 0; // view: el dibujo, y builder: el modo construir; se crean cuando ya cargaron las imágenes
+let view = null, builder = null, sound = null, ready = false, time = 0; // view: el dibujo, y builder: el modo construir; se crean cuando ya cargaron las imágenes
 
 // ---------- Pantalla ----------
 // Se juega en horizontal. Si el teléfono está en vertical, el juego se gira por dentro y basta con ladear el teléfono.
-let turned = false, typing = false;
+let turned = false;
 function layout() {
-  const w = window.innerWidth, h = window.innerHeight; turned = s.settings.view === 'wide' && h > w && !typing && matchMedia('(pointer: coarse)').matches;
+  const w = window.innerWidth, h = window.innerHeight; turned = s.settings.view === 'wide' && h > w && matchMedia('(pointer: coarse)').matches;
   const [W, H] = turned ? [h, w] : [w, h], g = $('game'); g.classList.toggle('turn', turned); g.style.width = W + 'px'; g.style.height = H + 'px';
   if (ready) { view.resize(s.settings.quality, W, H); if (builder.on) builder.redraw(); else view.draw(s, 0, time, chosen); }
 }
@@ -35,10 +37,10 @@ function zoomTo(z, now) { s.settings.zoom = Math.max(ZOOM.min, Math.min(ZOOM.max
 let toastTimer;
 function toast(t, ms = 2400) { if (!t) return; $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), ms); }
 const paused = () => dreaming || $('modal').classList.contains('show');
-function close() { $('modal').classList.remove('show'); if (typing) { typing = false; layout(); } hud(true); }
+function close() { naming = null; $('modal').classList.remove('show', 'fixed'); hud(true); }
 // options: { label, fn, on, off, pic, note, stay }. stay: no cierra la ventana al tocarla.
 function modal(title, text, options = [], wide = false) {
-  $('mt').textContent = title; $('mp').textContent = text; $('mb').className = options.some(o => o.pic) ? 'cards' : ''; $('tabs').replaceChildren(); $('dialog').classList.toggle('wide', wide);
+  naming = null; $('modal').classList.remove('fixed'); $('mt').textContent = title; $('mp').textContent = text; $('mb').className = options.some(o => o.pic) ? 'cards' : ''; $('tabs').replaceChildren(); $('dialog').classList.toggle('wide', wide);
   $('mb').replaceChildren(...options.map(button)); if (!$('modal').classList.contains('show')) $('dialog').scrollTop = 0;
   $('modal').classList.add('show'); $('close').focus({ preventScroll: true });
 }
@@ -62,21 +64,23 @@ const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para con
 const pics = {}, pic = name => (pics[name] ||= /^[a-z]/i.test(name) ? `<img src="${view.icon(name)}" alt="">` : name), item = k => pic(ICONS[k]);
 const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['iconStone', 'Piedra'], boulder: ['iconStone', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
   pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'],
-  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Cuidar'] };
+  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], endplay: ['✋', 'Terminar'] };
 function show(t) { // dibujo y texto del botón para cada cosa que se puede hacer
   if (!t) return ['✋', 'Recoger'];
   if (t.kind === 'reel') return ['rodIcon', biting(s.player) ? '¡Jala!' : 'Soltar']; if (t.kind === 'lead') return [t.animal.kind + '1', t.animal.follow ? 'Quedarse' : 'Que siga'];
   if (t.kind === 'collect') return [ICONS[BEASTS[t.animal.kind].gives], BEASTS[t.animal.kind].take]; if (t.kind === 'plot') return { sow: ['seeds', 'Sembrar'], wet: ['bucket', 'Regar'], harvest: ['veg', 'Cosechar'] }[t.want];
   return TARGET[t.kind];
 }
-// Lo que hacen los dos botones de acción. El segundo ofrece otra cosa cercana o cuidar a quien tengas al lado.
+// Lo que hacen los dos botones de acción. El segundo ofrece otra cosa cercana, mimos junto a la cama grande o un abrazo a quien tengas al lado.
 function targets() {
-  const [first, second] = nearbyTargets(s); if (second || first?.kind === 'reel' || first?.kind === 'up') return [first, second];
+  const near = nearbyTargets(s), [first, second] = near, bed = near.find(t => t.kind === 'bed'); if (s.play || first?.kind === 'reel') return near;
+  if (s.player.bed) return [first, s.player.bed.b.type === 'bed' && !s.scene && { kind: 'cozy', bed: s.player.bed.b }]; if (bed) return first === bed ? [bed, { kind: 'cozy', bed: bed.bed }] : [first, bed];
+  if (second) return [first, second];
   const c = household().filter(c => dist(c, s.player) < 2 && !(c.act?.kind === 'sleep' && c.act.there)).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0]; return [first, c && { kind: 'care', c }];
 }
 function act(t) {
-  if (t?.kind === 'cook') { cookMenu(); return ''; }
-  return t?.kind === 'care' ? care(s, t.c) : gather(s, t);
+  if (t?.kind === 'cook') { cookMenu(); return ''; } if (t?.kind === 'cozy') { cozyMenu(t.bed); return ''; }
+  return t?.kind === 'care' ? care(s, t.c) : t?.kind === 'tug' ? tug(s) : t?.kind === 'endplay' ? stopPlay(s) : gather(s, t);
 }
 const WISHES = { water: ['drop', 'Agua'], food: ['meat', 'Comida'], bed: ['bed', 'Camas'] };
 const last = {};
@@ -87,7 +91,7 @@ function bar(icon, name, v) { // llena = bien, vacía = urgente
 }
 const bars = c => bar(pic('meat'), 'Comida', 100 - c.needs.hunger) + bar(pic('drop'), 'Agua', 100 - c.needs.thirst) + bar('⚡', 'Energía', c.needs.energy);
 function hud(force) {
-  if (!ready || builder.on) return; if (force) for (const k in last) delete last[k];
+  if (!ready || builder.on) return; if (force) for (const k in last) delete last[k]; cozyHud(); if (s.scene) return;
   const h = Math.floor(s.minute / 60), m = Math.floor(s.minute % 60 / 10) * 10;
   const left = s.order ? shownFamily(s).filter(c => s.order.left.includes(c.id)).length : 0, [wish, wishName] = WISHES[s.order?.kind || 'water'];
   put('clock', `<span>🗺️ <b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</span><span class="wish ${left ? '' : 'done'}" role="img" aria-label="${wishName}: ${left ? `faltan ${left}` : 'listo'}">${phaseOf(s.minute).name} · ${pic(wish)} ${left || '✓'}</span>`);
@@ -113,28 +117,49 @@ function card() {
   const c = selected(); $('card').classList.toggle('show', !!c); if (!c) return;
   write('cname', c.name); write('cinfo', `${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
   put('cbars', bars(c) + bar(pic('heart'), 'Cariño', c.bond));
-  const food = bestFood(s, c, true); put('gfood', `${food ? item(food) : pic('basket')} Dar comida (${foodLeft(s)})`); put('gwater', `${pic('drop')} Dar agua (${s.inventory.water})`); put('gcare', `${pic('heart')} Cuidar`);
-  $('gfood').disabled = !food; $('gwater').disabled = s.inventory.water < 1; $('ggift').hidden = !s.inventory.scarf;
+  const did = givenToday(c), daily = Object.keys(CARE).filter(k => CARE[k].daily), food = bestFood(s, c, true), fresh = s.inventory.fish;
+  put('ctoday', did.length === daily.length ? '<b>⭐ Hoy tuvo toda tu atención</b>' : `Hoy: ${daily.map(k => (did.includes(k) ? `<b>✓ ${CARE[k].name}</b>` : CARE[k].name)).join(' · ')}`);
+  for (const [id, icon, label, off, kind] of [['gcare', 'heart', 'Abrazar', false, 'hug'], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', '🧣', `Bufanda (${s.inventory.scarf})`, !s.inventory.scarf]]) {
+    put(id, `${pic(icon)} ${label}`); $(id).disabled = off; $(id).classList.toggle('did', did.includes(kind));
+  }
 }
 function turn(step) { const all = household(), i = all.findIndex(c => c.id === chosen); chosen = all[(i + step + all.length) % all.length].id; hud(true); }
-function askName(c, title = 'Cambiar nombre') {
-  modal(title, 'Escribe su nombre, de hasta 12 letras.'); typing = true; layout(); // el teclado sale en vertical: el juego se endereza mientras escribes
-  const box = document.createElement('input'), ok = document.createElement('button');
-  Object.assign(box, { id: 'name', type: 'text', maxLength: 12, placeholder: c.name, value: /^Peque \d$/.test(c.name) ? '' : c.name, autocomplete: 'off' }); box.setAttribute('aria-label', 'Nombre');
-  const done = () => { const n = box.value.replace(/\s+/g, ' ').trim(); if (n) { c.name = n; toast(`Ahora se llama ${n}.`); } close(); persist(); };
-  box.onkeydown = e => { if (e.key === 'Escape') return; e.stopPropagation(); if (e.key === 'Enter') done(); }; // que escribir no mueva a Otoosan
-  ok.textContent = 'Guardar nombre'; ok.onclick = done; $('mb').append(box, ok); box.focus();
+// Ventana para el nombre, con su propio teclado: así no sale el del teléfono y la pantalla no se gira.
+let naming = null; // { text, type, done }: mientras está abierta, el teclado de una computadora también escribe aquí
+function askName(c, title = 'Cambiar nombre', fresh) {
+  modal(title, fresh ? 'Te propongo este nombre. Cámbialo si quieres.' : `Hasta ${NAME_MAX} letras.`); $('modal').classList.toggle('fixed', !!fresh); $('mb').className = 'naming';
+  const box = document.createElement('div'), show = text => { naming.text = text; box.textContent = text; }, key = (label, fn, size, name) => { const b = button({ label, stay: true, fn }); if (size) b.className = size; if (name) b.setAttribute('aria-label', name); return b; };
+  const done = () => { const n = cleanName(naming.text); if (n) { c.name = n; toast(fresh ? `¡Bienvenida, ${n}!` : `Ahora se llama ${n}.`); } close(); persist(); };
+  naming = { text: c.name, done, type: k => { sound?.play('tap'); show(typeKey(naming.text, k)); } }; box.id = 'name'; box.setAttribute('role', 'status'); box.textContent = c.name;
+  $('mb').append(box, key('Borrar', () => show(''), 'w2 small', 'Borrar todo'), ...NAME_KEYS.map(k => key(k, () => naming.type(k), k === '⌫' ? 'w2' : '', { '⌫': 'Borrar una letra', '´': 'Poner acento' }[k])),
+    key('🎲 Otro nombre', () => show(randomName(s, Math.random, naming.text)), 'w3'), key('espacio', () => naming.type(' '), 'w3'), key('Listo', done, 'w4')); $('mb').lastChild.focus({ preventScroll: true });
 }
 
 // ---------- Dormir ----------
 let dreaming = false;
-function dream() { // funde a negro, pasa la noche y amanece
-  if (dreaming) return;
-  dreaming = true; $('night').textContent = 'Buenas noches…'; $('night').classList.add('show');
+function blackout(text, during, after) { // funde a negro, hace lo que deba pasar mientras tanto y vuelve
+  if (dreaming) return; dreaming = true; $('night').textContent = text; $('night').classList.add('show');
   setTimeout(() => {
-    sleep(s); persist(); $('night').textContent = `Día ${s.day}`; hud(true); view.draw(s, 1, time);
-    setTimeout(() => { dreaming = false; $('night').classList.remove('show'); toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; }, 1100);
+    during(); persist(); $('night').textContent = `Día ${s.day}`; hud(true); view.draw(s, 1, time);
+    setTimeout(() => { dreaming = false; $('night').classList.remove('show'); after(); }, 1100);
   }, 1100);
+}
+const dream = () => blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; });
+
+// ---------- Mimos en la cama grande ----------
+function cozyMenu(bed) {
+  modal('Mimos', 'Un rato a solas en la cama grande, con corazones y ronroneos. ¿Con quién?', s.twins.map(c => { const no = whyNot(s, c); return { pic: c.id, label: c.name, note: no || `Cariño: ${Math.round(c.bond)}`, off: !!no, fn: () => { const text = invite(s, c, bed); chosen = null; if (!s.scene) toast(text, 4500); } }; }), true);
+}
+let sceneKey = '';
+function cozyHud() { // los botones que salen durante la escena
+  const v = s.scene, c = v?.who, no = v && childWhyNot(s, c), key = v ? [v.step, v.ask, v.t > 1, no].join() : ''; if (key === sceneKey) return; if (!v !== !sceneKey) { $('game').classList.toggle('cozy', !!v); view.zoom(v ? 1.9 : s.settings.zoom); } sceneKey = key; if (!v) return;
+  const text = v.step === 'come' ? `${c.name} viene contigo…` : v.step !== 'cozy' ? '' : v.ask ? `¿Tener una hija con ${c.name}? Llega mañana y se queda para siempre.` : `${c.name} se acurruca contigo.`, leave = { label: 'Levantarme', stay: true, fn: () => { s.player.bed = null; } };
+  const ask = on => () => { v.ask = on; cozyHud(); }, pick = want => () => { decideScene(s, want); cozyHud(); };
+  $('mtext').textContent = text; $('mopts').replaceChildren(...(v.step === 'come' ? [leave] : v.step !== 'cozy' || v.t <= 1 ? [] : v.ask ? [{ label: '💞 Sí, una hija', on: true, stay: true, fn: pick('child') }, { label: 'Todavía no', stay: true, fn: ask(false) }]
+    : [{ label: '💗 Solo mimos', on: true, stay: true, fn: pick('hug') }, { label: `👶 Que llegue una hija${no ? `\n${no}` : ''}`, off: !!no, stay: true, fn: ask(true) }, leave]).map(button));
+}
+function arrive() { // tras la escena, pasa la noche y llega la niña
+  let kid; const mother = finishScene(s); blackout('Pasa el tiempo…', () => { sleep(s); kid = familyEvent(s, Math.random, mother); s.news.length = 0; }, () => { if (!kid) return; delight(s, kid); delight(s, mother); sound?.play('arrive'); askName(kid, `¡Llegó una hija de ${mother.name}!`, true); });
 }
 
 // ---------- Botones y menús ----------
@@ -163,7 +188,9 @@ const world = $('world'), spread = () => { const [a, b] = [...fingers.values()];
 world.onpointerdown = e => {
   if (paused()) return; const q = spot(e); try { world.setPointerCapture(e.pointerId); } catch { /* el dedo ya se levantó */ }
   if (builder.on) return builder.down(q, e.pointerId); fingers.set(e.pointerId, q);
+  if (s.scene) { if (s.scene.step === 'end') s.scene.t = 9; return; } // un toque adelanta el final
   if (fingers.size === 2) { pinch = { d: spread(), z: s.settings.zoom }; return; } if (fingers.size > 2) return;
+  if (s.play) { tug(s, view.pick(q.x, q.y)); return; } // jugando, la pluma va a donde tocas
   chosen = view.personAt(q.x, q.y); hud(true);
 };
 world.onpointermove = e => { if (builder.on) return builder.drift(spot(e), e.pointerId); if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, spot(e)); if (pinch && fingers.size > 1) zoomTo(pinch.z * spread() / pinch.d); };
@@ -173,10 +200,9 @@ $('family').onclick = $('needs').onclick = () => { // abre a la más cercana; ot
   chosen = selected() ? null : household().sort((a, b) => dist(a, s.player) - dist(b, s.player))[0].id; hud(true);
 };
 $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('uncard').onclick = () => { chosen = null; hud(true); };
-$('gfood').onclick = say(() => eat(s, selected())); $('gwater').onclick = say(() => drink(s, selected())); $('gcare').onclick = say(() => care(s, selected())); $('ggift').onclick = say(() => gift(s, selected()));
+for (const [id, fn] of [['gfood', eat], ['gwater', drink], ['gcare', care], ['gfish', treat], ['ggift', gift]]) $(id).onclick = say(() => fn(s, selected()));
+$('gplay').onclick = say(() => { const text = startPlay(s, selected()); if (s.play) chosen = null; return text; });
 $('rename').onclick = () => askName(selected());
-const askEvent = () => modal('Evento familiar', 'Es opcional y solo ocurre si lo confirmas aquí. Esta versión de prueba añade una niña a la familia.', [
-  { label: 'Sí, ampliar la familia', fn: () => { toast(familyEvent(s)); persist(); const c = s.children[s.children.length - 1]; chosen = c.id; askName(c, '¿Cómo se llama?'); } }]);
 $('clock').onclick = () => {
   modal('Mapa y metas', '', [], true); const c = document.createElement('canvas'), list = document.createElement('ul'); c.id = 'map'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Mapa del bosque');
   list.append(...GOALS.map(([id, name]) => { const li = document.createElement('li'), done = s.goals.includes(id); li.textContent = `${done ? '✅' : '⬜'} ${name}`; li.classList.toggle('done', done); return li; }));
@@ -193,7 +219,6 @@ function settings() {
     pick('visibleChildren', 3, 'Mostrar 3 hijas'), pick('visibleChildren', 5, 'Mostrar 5 hijas'), pick('visibleChildren', 7, 'Mostrar 7 hijas'),
     pick('meter', !o.meter, o.meter ? 'Ocultar medidor' : 'Mostrar medidor'),
     ...(document.fullscreenEnabled ? [{ label: document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa', fn: wholeScreen }] : []),
-    { label: `Evento familiar (prueba)\n${s.children.length} de ${MAX_CHILDREN} hijas`, off: s.children.length >= MAX_CHILDREN, fn: askEvent },
     { label: 'Guardar ahora', fn: () => persist(true) },
     { label: 'Nueva partida', fn: () => modal('¿Empezar de cero?', 'Se borrará la partida actual. No se puede deshacer.', [{ label: 'Borrar y empezar', fn: () => {
       const keep = s.settings; s = newState(); s.settings = keep; chosen = null; navOf(s); stockAnimals(s); view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
@@ -205,7 +230,7 @@ async function wholeScreen() {
 }
 $('settings').onclick = settings;
 $('close').onclick = close;
-$('modal').onclick = e => { if (e.target === $('modal')) close(); };
+$('modal').onclick = e => { if (e.target === $('modal') && !naming) close(); };
 
 // ---------- Joystick y teclado ----------
 const joy = { x: 0, y: 0 }, keys = new Set();
@@ -221,7 +246,11 @@ function stopJoy() { finger = null; joy.x = joy.y = 0; $('knob').style.transform
 stick.onpointerdown = e => { if (finger !== null) return; finger = e.pointerId; stick.setPointerCapture(finger); moveJoy(e); };
 stick.onpointermove = e => { if (e.pointerId === finger) moveJoy(e); };
 stick.onpointerup = stick.onpointercancel = stick.onlostpointercapture = e => { if (e.pointerId === finger) stopJoy(); };
-addEventListener('keydown', e => { if (e.key === 'Escape') { if (builder?.on) builder.close(); close(); } if (builder?.on && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') return builder.undo(); keys.add(e.key.toLowerCase()); });
+addEventListener('keydown', e => {
+  if (naming) { // escribir no mueve a Otoosan
+    if (e.key === 'Escape') close(); else if (e.key === 'Enter') naming.done(); else if (e.key === 'Backspace' || [...e.key].length === 1) naming.type(e.key === 'Backspace' ? '⌫' : e.key); else return; e.preventDefault(); return;
+  }
+  if (e.key === 'Escape') { if (builder?.on) builder.close(); close(); } if (builder?.on && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') return builder.undo(); keys.add(e.key.toLowerCase()); });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => { keys.clear(); stopJoy(); fingers.clear(); pinch = null; if (builder?.on) builder.cancel(); });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -239,7 +268,7 @@ function loop(now) {
   const t0 = performance.now(), dt = Math.min(0.1, gap / 1000);
   if (builder.on) { builder.late(); builder.step(dt); return; } // mientras construyes, el mundo espera
   time += dt; tick(s, input(), dt); view.draw(s, dt, time, chosen);
-  if (fallsAsleep(s)) return dream();
+  if (s.scene?.step === 'fade') return arrive(); if (fallsAsleep(s)) return dream(); if (s.scene || sceneKey) cozyHud();
   if (s.news.length) { toast(s.news.slice(-3).join(' '), 3200); s.news.length = 0; hudAt = 0; }
   if (biting(s.player) !== bit) { bit = !bit; hudAt = 0; if (bit) navigator.vibrate?.(80); }
   if (time > hudAt) { hudAt = time + 0.4; hud(); }

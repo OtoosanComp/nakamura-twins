@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newState, normalize, serialize } from '../src/state.js';
-import { tick, sleep, gather, eat, gift, craft, familyEvent, nearbyTarget, nearbyTargets, activity } from '../src/sim.js';
+import { tick, sleep, gather, eat, craft, familyEvent, nearbyTarget, nearbyTargets, activity } from '../src/sim.js';
+import { gift } from '../src/bond.js';
 import { isFree, nearestRiver, walk, walled, findRoute, navOf, SIGHTS } from '../src/world.js';
 import { BUILDS, FOOD, DISHES, HARVEST, BITE, TRUST, HOME, BEASTS, ITEM_NAMES, SOLID } from '../src/config.js';
 import { KIT } from '../src/kit.js';

@@ -9,6 +9,10 @@ export const add = (c, need, v) => { c.needs[need] = clamp(c.needs[need] + v); }
 const strengthOf = c => (NEKO[c.id] || NEKO.child).strength;
 export const addBond = (c, v) => { if ('bond' in c) c.bond = clamp(c.bond + v); };
 export const willHelp = c => c.bond >= HELP_BOND;
+// Lo que se ve y se oye. Las reglas solo lo anotan; el dibujo y el sonido lo recogen.
+export function cue(s, name, at) { if (s.cues.length < 24) s.cues.push({ name, x: at?.x, y: at?.y }); }
+let floats = 0;
+export function pop(s, who, kind, text) { if (s.fx.length < 40) s.fx.push({ who, kind, text, t: 0, dx: (floats++ * 37 % 100) / 50 - 1 }); } // kind: heart, note o word. dx: hacia qué lado flota
 
 // ---------- Momentos del día y pedidos ----------
 export const phaseOf = minute => [...PHASES].reverse().find(p => minute >= p.from) || PHASES[PHASES.length - 1]; // antes de las 06:00 sigue siendo noche
@@ -156,7 +160,7 @@ export function finishBuild(s, b) {
   if (BUILDS[b.type].ground) return;
   for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME); // que nadie quede dentro
   for (const o of s.items) if (!isFree(s, o.x, o.y, 0.1)) Object.assign(o, freeSpot(s, o.x, o.y, 0.1) || HOME);
-  if (!BUILDS[b.type].edge) s.news.push(`¡Listo! ${BUILDS[b.type].name}.`); // las paredes son muchas: no se avisa de cada una
+  if (!BUILDS[b.type].edge) { s.news.push(`¡Listo! ${BUILDS[b.type].name}.`); cue(s, 'built', b); } // las paredes son muchas: no se avisa de cada una
 }
 export function workOn(s, b, amount) { b.plan.work -= amount; if (b.plan.work <= 0) finishBuild(s, b); }
 function fill(s, b, key, n) { // pone material en un plano y devuelve lo que sobró
@@ -176,7 +180,7 @@ export function deliver(s, c, target) {
   const l = c.carry; if (!l) return;
   const key = l.type === 'log' ? 'wood' : l.type; let n = l.type === 'log' ? l.n * LOG_WOOD : l.n;
   if (target?.plan) for (const b of [target, ...plansOf(s).filter(b => b !== target && dist(b, target) < 6)]) if (n && b.plan) n = fill(s, b, key, n);
-  s.inventory[key] += n; c.carry = null;
+  s.inventory[key] += n; c.carry = null; cue(s, 'place', c);
 }
 // Otoosan entrega de una vez todo lo que piden los planos cercanos.
 export function supplyNear(s, first) {
@@ -192,7 +196,7 @@ export const missingFor = (s, b) => needsLeft(b.plan).map(([k, n]) => `${n} ${IT
 export function fellTree(s, tree) {
   const n = { sapling: 1, dead: 2 }[tree.look] || 3, side = tree.x + tree.y > s.player.x + s.player.y ? 1 : -1;
   for (let i = 0; i < n; i++) dropLog(s, tree.x + (i + 0.6) * 0.6, tree.y - (i + 0.6) * 0.6 + 0.2 * side);
-  s.falls.push({ x: tree.x, y: tree.y, look: tree.look, t: 0 });
+  s.falls.push({ x: tree.x, y: tree.y, look: tree.look, t: 0 }); cue(s, 'fall', tree);
   return n;
 }
 // Para guardar: lo que alguien lleva en brazos cuenta como guardado en el almacén.

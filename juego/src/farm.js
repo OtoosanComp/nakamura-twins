@@ -1,7 +1,7 @@
 // Comida y granja: qué comer, huerto, cocina, pesca y animales. Sin nada de pantalla.
 import { FOOD, DISHES, ITEM_NAMES, SEED_COST, HARVEST, BITE, BEASTS, TRUST, MAX_FARM, MAP, SOLID, BODY } from './config.js';
 import { dist, waterAt, nearestRiver, isFree, freeSpot, walk, follow, findRoute } from './world.js';
-import { add, addBond, near, isChild, willHelp, shownFamily, workers, campOf, readyBuilds, girth, phaseOf } from './camp.js';
+import { cue, add, addBond, near, isChild, willHelp, shownFamily, workers, campOf, readyBuilds, girth, phaseOf } from './camp.js';
 
 // ---------- Comida ----------
 export const foodLeft = s => Object.keys(FOOD).reduce((n, k) => n + s.inventory[k], 0);
@@ -21,7 +21,7 @@ export const canCook = (s, id) => Object.entries(DISHES[id].cost).every(([k, n])
 export function cook(s, id) {
   const d = DISHES[id]; if (!canCook(s, id)) return `Falta: ${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ')}.`;
   for (const [k, n] of Object.entries(d.cost)) s.inventory[k] -= n;
-  s.inventory[d.gives || id] += d.makes; s.done.cook = true;
+  s.inventory[d.gives || id] += d.makes; s.done.cook = true; cue(s, 'cook');
   return `Cocinaste ${d.name.toLowerCase()}.${d.makes > 1 ? ` Rinde ${d.makes}.` : ''}`;
 }
 
@@ -30,9 +30,9 @@ export function cook(s, id) {
 export const plotNeeds = b => (!b.crop ? 'sow' : b.crop.g >= 2 ? 'harvest' : b.crop.wet ? null : 'wet');
 export function tendPlot(s, b) {
   const want = plotNeeds(b), inv = s.inventory;
-  if (want === 'sow') { if (inv.seeds < SEED_COST) return `Necesitas ${SEED_COST} semillas. A veces salen al cortar hierba.`; inv.seeds -= SEED_COST; b.crop = { g: 0, wet: false }; return 'Sembraste. Riégalo cada día para que crezca.'; }
-  if (want === 'wet') { if (inv.water < 1) return 'Necesitas agua para regar.'; inv.water--; b.crop.wet = true; return 'Regaste el huerto.'; }
-  if (want === 'harvest') { delete b.crop; inv.veg += HARVEST; inv.seeds += SEED_COST; s.done.harvest = true; return `¡Cosecha! +${HARVEST} verduras y ${SEED_COST} semillas.`; }
+  if (want === 'sow') { if (inv.seeds < SEED_COST) return `Necesitas ${SEED_COST} semillas. A veces salen al cortar hierba.`; inv.seeds -= SEED_COST; b.crop = { g: 0, wet: false }; cue(s, 'pick', b); return 'Sembraste. Riégalo cada día para que crezca.'; }
+  if (want === 'wet') { if (inv.water < 1) return 'Necesitas agua para regar.'; inv.water--; b.crop.wet = true; cue(s, 'water', b); return 'Regaste el huerto.'; }
+  if (want === 'harvest') { delete b.crop; inv.veg += HARVEST; inv.seeds += SEED_COST; s.done.harvest = true; cue(s, 'pick', b); return `¡Cosecha! +${HARVEST} verduras y ${SEED_COST} semillas.`; }
   return b.crop ? 'Ya está regado. Mañana habrá crecido.' : '';
 }
 export function growPlots(s) { for (const b of s.structures) if (b.crop) { if (b.crop.wet && b.crop.g < 2) b.crop.g++; b.crop.wet = false; } }
@@ -41,13 +41,13 @@ export function growPlots(s) { for (const b of s.structures) if (b.crop) { if (b
 export function castLine(s, rng = Math.random) {
   const p = s.player, w = nearestRiver(p.x, p.y), d = Math.max(0.1, w.d), out = Math.min(d, w.edge + Math.min(1.1, w.w));
   const spot = { x: p.x + (w.x - p.x) / d * out, y: p.y + (w.y - p.y) / d * out };
-  p.fishing = { t: 0, bite: 2 + rng() * 4, ...spot }; p.face = { x: spot.x - p.x, y: spot.y - p.y };
+  cue(s, 'cast', p); p.fishing = { t: 0, bite: 2 + rng() * 4, ...spot }; p.face = { x: spot.x - p.x, y: spot.y - p.y };
   return 'Lanzaste el anzuelo. Toca en cuanto pique.';
 }
 export const biting = p => !!p.fishing && p.fishing.t >= p.fishing.bite;
 export function reel(s, rng = Math.random) {
   const p = s.player, bite = biting(p); p.fishing = null; if (!bite) return 'Recogiste la caña.';
-  const n = rng() < 0.25 ? 2 : 1; s.inventory.fish += n; s.done.fish = true; return n > 1 ? '¡Dos peces de una vez!' : '¡Pescaste uno!';
+  const n = rng() < 0.25 ? 2 : 1; s.inventory.fish += n; s.done.fish = true; cue(s, 'catch', p); return n > 1 ? '¡Dos peces de una vez!' : '¡Pescaste uno!';
 }
 export function updateFishing(s, dt) {
   const f = s.player.fishing; if (!f) return;
@@ -85,11 +85,11 @@ const TREATS = ['berries', 'veg', 'seeds'];
 export function feed(s, a) {
   const k = TREATS.find(k => s.inventory[k] > 0), n = kindOf(a).name.toLowerCase(), the = /a$/.test(n) ? 'La' : 'El'; if (!k) return 'Necesitas bayas, verduras o semillas.';
   if (tameCount(s) >= MAX_FARM) return `Ya cuidas ${MAX_FARM} animales, el máximo.`;
-  s.inventory[k]--; a.trust++; a.wait = 2; if (a.trust < TRUST) return `${the} ${n} come de tu mano. Confianza: ${a.trust} de ${TRUST}.`;
+  s.inventory[k]--; a.trust++; a.wait = 2; cue(s, a.kind, a); if (a.trust < TRUST) return `${the} ${n} come de tu mano. Confianza: ${a.trust} de ${TRUST}.`;
   a.tame = a.follow = true; s.done.tame = true; return `¡${the} ${n} ya confía en ti! Te sigue: llévala a casa y toca «Quedarse».`.replace('llévala', the === 'La' ? 'llévala' : 'llévalo');
 }
 export function lead(s, a) { // seguir o quedarse
-  a.follow = !a.follow; a.route = null; if (!a.follow) { a.home = { x: a.x, y: a.y }; a.go = null; a.wait = 2; }
+  a.follow = !a.follow; a.route = null; cue(s, a.kind, a); if (!a.follow) { a.home = { x: a.x, y: a.y }; a.go = null; a.wait = 2; }
   return a.follow ? 'Te sigue. Toca «Quedarse» donde quieras que viva.' : 'Vivirá por aquí.';
 }
 export function collect(s, a) { // devuelve [qué, cuánto]
@@ -98,7 +98,7 @@ export function collect(s, a) { // devuelve [qué, cuánto]
 // Un golpe de caza. Devuelve la carne si lo atrapó o 0 si se escapó herido.
 export function strike(s, a, force = 1) {
   a.hits = (a.hits ?? kindOf(a).hits) - force; if (a.hits > 0) { scare(a, s.player, 2.2); return 0; }
-  s.animals.splice(s.animals.indexOf(a), 1); s.puffs.push({ x: a.x, y: a.y, t: 0 }); return kindOf(a).meat;
+  s.animals.splice(s.animals.indexOf(a), 1); s.puffs.push({ x: a.x, y: a.y, t: 0 }); cue(s, 'remove', a); return kindOf(a).meat;
 }
 function scare(a, from, time) { const d = dist(a, from) || 1; a.run = { x: (a.x - from.x) / d, y: (a.y - from.y) / d, t: time }; a.go = null; }
 
@@ -189,9 +189,9 @@ export function endChore(s, c, a, rng) {
     if (!s.structures.includes(a.plot) || plotNeeds(a.plot) !== a.kind) return;
     if (a.kind === 'harvest') { tendPlot(s, a.plot); s.inventory.veg -= HARVEST; c.carry = { type: 'veg', n: HARVEST }; } else tendPlot(s, a.plot);
   } else if (a.kind === 'cook') { if (canCook(s, a.dish)) { cook(s, a.dish); addBond(c, 1); } }
-  else if (a.kind === 'pick') { const r = s.resources.find(o => o.id === a.id), n = Math.min(3, r?.amount || 0); if (n) { r.amount -= n; c.carry = { type: 'berries', n }; } }
-  else if (a.kind === 'fetch') c.carry = { type: 'water', n: 3 };
-  else if (a.kind === 'fish') c.carry = { type: 'fish', n: rng() < 0.4 ? 2 : 1 };
+  else if (a.kind === 'pick') { cue(s, 'pick', c); const r = s.resources.find(o => o.id === a.id), n = Math.min(3, r?.amount || 0); if (n) { r.amount -= n; c.carry = { type: 'berries', n }; } }
+  else if (a.kind === 'fetch') { cue(s, 'water', c); c.carry = { type: 'water', n: 3 }; }
+  else if (a.kind === 'fish') { cue(s, 'catch', c); c.carry = { type: 'fish', n: rng() < 0.4 ? 2 : 1 }; }
   else if (a.kind === 'collect') { if (a.animal.ready && s.animals.includes(a.animal)) { const [type, n] = collect(s, a.animal); c.carry = { type, n }; } }
   else if (a.kind === 'hunt') { if (s.animals.includes(a.animal)) c.carry = { type: 'meat', n: strike(s, a.animal, 9) }; }
 }
@@ -224,8 +224,9 @@ export const GOALS = [
   ['pet', 'Gánate la confianza de un animal', s => s.done.tame],
   ['light', 'Ilumina la noche con una antorcha o un farol', s => has(s, 'torch') || has(s, 'lamp')],
   ['way', 'Traza un camino de 10 cuadros', s => s.structures.filter(b => b.type.startsWith('way_') && !b.plan).length >= 10],
+  ['day', 'Dale a alguien toda tu atención en un día: abrazo, juego y pescado fresco', s => s.done.attention],
   ['love', 'Que Tsuki y Yami lleguen a 90 de cariño', s => s.twins.every(c => c.bond >= 90)],
 ];
 export function checkGoals(s, quiet) {
-  for (const [id, name, met] of GOALS) if (!s.goals.includes(id) && met(s)) { s.goals.push(id); if (!quiet) s.news.push(`⭐ Meta cumplida: ${name.toLowerCase()}.`); }
+  for (const [id, name, met] of GOALS) if (!s.goals.includes(id) && met(s)) { s.goals.push(id); if (!quiet) { s.news.push(`⭐ Meta cumplida: ${name.toLowerCase()}.`); cue(s, 'goal'); } }
 }

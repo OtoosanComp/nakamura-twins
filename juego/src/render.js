@@ -7,7 +7,7 @@ import { KIT, WALL_TALL } from './kit.js';
 import { RIVER, FORDS, TRAIL_MAP, LANDMARKS, CELL, hash, noise, resourcesNear, toScreen, digest, alongX, nearestRiver } from './world.js';
 import { makeScenery } from './scenery.js';
 import { createPlan } from './plan.js';
-import { activity } from './sim.js';
+import { activity, FLOAT } from './sim.js';
 import { isChild, nearBuild, inCamp, needsLeft, campOf, halfOf } from './camp.js';
 import { biting, plotNeeds } from './farm.js';
 
@@ -35,7 +35,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const cx = canvas.getContext('2d', { alpha: false });
   let W = 0, H = 0, D = 1, Z = 1, goal = 1, R = 0, vw = 0, vh = 0; // Z: acercamiento. R: píxeles reales por píxel del mundo. vw, vh: lo que se ve, en píxeles del mundo
   let sprites = new Map(), stale = new Map(), signs = new Map(), chunks = new Map(), spare = 0, scenery = null, buckets = null;
-  const cam = { x: null, y: null, ox: 0, oy: 0 }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada quien
+  let clock = 0; const cam = { x: null, y: null, ox: 0, oy: 0, up: 0 }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada quien
   let touchable = []; // dónde quedó dibujado cada quien, para poder tocarlo
 
   function resize(quality, width, height) {
@@ -309,6 +309,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const label = (text, size, bold) => sign(`t${size}${bold}${text}`, text.length * size * 0.72 + 12, size + 8, (text.length * size * 0.72 + 12) / 2, size + 2, g => {
     g.font = `${bold ? 700 : 500} ${size}px system-ui,sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#17231e'; g.strokeText(text, 0, 0); g.fillStyle = '#fff'; g.fillText(text, 0, 0);
   });
+  const cry = text => sign('y' + text, text.length * 11 + 14, 24, (text.length * 11 + 14) / 2, 17, g => { g.font = '700 16px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 3.5; g.strokeStyle = '#4a1c38'; g.strokeText(text, 0, 0); g.fillStyle = '#ffd6e8'; g.fillText(text, 0, 0); });
+  const love = () => sign('love', 24, 24, 12, 12, g => picture(g, 'heart', 0, 0, 21));
   const bubble = name => sign('w' + name, 34, 38, 17, 36, g => {
     g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-4, -7); g.lineTo(0, -1); g.lineTo(4, -7); g.arc(0, -20, 13.5, 1.2, 1.94 + Math.PI * 2 - 0.001); g.closePath(); g.fill(); g.stroke(); picture(g, name, 0, -20, 19);
   });
@@ -327,12 +329,13 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   }
 
   // Quien duerme en cama: solo se asoma la cabeza, y la manta va encima.
-  function sleeper(c, x, y, flip) {
-    const look = isChild(c) ? c.hair : c.id, [sx, sy, w, h, ax] = CAST[look + '_fz'], cut = Math.round(h * 0.47), k = CAST_SCALE * 0.82, tall = cut * k;
+  function sleeper(c, x, y, angle, frame = 'fz') {
+    const look = isChild(c) ? c.hair : c.id, [sx, sy, w, h, ax] = CAST[look + '_' + frame], cut = Math.round(h * 0.47), k = CAST_SCALE * 0.82, tall = cut * k;
     touchable.push({ c, x, y: y + tall / 2, w: 20, h: tall + 10 });
-    turned(sprite('h' + look, w * k + 4, tall + 4, ax * k + 2, tall / 2 + 2, g => g.drawImage(castArt, sx, sy, w, cut, -ax * k, -tall / 2, w * k, tall)), x, y, false, flip ? 0.35 : -0.35);
+    turned(sprite('h' + look + frame, w * k + 4, tall + 4, ax * k + 2, tall / 2 + 2, g => g.drawImage(castArt, sx, sy, w, cut, -ax * k, -tall / 2, w * k, tall)), x, y, false, angle);
   }
-  const inBed = c => c.bed || (c.act?.kind === 'sleep' && c.act.there && c.act.bed);
+  const inBed = c => c.bed || ((c.act?.kind === 'sleep' || c.act?.kind === 'cuddle') && c.act.there && c.act.bed);
+  const bedOf = c => c.bed?.b || (inBed(c) ? c.act.bed : null), slotOf = (s, c) => (c.bed ? (s.scene ? 2 : 1) : c.act.slot); // Otoosan, al centro; durante los mimos, a un lado
   const pillow = (b, slot) => { const p = PILLOW[b.type]?.[b.type === 'bed' ? slot : 0]; return p ? { x: b.flip ? -p[0] : p[0], y: p[1] } : { x: slot * 24 - 12, y: -50 }; };
 
   const mirrored = b => (BUILDS[b.type].edge ? alongX(b) : !!b.flip), imageOf = (b, name = lookFor(b)) => (KIT[name] ? kit(name, 1, mirrored(b)) : piece(name));
@@ -343,7 +346,11 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     if (b.type === 'garden') return put(plot(b), q.x, q.y);
     if (!KIT[name]) return turned(piece(name), q.x, q.y, mirror);
     put(base(), q.x, q.y); if (!KIT[b.type + 'Top']) return;
-    for (const [c, slot] of [...s.twins, ...s.children].filter(c => inBed(c) && c.act.bed === b).map(c => [c, c.act.slot]).concat(s.player.bed?.b === b ? [[s.player, 1]] : []).sort((a, b) => b[1] - a[1])) { const at = pillow(b, slot); sleeper(c, q.x + at.x, q.y + at.y, mirror); }
+    const cozy = s.scene?.bed === b, lean = mirror ? 0.35 : -0.35; // cozy: se recargan uno en el otro y a ratos cierran los ojos
+    for (const [c, slot] of [s.player, ...s.twins, ...s.children].filter(c => bedOf(c) === b).map(c => [c, slotOf(s, c)]).sort((a, b) => b[1] - a[1])) {
+      const at = pillow(b, slot), side = slot > 1 !== mirror ? 1 : -1; if (!cozy) { sleeper(c, q.x + at.x, q.y + at.y, lean); continue; }
+      sleeper(c, q.x + at.x, q.y + at.y, lean * 0.4 - side * (0.12 + Math.sin(clock * 1.6) * 0.03), s.scene.step !== 'come' && (clock + slot * 0.6) % 3.4 < 1.6 ? 'fz' : 'f0');
+    }
     put(kit(b.type + 'Top', 1, mirror), q.x, q.y);
   }
 
@@ -368,6 +375,16 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     cx.strokeStyle = '#e6f3ee99'; cx.lineWidth = 1; cx.beginPath(); cx.ellipse(out.x, out.y + 2, pull ? 11 : 6, pull ? 5 : 3, 0, 0, 7); cx.stroke(); blob(cx, '#fff', out.x, y, 3); blob(cx, '#d9483b', out.x, y - 1.6, 3, 2);
   }
 
+  // Jugando: una vara con hilo y una pluma que salta. to: dónde está la pluma, ya en pantalla.
+  const feather = () => sprite('feather', 26, 26, 13, 13, g => {
+    g.rotate(0.7); g.fillStyle = '#f2b84b'; g.strokeStyle = '#7a3f1d'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(0, -11); g.quadraticCurveTo(6.5, -4, 1, 7); g.lineTo(0, 11); g.lineTo(-1, 7); g.quadraticCurveTo(-6.5, -4, 0, -11); g.fill(); g.stroke(); g.fillStyle = '#d9483b'; g.beginPath(); g.moveTo(0, -11); g.quadraticCurveTo(4.6, -6.5, 4, -3); g.lineTo(-4, -3); g.quadraticCurveTo(-4.6, -6.5, 0, -11); g.fill(); g.beginPath(); g.moveTo(0, -10); g.lineTo(0, 11); g.stroke();
+  });
+  function toyLine(q, to, toy, time) {
+    const left = to.x < q.x, hx = q.x + (left ? -10 : 10), hy = q.y - 32, up = toy.k < 1 ? Math.sin(toy.k * Math.PI) * 24 : Math.abs(Math.sin(time * 5)) * 2.5, y = to.y - 5 - up, tip = { x: hx + (left ? -30 : 30), y: hy - 26 };
+    blob(cx, '#0003', to.x, to.y, 7, 3); cx.lineCap = 'round'; cx.strokeStyle = '#6b4323'; cx.lineWidth = 2.6; cx.beginPath(); cx.moveTo(hx, hy); cx.lineTo(tip.x, tip.y); cx.stroke();
+    cx.strokeStyle = '#f4f1e6dd'; cx.lineWidth = 0.9; cx.beginPath(); cx.moveTo(tip.x, tip.y); cx.quadraticCurveTo((tip.x + to.x) / 2, Math.max(tip.y, y) + 2, to.x, y - 8); cx.stroke(); turned(feather(), to.x, y, left, Math.sin(time * 7) * 0.3);
+  }
+
   // Quién tapa a quién: comparar solo los centros falla junto a paredes y muebles largos.
   function depth(c, solids) {
     const z = c.x + c.y; let lo = -Infinity, hi = Infinity;
@@ -384,8 +401,9 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     const p = s.player, k = cam.x === null ? 1 : 1 - Math.exp(-dt * 9);
     if (Z !== goal) { Z += (goal - Z) * (1 - Math.exp(-dt * 10)); if (Math.abs(goal - Z) < 0.004) { Z = goal; sharpen(); } }
     vw = W / Z; vh = H / Z; spare = 5; const scale = D * Z;
-    cam.x = cam.x === null ? p.x : cam.x + (p.x - cam.x) * k; cam.y = cam.y === null ? p.y : cam.y + (p.y - cam.y) * k;
-    const c0 = toScreen(cam.x, cam.y), ox = vw / 2 - c0.x, oy = vh * 0.5 + 22 - c0.y; cam.ox = ox; cam.oy = oy;
+    clock = time; const eye = s.scene ? { x: s.scene.bed.x - 0.6, y: s.scene.bed.y - 0.6 } : p; cam.x = cam.x === null ? eye.x : cam.x + (eye.x - cam.x) * k; cam.y = cam.y === null ? eye.y : cam.y + (eye.y - cam.y) * k; // en la escena, la cámara va a la cama
+    cam.up += ((chosen && W > H ? 40 : 0) - cam.up) * k; // con la tarjeta abierta, la vista sube para que se vea a quién atiendes
+    const c0 = toScreen(cam.x, cam.y), ox = vw / 2 - c0.x, oy = vh * 0.5 + (22 - cam.up) / Z - c0.y; cam.ox = ox; cam.oy = oy;
     const at = o => { const q = toScreen(o.x, o.y); return { x: q.x + ox, y: q.y + oy }; };
     if (!scenery) prepare(s);
     survey(s); touchable = [];
@@ -450,7 +468,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
         if (hides) cx.globalAlpha = 0.4;
         put(sp, q.x, q.y); cx.globalAlpha = 1; continue;
       }
-      const child = isChild(c), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame);
+      const child = isChild(c), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame); if (c.leap > 0) q.y -= Math.sin(c.leap / 0.45 * Math.PI) * 15; // salto al atrapar la pluma
       const breath = c.moving || c.swing ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
       if (c !== p) touchable.push({ c, x: q.x, y: q.y, w: child ? 20 : 26, h: child ? 60 : 88 });
       if (c.id === chosen) { cx.strokeStyle = '#d9c8ff'; cx.lineWidth = 2.5; cx.beginPath(); cx.ellipse(q.x, q.y, child ? 17 : 24, child ? 8 : 11, 0, 0, 7); cx.stroke(); }
@@ -461,6 +479,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
       const job = c.act?.there && c.act.kind, tool = c.swing?.kind === 'hammer' ? 'hammer' : !c.carry && TOOL[job], side = g.flip ? -1 : 1;
       if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 : c.swing ? 18 : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
+      if (c === p && s.play) toyLine(q, at(s.play.toy), s.play.toy, time);
       if (c.fishing) fishing(q, at(c.fishing), time, biting(c)); else if (job === 'fish') { const w = nearestRiver(c.x, c.y), l = Math.max(0.1, w.d), far = Math.min(l, w.edge + 0.8); fishing(q, at({ x: c.x + (w.x - c.x) / l * far, y: c.y + (w.y - c.y) / l * far }), time, c.act.time < 0.8); }
     }
     // Luz del momento: un solo tinte sobre toda la escena, y encima el resplandor de fogatas, antorchas y faroles.
@@ -484,7 +503,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     }
     if (p.fishing && biting(p)) tag(label('¡Pica! Toca ya', 14, true), pp.x, pp.y - 100);
     const doze = (x, y, t) => { cx.globalAlpha = Math.sin(t * Math.PI); tag(label('z', 12, true), x + t * 8, y - t * 18); cx.globalAlpha = 1; };
-    for (const c of people) if (inBed(c)) { const [b, slot] = c.bed ? [c.bed.b, 1] : [c.act.bed, c.act.slot], q = at(b); if (seen(q)) { const h = pillow(b, slot); doze(q.x + h.x + 6, q.y + h.y - 20, (time * 0.4 + slot / 3) % 1); } }
+    for (const c of people) if (inBed(c) && bedOf(c) !== s.scene?.bed) { const b = bedOf(c), slot = slotOf(s, c), q = at(b); if (seen(q)) { const h = pillow(b, slot); doze(q.x + h.x + 6, q.y + h.y - 20, (time * 0.4 + slot / 3) % 1); } }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const near = people.filter(c => isChild(c) && far(c) < 3).sort((a, b) => far(a) - far(b))[0];
     const top = c => (isChild(c) ? 62 : c.idle > 14 ? 74 : 92), named = c => !isChild(c) || c === near;
@@ -495,6 +514,11 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (const { q, c } of items) if (c && named(c)) { // los nombres, encima de los globitos de las demás
       tag(label(c.name, isChild(c) ? 10 : 11, true), q.x, q.y - top(c));
       if (c !== p && !isChild(c) && !(c.act?.follow === 'player' && c.act.there)) tag(label(activity(c), 9, false), q.x, q.y + 16 / Z);
+    }
+    for (const f of s.fx) { // corazones, notas y maullidos que suben y se desvanecen
+      const c = f.who, bed = bedOf(c); if (!people.includes(c)) continue; const q = at(bed || c), h = bed && pillow(bed, slotOf(s, c)); if (!seen(q)) continue;
+      const word = f.kind === 'word', x = q.x + (h ? h.x : 0) + f.dx * (word ? 26 : 16) + Math.sin(f.t * 4 + f.dx * 5) * 2.5, y = q.y + (h ? h.y - 14 : 12 - top(c)) - f.t * (word ? 17 : 24);
+      cx.globalAlpha = Math.max(0, Math.min(1, f.t * 7, (FLOAT - f.t) * 2)); tag(word ? cry(f.text) : f.kind === 'note' ? cry('♪') : love(), x, y); cx.globalAlpha = 1;
     }
   }
 

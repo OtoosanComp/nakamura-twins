@@ -20,13 +20,20 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
     await p.mouse.move(q[0].x, q[0].y); await p.mouse.down(); for (const to of q.slice(1)) await p.mouse.move(to.x, to.y, { steps: 14 }); await p.mouse.up();
   }
   const clear = p => S(p, () => { const s = FTN.state; for (const r of s.resources) if (Math.hypot(r.x - 48, r.y - 48) < 12) r.amount = r.type === 'tree' ? 0 : -1; s.animals = []; }); // un claro sin estorbos
-  const choose = async (p, tab, name) => { await p.tap('#craft'); await p.tap(`#tabs >> text=${tab}`); if (name) await p.locator('#mb button', { has: p.locator(`b:text-is("${name}")`) }).tap(); };
-  const overlap = p => p.evaluate(() => {
-    const ids = ['needs', 'clock', 'inventory', 'joy', 'action', 'action2', 'eat', 'drink', 'craft', 'family', 'bag', 'zoom', 'sleep', 'settings', 'card', 'hint'].filter(i => document.getElementById(i).offsetWidth), r = ids.map(i => document.getElementById(i).getBoundingClientRect()), bad = [];
+  // Modo construir: entrar, elegir una pieza y tocar un punto del mundo.
+  const build = async p => { await p.tap('#craft'); await p.waitForFunction(() => FTN.builder.ready); await p.waitForTimeout(100); };
+  const tool = async (p, group, name) => { await p.locator('#bcats button', { hasText: group }).tap(); if (name) await p.locator('#bitems button', { hasText: new RegExp(`^\\s*${name}$`) }).tap(); await p.waitForTimeout(60); };
+  const poke = async (p, x, y) => { const q = await spot(p, x, y); await p.mouse.click(q.x, q.y); await p.waitForTimeout(80); return p.textContent('#binfo'); };
+  const see = (p, x, y) => S(p, ([x, y]) => { Object.assign(FTN.builder.look(), { x, y }); FTN.builder.redraw(); }, [x, y]); // lleva la vista a un punto, como con el joystick
+  const done = async p => { await p.tap('#bdone'); await p.waitForFunction(() => !FTN.builder.on); };
+  const count = (p, type) => S(p, type => FTN.state.structures.filter(b => b.type === type).length, type);
+  const overlap = (p, names = ['needs', 'clock', 'inventory', 'joy', 'action', 'action2', 'eat', 'drink', 'craft', 'family', 'bag', 'zoom', 'sleep', 'settings', 'card', 'hint']) => p.evaluate(names => {
+    const ids = names.filter(i => document.getElementById(i).offsetWidth), r = ids.map(i => document.getElementById(i).getBoundingClientRect()), bad = [];
     r.forEach((a, i) => { if (a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight) bad.push(ids[i] + ' fuera');
       r.slice(i + 1).forEach((b, j) => { if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) bad.push(ids[i] + '/' + ids[i + 1 + j]); }); });
     return bad;
-  });
+  }, names);
+  const cut = p => p.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetWidth && (b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1)).map(b => b.textContent.trim())); // letreros que no caben en su botón
   const tests = {
     async 'el bosque se ve en todos los rincones del mapa'(open) {
       const p = await open();
@@ -59,31 +66,25 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
       const p = await open(); await S(p, () => { const s = FTN.state, t = s.resources.find(r => r.type === 'tree' && Math.hypot(r.x - 48, r.y - 48) < 11); s.resources.forEach(r => { if (r !== t && Math.hypot(r.x - t.x, r.y - t.y) < 3.5) r.amount = 0; }); s.animals = []; s.player.x = t.x + 1; s.player.y = t.y; s.inventory.wood = 20; s.inventory.stone = 20; s.inventory.fiber = 20; s.inventory.water = 5; });
       await p.waitForTimeout(500); assert.match(await p.textContent('#action'), /Talar/); for (let i = 0; i < 3 && /Talar/.test(await p.textContent('#action')); i++) await p.tap('#action'); assert.ok(await S(p, () => FTN.state.items.length + FTN.state.twins.filter(c => c.carry).length) > 0, 'el árbol deja troncos');
       for (const id of ['eat', 'drink']) await p.tap('#' + id);
-      await choose(p, 'Taller', 'Cuerda'); assert.equal(await S(p, () => FTN.state.inventory.rope), 1);
-      await p.tap('#bag'); assert.ok(await p.isVisible('#mb >> text=Cuerda: 1')); await p.tap('#close');
-      for (let i = 0; i < 7; i++) { await p.tap('#settings'); await p.tap('text=Evento familiar (prueba)'); assert.ok(await p.isVisible('text=Sí, ampliar')); await p.tap('text=Sí, ampliar'); if (i) await p.tap('#close'); else { assert.equal(await S(p, () => FTN.turned), false, 'se endereza para escribir'); await p.fill('#name', '  <b>Luna  Sol</b>'); await shot(p, 'nombre'); await p.tap('text=Guardar nombre'); assert.equal(await S(p, () => FTN.turned), true); } }
-      assert.equal(await S(p, () => FTN.state.children.length), 7);
-      assert.equal(await S(p, () => FTN.state.children[0].name), '<b>Luna S'); assert.equal(await p.locator('#cname b').count(), 0, 'el nombre es solo texto'); await p.tap('#settings'); assert.ok(await p.isDisabled('text=Evento familiar (prueba)')); await p.tap('#close');
+      await p.tap('#bag'); await p.tap('#tabs >> text=Hacer cosas'); await p.locator('#mb button', { has: p.locator('b:text-is("Cuerda")') }).tap(); assert.equal(await S(p, () => FTN.state.inventory.rope), 1);
+      await p.tap('#tabs >> text=Lo que tengo'); assert.ok(await p.isVisible('#mb >> text=Cuerda: 1')); await p.tap('#close');
+      await S(p, () => { const raw = JSON.parse(FTN.serialize(FTN.state)); raw.children = Array.from({ length: 7 }, (_, i) => ({ name: 'Niña ' + i, hair: i % 2 ? 'copper' : 'lavender', x: 46 + i, y: 50 })); FTN.state = FTN.normalize(raw); }); assert.equal(await S(p, () => FTN.state.children.length), 7);
       await p.waitForTimeout(2500); await shot(p, 'siete');
-      await p.tap('#settings'); await p.tap('text=Mostrar 3 hijas'); await p.tap('text=Calidad baja'); await p.tap('text=Mostrar medidor'); await shot(p, 'ajustes'); await p.tap('#close');
-      await p.tap('#clock'); assert.ok(await p.isVisible('#map')); assert.equal(await p.locator('#mb li').count(), 10); await shot(p, 'mapa'); await p.tap('#close');
+      await p.tap('#settings'); assert.equal(await p.locator('#mb >> text=/evento familiar/i').count(), 0, 'las hijas ya no salen de un menú'); await p.tap('text=Mostrar 3 hijas'); await p.tap('text=Calidad baja'); await p.tap('text=Mostrar medidor'); await shot(p, 'ajustes'); await p.tap('#close');
+      await p.tap('#clock'); assert.ok(await p.isVisible('#map')); assert.equal(await p.locator('#mb li').count(), 11); await shot(p, 'mapa'); await p.tap('#close');
       await p.tap('#sleep'); await p.tap('#mb >> text=Dormir hasta'); await p.waitForFunction(() => FTN.state.day === 2 && !document.querySelector('#night.show')); assert.equal(await S(p, () => FTN.state.children.length), 7);
       assert.deepEqual(p.errors, []);
     },
-    async 'levantar una casa arrastrando el dedo'(open) {
-      const p = await open(); await clear(p); await S(p, () => { const s = FTN.state; Object.assign(s.inventory, { wood: 300, fiber: 60 }); Object.assign(s.player, { x: 49.5, y: 50 }); }); await p.waitForTimeout(900);
-      const count = type => S(p, type => FTN.state.structures.filter(b => b.type === type).length, type), done = () => p.tap('#craft');
-      await choose(p, 'Casa', 'Piso de madera'); assert.match(await p.textContent('#craft'), /Terminar/);
-      for (const y of [44.5, 45.5, 46.5, 47.5]) await drag(p, [49.5, y], [52.5, y]); assert.equal(await count('floor'), 16, 'el piso se pinta arrastrando'); await done();
-      await choose(p, 'Casa', 'Entrada'); const d = await spot(p, 50.5, 48); await p.mouse.click(d.x, d.y); assert.equal(await count('door'), 1); await done();
-      await choose(p, 'Casa', 'Pared'); await drag(p, [49.2, 48], [49, 47.8], [49, 44.2], [49.2, 44], [52.8, 44], [53, 44.2], [53, 47.8], [52.8, 48], [51.2, 48]); await shot(p, 'planos'); assert.equal(await count('wall'), 15, 'de una pasada por toda la orilla'); await done();
-      for (const [x, y] of [[50, 45], [52, 45], [50, 47], [52, 47]]) { await choose(p, 'Casa', 'Techo'); const q = await spot(p, x, y); await p.mouse.click(q.x, q.y); await p.tap('#action'); } assert.equal(await count('roof'), 4);
-      await choose(p, 'Casa', 'Cama grande'); await p.tap('#action2'); assert.match(await p.textContent('#action2'), /Girar/); await p.tap('#action2'); const q = await spot(p, 50, 45); await p.mouse.click(q.x, q.y); await p.tap('#action'); assert.equal(await count('bed'), 1);
+    async 'construir se ve derecho: un cuarto de un trazo, muebles, y la familia lo levanta'(open) {
+      const p = await open(); await clear(p); await S(p, () => { const s = FTN.state; Object.assign(s.inventory, { wood: 300, fiber: 60 }); Object.assign(s.player, { x: 49.5, y: 50 }); }); await p.waitForTimeout(700); await build(p); await see(p, 51, 46.5);
+      const m = await S(p, () => FTN.state.minute), [a, b, c] = await S(p, () => [[48, 46], [49, 46], [48, 47]].map(([x, y]) => FTN.builder.screen(x, y))); assert.ok(Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.x - c.x) < 1e-6 && Math.abs((b.x - a.x) - (c.y - a.y)) < 1e-6, 'la cuadrícula queda derecha y cuadrada');
+      await drag(p, [49.4, 44.4], [52.6, 47.6]); assert.match(await p.textContent('#binfo'), /4 × 4/); const sides = await count(p, 'wall') + await count(p, 'window'), windows = await count(p, 'window'); assert.deepEqual([await count(p, 'floor'), sides, await count(p, 'door')], [16, 15, 1]); await shot(p, 'planos');
+      await tool(p, 'Casa', 'Techo'); await poke(p, 51, 46); assert.equal(await count(p, 'roof'), 4); await tool(p, 'Muebles', 'Cama grande'); assert.match(await poke(p, 50, 45), /Cama grande/); assert.equal(await count(p, 'bed'), 1); const wall = await S(p, () => { const b = FTN.state.structures.find(b => b.type === 'wall' && b.x === 49); return [b.x + 0.1, b.y]; }); await tool(p, 'Casa', 'Ventana'); await poke(p, ...wall); assert.deepEqual([await count(p, 'window'), await count(p, 'wall')], [windows + 1, 14 - windows], 'la ventana cambia la pared que tocas');
+      assert.equal(await S(p, () => FTN.state.minute), m, 'el mundo espera mientras construyes'); await done(p); assert.match(await p.textContent('#toast'), /familia empieza a construir/);
       const time = await S(p, () => { let t = 0; while (t < 300 && FTN.state.structures.some(b => b.plan)) { for (let i = 0; i < 20; i++) FTN.tick({ x: 0, y: 0 }, 0.05); t++; } return t; }); assert.ok(time < 300, 'Tsuki y Yami la terminan solas'); // se adelanta el reloj
-      assert.ok(await S(p, () => FTN.state.goals.includes('house'))); await shot(p, 'casa');
+      assert.ok(await S(p, () => FTN.state.goals.includes('house'))); await shot(p, 'casa'); const door = await S(p, () => { const d = FTN.state.structures.find(b => b.type === 'door'); return [d.x, d.y]; }); assert.equal(door[1], 48, 'la entrada, al frente');
       await S(p, () => { FTN.state.twins.forEach((c, i) => Object.assign(c, { x: 44 - i, y: 52, route: null, act: { kind: 'observe', x: 44, y: 52, reach: 9, time: 99 } })); Object.assign(FTN.state.player, { x: 50, y: 43.6 }); }); await p.waitForTimeout(700); assert.doesNotMatch(await p.textContent('#action'), /Acostarse/, 'no se entra a la cama desde afuera'); await shot(p, 'casa-detras');
-      await S(p, () => Object.assign(FTN.state.player, { x: 51.5, y: 45.6 })); await p.waitForTimeout(700); assert.match(await p.textContent('#action'), /Acostarse/); await shot(p, 'casa-dentro');
-      await choose(p, 'Quitar'); const w = await spot(p, 51.5, 48); await p.mouse.click(w.x, w.y); await p.tap('#action'); assert.equal(await count('wall'), 14); await done(); assert.deepEqual(p.errors, []);
+      await S(p, () => Object.assign(FTN.state.player, { x: 51.5, y: 45.6 })); await p.waitForTimeout(700); assert.match(await p.textContent('#action'), /Acostarse/); assert.match(await p.textContent('#action2'), /Mimos/); await shot(p, 'casa-dentro'); assert.deepEqual(p.errors, []);
     },
     async 'huerto, cocina, pesca y animales con los botones'(open) {
       const p = await open(); await clear(p); const inv = k => S(p, k => FTN.state.inventory[k], k), go = async (x, y) => { await S(p, ([x, y]) => Object.assign(FTN.state.player, { x, y, moving: false }), [x, y]); await p.waitForTimeout(700); }, does = async text => { assert.match(await p.textContent('#action'), text); await p.tap('#action'); await p.waitForTimeout(80); };
@@ -107,6 +108,22 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
       await p.waitForFunction(() => FTN.state.twins.every(c => c.act?.kind === 'sleep' && c.act.there)); await p.waitForTimeout(500); assert.match(await p.textContent('#action'), /Acostarse/); await p.tap('#action'); await p.waitForTimeout(900); await shot(p, 'cama');
       await p.waitForFunction(() => FTN.state.day === 2 && !document.querySelector('#night.show')); assert.equal(await S(p, () => FTN.state.player.bed), null); assert.deepEqual(p.errors, []);
     },
+    async 'cariño: abrazo, pescado fresco, jugar con la pluma y cambiar un nombre'(open) {
+      const p = await open(); await clear(p); await S(p, () => { const raw = JSON.parse(FTN.serialize(FTN.state)); raw.children = [{ name: 'Momo', x: 47, y: 50 }]; raw.inventory.fish = 2; FTN.state = FTN.normalize(raw); FTN.state.animals = []; const [t, y] = FTN.state.twins; for (const [c, x, yy] of [[t, 49, 47], [y, 58, 40], [FTN.state.children[0], 47, 49.6]]) Object.assign(c, { x, y: yy, bond: 60, route: null, act: { kind: 'observe', x, y: yy, reach: 9, time: 99 } }); });
+      await p.waitForTimeout(500); await p.tap('#family'); assert.equal(await p.textContent('#cname'), 'Tsuki'); assert.match(await p.textContent('#ctoday'), /^Hoy: abrazo · jugar · pescado fresco$/); await p.tap('#gcare'); await p.waitForTimeout(150); await p.tap('#gfish'); await p.waitForTimeout(250); await shot(p, 'corazones'); assert.match(await p.textContent('#ctoday'), /✓ abrazo · jugar · ✓ pescado/); assert.equal(await S(p, () => FTN.state.inventory.fish), 1); assert.ok(await S(p, () => FTN.state.fx.some(f => f.kind === 'heart') && FTN.state.fx.some(f => f.kind === 'word')));
+      await p.tap('#gplay'); assert.ok(!(await p.isVisible('#card'))); assert.match(await p.textContent('#action2'), /Terminar/); const q = await spot(p, 51, 48); await p.mouse.click(q.x, q.y); assert.ok(await S(p, () => Math.abs(FTN.state.play.toy.to.x - 51) < 0.1), 'la pluma va a donde tocas'); await p.waitForTimeout(700); await shot(p, 'pluma'); await p.waitForFunction(() => FTN.state.play?.caught > 0); await p.tap('#action2'); assert.equal(await S(p, () => FTN.state.play), null); assert.ok(await S(p, () => FTN.state.twins[0].bond) >= 60 + 4 + 6 + 5 + 4, 'día completo');
+      await p.tap('#family'); while (await p.textContent('#cname') !== 'Momo') await p.tap('#next'); await p.tap('#rename'); assert.equal(await p.textContent('#name'), 'Momo'); assert.equal(await S(p, () => FTN.turned), true, 'la pantalla no se gira'); const key = k => p.locator('#mb button', { hasText: new RegExp(`^${k}$`) }).tap(); await key('Borrar'); for (const k of ['A', 'N', 'espacio', '´', '⌫', 'I', '´']) await key(k); assert.equal(await p.textContent('#name'), 'Aní');
+      const at = await S(p, () => FTN.state.player.x); await p.keyboard.press('d'); await S(p, () => dispatchEvent(new KeyboardEvent('keydown', { key: 'ñ' }))); await p.keyboard.press('<'); await p.keyboard.press('Backspace'); assert.equal(await p.textContent('#name'), 'Aníd', 'también con el teclado de una computadora'); await key('Listo'); await p.waitForTimeout(200); assert.equal(await S(p, () => FTN.state.children[0].name), 'Aníd'); assert.equal(await S(p, () => FTN.state.player.x), at); assert.equal(await p.textContent('#cname'), 'Aníd');
+      await p.tap('#rename'); await key('Borrar'); await key('Listo'); assert.equal(await S(p, () => FTN.state.children[0].name), 'Aníd', 'vacío no cambia nada'); assert.deepEqual(p.errors, []);
+    },
+    async 'mimos en la cama: corazones, solo mimos, y una hija con su nombre'(open) {
+      const p = await open(); await clear(p); await S(p, () => { const s = FTN.state; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) s.structures.push({ type: 'floor', x: 48.5 + i, y: 44.5 + j }); s.structures.push({ type: 'bed', x: 50, y: 46 }); Object.assign(s.player, { x: 49.6, y: 47.4 }); s.twins.forEach((c, i) => Object.assign(c, { x: 52 + i, y: 48, bond: [70, 88][i], act: null })); }); await p.waitForTimeout(600);
+      const opts = () => p.locator('#mopts button').allTextContents(), pick = name => p.locator('#mopts button', { hasText: name }).tap(), start = async who => { await p.tap('#action2'); await p.locator('#mb button', { hasText: who }).tap(); await p.waitForFunction(() => FTN.state.scene?.step === 'cozy'); await p.waitForFunction(() => document.querySelectorAll('#mopts button').length > 1); };
+      assert.match(await p.textContent('#action2'), /Mimos/); await start('Tsuki'); assert.ok(!(await p.isVisible('#joy')) && !(await p.isVisible('#needs'))); assert.ok(await p.isDisabled('#mopts button >> nth=1'), 'con poco cariño todavía no'); assert.match((await opts())[1], /80 de cariño/); await shot(p, 'mimos'); await pick('Solo mimos'); await p.waitForFunction(() => !FTN.state.scene); assert.equal(await S(p, () => FTN.state.twins[0].bond) >= 76, true); assert.equal(await S(p, () => FTN.state.children.length), 0); assert.ok(await p.isVisible('#joy'));
+      await p.waitForTimeout(500); await start('Yami'); await pick('Que llegue'); assert.match(await p.textContent('#mtext'), /hija con Yami/); await pick('Todavía no'); await pick('Que llegue'); await pick('Sí, una hija'); await p.waitForSelector('#name'); const kid = await S(p, () => ({ ...FTN.state.children[0], n: FTN.state.children.length, day: FTN.state.day })); assert.deepEqual([kid.n, kid.hair, kid.day], [1, 'copper', 2]); assert.equal(await p.textContent('#name'), kid.name); assert.ok(kid.name.length > 2 && !/Peque/.test(kid.name), 'nombre propuesto'); assert.equal(await S(p, () => FTN.turned), true); await shot(p, 'nombre');
+      const at = await spot(p, 44, 52); await p.mouse.click(at.x, at.y); assert.ok(await p.isVisible('#name'), 'un toque afuera no la cierra'); await p.locator('#mb button', { hasText: 'Otro nombre' }).tap(); const other = await p.textContent('#name'); assert.notEqual(other, kid.name); await p.waitForFunction(() => !document.querySelector('#night.show')); await p.locator('#mb button', { hasText: 'Listo' }).tap(); assert.equal(await S(p, () => FTN.state.children[0].name), other);
+      await p.waitForTimeout(400); await shot(p, 'llego'); await p.reload(); await p.waitForSelector('#toast.show'); assert.equal(await S(p, () => FTN.state.children[0].name), other); assert.deepEqual(p.errors, []);
+    },
     async 'guarda al pasar a segundo plano, se detiene y continúa'(open) {
       const p = await open(); await S(p, () => { FTN.state.inventory.wood = 77; Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
       const m = await S(p, () => FTN.state.minute); await p.waitForTimeout(400); assert.equal(await S(p, () => FTN.state.minute), m, 'sin trabajo en segundo plano');
@@ -114,26 +131,27 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
       await p.reload(); await p.waitForSelector('#toast.show'); assert.equal(await S(p, () => FTN.state.inventory.wood), 77); assert.deepEqual(p.errors, []);
       const x = await open(phone, '{rota'); assert.match(await x.textContent('#toast'), /dañada/); assert.deepEqual(x.errors, []);
     },
-    async 'al quitar se elige lo que se ve, no lo que está escondido detrás'(open) {
+    async 'quitar, mover y deshacer sin equivocarse'(open) {
       const p = await open(wide); await clear(p);
       await S(p, () => {
         const s = FTN.state, add = (type, x, y) => s.structures.push({ type, x, y }); Object.assign(s.player, { x: 48, y: 51 });
         for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) add('floor', 46.5 + i, 44.5 + j); add('wall', 46.5 + i, 44); add(i === 1 ? 'door' : 'wall', 46.5 + i, 48); add('wall', 46, 44.5 + i); add('wall', 50, 44.5 + i); }
-        for (const x of [47, 49]) for (const y of [45, 47]) add('roof', x, y); add('table', 48.5, 46); for (const c of s.twins) Object.assign(c, { x: 40, y: 52 });
+        for (const x of [47, 49]) for (const y of [45, 47]) add('roof', x, y); add('table', 48.5, 46); s.structures = [...s.structures];
       });
-      await S(p, () => FTN.place('remove')); await p.waitForTimeout(400);
-      const take = async (x, y, up) => { const q = await spot(p, x, y); await p.mouse.click(q.x, q.y - up); await p.waitForTimeout(200); if (up === 80) await shot(p, 'quitar'); await p.tap('#action'); return p.textContent('#toast'); };
-      assert.match(await take(49, 47, 80), /Techo/); await S(p, () => { FTN.state.structures = FTN.state.structures.filter(b => b.type !== 'roof'); }); await p.waitForTimeout(200);
-      assert.match(await take(49.5, 48, 40), /Pared/, 'la pared de enfrente tapa lo de adentro');
-      await S(p, () => { FTN.state.structures = FTN.state.structures.filter(b => !(b.type === 'wall' && (b.x === 50 || b.y === 48))); }); await p.waitForTimeout(200); assert.match(await take(48.5, 46, 22), /Mesa/); assert.match(await take(48.5, 46.5, 0), /Piso/); assert.match(await take(47.5, 48, 0), /Entrada|Puerta/);
-      assert.equal(await S(p, () => FTN.state.structures.length), 23); assert.deepEqual(p.errors, []);
+      await build(p); await see(p, 49, 46.5); const total = await S(p, () => FTN.state.structures.length), wood = await S(p, () => FTN.state.inventory.wood); await tool(p, 'Quitar'); await shot(p, 'quitar');
+      assert.match(await poke(p, 49, 47.4), /Quitaste: Techo/); assert.match(await poke(p, 49, 47.4), /Piso/); await p.tap('#bundo'); await p.tap('#bundo'); assert.equal(await S(p, () => FTN.state.structures.length), total, 'deshacer devuelve todo'); assert.equal(await S(p, () => FTN.state.inventory.wood), wood); assert.ok(await p.isDisabled('#bundo'));
+      assert.match(await poke(p, 50, 46.5), /Pared/); assert.match(await poke(p, 47.5, 48), /Entrada/); await drag(p, [46.3, 44.3], [49.7, 47.7]); assert.match(await p.textContent('#binfo'), /Quitaste/); assert.equal(await count(p, 'table'), 0); await shot(p, 'quitar-zona'); await p.tap('#bundo'); assert.equal(await count(p, 'table'), 1);
+      await S(p, () => { FTN.state.structures = FTN.state.structures.filter(b => b.type !== 'roof'); FTN.builder.redraw(); }); await tool(p, 'Mover'); await drag(p, [48.5, 46], [47.5, 47]); assert.match(await p.textContent('#binfo'), /Moviste: Mesa/); assert.deepEqual(await S(p, () => { const b = FTN.state.structures.find(b => b.type === 'table'); return [b.x, b.y]; }), [47.5, 47]);
+      const look = () => S(p, () => [FTN.builder.look().x, FTN.builder.look().y]), was = await look(); await drag(p, [52, 46], [53, 47]); const now = await look(); assert.ok(now[0] < was[0] - 0.5 && now[1] < was[1] - 0.5, 'arrastrar el suelo mueve la vista'); await done(p); assert.deepEqual(p.errors, []);
     },
     async 'nada se encima en vertical, horizontal ni pantallas pequeñas'(open) {
       const { defaultBrowserType, ...base } = phone;
       await Promise.all([[393, 852], [852, 393], [360, 640], [640, 360], [1280, 800], [393, 852, 'tall'], [360, 640, 'tall']].map(async ([w, h, view]) => {
         const p = await open({ ...base, viewport: { width: w, height: h } }, JSON.stringify({ version: 4, settings: { view: view || 'wide' } })), name = `${w}x${h} ${view || ''}`;
         await S(p, () => { for (const k in FTN.state.inventory) FTN.state.inventory[k] = 888; }); await p.tap('#family'); await p.waitForTimeout(500); await shot(p, 'pantalla' + w + (view || '')); assert.deepEqual(await overlap(p), [], name);
-        await p.tap('#uncard'); await S(p, () => FTN.place('bed')); await p.waitForTimeout(500); assert.ok((await p.textContent('#hint')).length > 5); assert.deepEqual(await overlap(p), [], name + ' al construir');
+        assert.deepEqual(await cut(p), [], name + ': letreros cortados'); await p.tap('#uncard'); await build(p); for (const group of ['Casa', 'Ya hechos', 'Muebles', 'Corral', 'Patio', 'Caminos']) { await p.locator('#bcats button', { hasText: group }).tap(); assert.deepEqual(await overlap(p, ['bcats', 'bitems', 'bdo', 'bin', 'bout', 'joy']), [], `${name} al construir: ${group}`); assert.deepEqual(await cut(p), [], `${name}: ${group}`); } await shot(p, 'construir' + w + (view || '')); await done(p);
+        await S(p, () => { const raw = JSON.parse(FTN.serialize(FTN.state)); raw.children = [{ name: 'Hikari', x: 49, y: 49 }]; FTN.state = FTN.normalize(raw); }); await p.tap('#family'); while (await p.textContent('#cname') !== 'Hikari') await p.tap('#next'); await p.tap('#rename'); await p.waitForTimeout(80); assert.deepEqual(await cut(p), [], name + ' al escribir el nombre'); await shot(p, 'teclado' + w + (view || ''));
+        assert.ok(await S(p, () => { const d = document.getElementById('dialog'); return d.scrollHeight <= d.clientHeight + 1; }), name + ': el teclado cabe sin deslizar');
       }));
     },
     async 'sin almacenamiento sigue funcionando y avisa'(open) {

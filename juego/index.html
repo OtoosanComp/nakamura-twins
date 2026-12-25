@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17221b"><meta name="robots" content="noindex"><title>Family Time Nakamura</title>
-<meta name="claude:search" content="Juego de vida familiar y supervivencia ligera en un bosque, en 2.5D isométrico y en español. Se controla a Otoosan con un joystick táctil: recolectar, construir, comer, beber y cuidar a Tsuki y Yami, dos nekomimis que actúan por su cuenta. Simulador de vida, survival cozy para móvil.">
+<meta name="claude:search" content="Juego de vida familiar y supervivencia ligera en un bosque, en 2.5D isométrico y en español. Se controla a Otoosan con un joystick táctil: recolectar, construir, pescar, cocinar y cuidar a Tsuki y Yami, dos nekomimis adultas que actúan por su cuenta. Simulador de vida, survival cozy para móvil.">
 <style>
 :root{--ink:#f7f3e9;--panel:#17231eee;--line:#ffffff30;--accent:#b9a2e2}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -24,9 +24,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#17221b;color:var(--in
 #card{display:none;position:absolute;left:var(--l);right:var(--r);bottom:calc(var(--b) + 134px);max-width:430px;margin:auto;padding:8px}#card.show{display:block}
 .who{display:flex;gap:6px;align-items:center}.who div{flex:1;min-width:0;text-align:center}.who b{display:block;font-size:15px}.who span{display:block;font-size:11px;color:#d6ddd0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who button{min-width:44px;padding:4px;font-size:17px}
 #cbars{display:flex;justify-content:space-around;margin:7px 0}#cbars .track{width:44px}
-.give{display:flex;gap:6px}.give button{flex:1;padding:4px;font-size:11px}.give img{width:20px;height:20px}
+#ctoday{text-align:center;font-size:11px;color:#d6ddd0;margin:-2px 0 7px}#ctoday b{color:#b9dd9c}
+.give{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.give button{min-width:0;min-height:42px;padding:3px 2px;font-size:11px;line-height:1.15;overflow:hidden}.give img{width:20px;height:20px}.give button.did{background:#33502f;border-color:#a8d69a88}
 #hint,#toast{position:absolute;left:50%;transform:translateX(-50%);background:#17231ef2;border-radius:10px;padding:8px 13px;max-width:90cqw;width:max-content;text-align:center;pointer-events:none}
-#hint{bottom:calc(var(--b) + 142px)}#hint:empty{display:none}#card.show~#hint{bottom:calc(var(--b) + 290px)}
+#hint{bottom:calc(var(--b) + 142px)}#hint:empty{display:none}#card.show~#hint{bottom:calc(var(--b) + 346px)}
 #toast{top:calc(var(--t) + 128px);max-width:calc(100cqw - 130px);opacity:0;transition:opacity .2s}#toast.show{opacity:1}
 #joy{position:absolute;left:calc(var(--l) + 4px);bottom:var(--b);width:124px;height:124px;border-radius:50%;background:#101a17b8;border:2px solid #ffffff60;touch-action:none}
 #knob{position:absolute;width:50px;height:50px;left:35px;top:35px;border-radius:50%;background:var(--accent);border:2px solid #fff;pointer-events:none}
@@ -39,9 +40,14 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,button.re
 #dialog{width:min(430px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;background:#202b24;border:1px solid #ffffff40;border-radius:16px;padding:14px 16px;display:flex;flex-direction:column}#dialog.wide{width:min(760px,100%)}
 #dialog>*{flex:none}#dialog h2{font-size:18px;margin:0 0 4px}#dialog p{color:#d6ddd0;margin:0 0 10px;white-space:pre-line}#dialog p:empty{display:none}
 #tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px;position:sticky;top:-14px;background:#202b24;padding:6px 0;z-index:1}#tabs:empty{display:none}#tabs button{flex:1;white-space:nowrap}
-#mb{display:grid;grid-template-columns:1fr 1fr;gap:7px}#mb button{text-align:left;white-space:pre-line}#mb input+button{grid-column:1/-1;text-align:center;background:#5d4c86;border-color:var(--accent)}#close{margin-top:10px;width:100%}
+#mb{display:grid;grid-template-columns:1fr 1fr;gap:7px}#mb button{text-align:left;white-space:pre-line}#close{margin-top:10px;width:100%}
 #mb.cards{grid-template-columns:repeat(auto-fill,minmax(158px,1fr))}.cards button{display:flex;gap:9px;align-items:center;padding:6px 8px}.cards i{flex:none;width:46px;height:46px;font-size:32px;line-height:46px;text-align:center}.cards img{width:46px;height:46px;object-fit:contain}.cards span{min-width:0}.cards b{display:block}.cards small{display:block;font-weight:400;font-size:11px;color:#c9d3c2}
-input{grid-column:1/-1;font:600 16px system-ui,sans-serif;color:var(--ink);background:#141d18;border:1px solid var(--accent);border-radius:11px;padding:11px;min-height:46px;width:100%;user-select:text;-webkit-user-select:text}
+#mb.naming{grid-template-columns:repeat(10,1fr);gap:5px 4px}#mb.naming button{text-align:center;padding:0;min-width:0;font-size:16px;white-space:nowrap}
+#name{grid-column:1/9;min-height:44px;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:700;background:#141d18;border:1px solid var(--accent);border-radius:11px;white-space:pre;overflow:hidden}#name::after{content:'';width:2px;height:24px;margin-left:2px;background:var(--accent);animation:blink 1.1s steps(1) infinite}@keyframes blink{50%{opacity:0}}
+#mb.naming .w2{grid-column:span 2}#mb.naming .w3{grid-column:span 3;font-size:13px;white-space:normal;line-height:1.1}#mb.naming .small{font-size:13px}#mb.naming .w4{grid-column:span 4;background:#3d6b3a;border-color:#a8d69a}#modal.fixed #close{display:none}
+/* Mimos en la cama: se quitan los paneles y queda solo la escena. */
+#mimos{display:none;position:absolute;left:50%;bottom:var(--b);transform:translateX(-50%);width:max-content;max-width:94cqw;text-align:center}.cozy #mimos{display:block}.cozy :is(.top,.tools,.actions,#card,#hint,#joy,#meter){display:none}
+#mtext{margin:0 0 8px;font-size:15px;font-weight:600;text-shadow:0 1px 3px #000,0 0 6px #000}#mopts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#mopts button{min-height:50px;padding:8px 16px;font-size:14px;white-space:pre-line;background:#3a2b52f2}#mopts button.on{background:#7a3f66;border-color:#ffb3d1}
 #map{display:block;width:100%;height:auto;border-radius:10px;background:#17221b;grid-column:1/-1}#mb ul{grid-column:1/-1;list-style:none;margin:4px 0 0;padding:0;display:grid;gap:5px;align-content:start}#mb li.done{color:#a9b8a2}
 /* Modo construir: columnas a los lados en horizontal y filas abajo en vertical. */
 #build{display:none}.building #build{display:contents}.building :is(.top,.tools,.actions,#card,#hint,#toast,#meter){display:none}
@@ -51,17 +57,17 @@ input{grid-column:1/-1;font:600 16px system-ui,sans-serif;color:var(--ink);backg
 #bitems{left:var(--l);right:var(--r);bottom:calc(var(--b) + 117px);display:flex;overflow-x:auto;touch-action:pan-x}#bitems button{flex:0 0 74px;height:58px}#bitems:empty{display:none}
 #bdo{right:var(--r);bottom:calc(var(--b) + 183px);grid-template-columns:repeat(3,68px);grid-auto-rows:54px}#bdone{background:#3d6b3a;border-color:#a8d69a}#bspin.ghost{visibility:hidden}#build #bdo i{--i:22px}
 #bzoom{position:absolute;right:var(--r);bottom:calc(var(--b) + 244px);display:flex;gap:5px}#build #bzoom button{width:44px;height:40px;font-size:18px;background:var(--panel)}.building #joy{bottom:calc(var(--b) + 183px);width:104px;height:104px}.building #knob{left:25px;top:25px}
-@container game (orientation:landscape){#build :is(#bcats,#bitems) i{--i:min(27px,5.7cqh)}#bcats{right:auto;bottom:auto;top:var(--t);grid-template-columns:repeat(2,58px);grid-auto-rows:min(56px,14.2cqh)}
-#bitems{display:grid;left:auto;bottom:auto;top:var(--t);grid-template-columns:repeat(2,68px);grid-auto-rows:min(56px,14.2cqh);overflow:visible}#bitems button{height:auto;font-size:10px}#bdo{bottom:var(--b)}#bzoom{bottom:var(--b);right:calc(var(--r) + 221px)}
+@container game (orientation:landscape){#build :is(#bcats,#bitems) i{--i:min(23px,5.7cqh)}#bcats{right:auto;bottom:auto;top:var(--t);grid-template-columns:repeat(2,58px);grid-auto-rows:min(56px,15cqh)}
+#bitems{display:grid;left:auto;bottom:auto;top:var(--t);grid-template-columns:repeat(2,68px);grid-auto-rows:min(56px,15cqh);overflow:visible}#bitems button{height:auto;font-size:10px}#bdo{bottom:var(--b)}#bzoom{bottom:var(--b);right:calc(var(--r) + 221px)}
 #binfo{max-width:calc(100cqw - 306px);left:calc(50% - 6px)}.building #joy{bottom:var(--b)}}
 #night{position:absolute;inset:0;background:#0b0f16;color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:20px;opacity:0;pointer-events:none;transition:opacity .9s}#night.show{opacity:1;pointer-events:auto}
-@container game (max-width:380px){.actions{gap:4px}.actions button{font-size:9.5px}.track{width:22px}#needs{gap:4px 6px}#inventory{gap:6px;padding:4px 8px}}
+@container game (max-width:380px){#dialog:has(.naming){padding:12px 8px}#mb.naming{gap:5px 3px}#mb.naming :is(.w3,.small){font-size:12px}#action{font-size:11.5px}.actions{gap:4px}.actions button{font-size:9.5px}.track{width:22px}#needs{gap:4px 6px}#inventory{gap:6px;padding:4px 8px}}
 @container game (max-height:480px){
 .top{flex-wrap:nowrap}.tools{top:calc(var(--t) + 62px)}#meter{top:calc(var(--t) + 66px)}#inventory{order:1}#clock{order:2}.actions{grid-template-columns:repeat(3,62px) 92px;width:auto}
 #hint{bottom:var(--b);left:calc(var(--l) + 134px);right:calc(var(--r) + 304px);transform:none;width:fit-content;max-width:none;margin:auto}#toast{top:calc(var(--t) + 46px);left:calc(50% + 50px);max-width:44cqw}
-#card{bottom:var(--b);left:calc(var(--l) + 134px);right:calc(var(--r) + 304px)}#card.show~#hint{bottom:calc(var(--b) + 150px)}.who{gap:4px}.who button{min-width:34px}#cbars .track{width:26px}
+#card{bottom:var(--b);left:calc(var(--l) + 134px);right:calc(var(--r) + 304px)}#card.show~#hint{bottom:calc(var(--b) + 200px)}.who{gap:4px}.who button{min-width:34px}#cbars .track{width:26px}
 #dialog{padding:10px 14px}#tabs{top:-10px;padding-right:52px}#close{order:-1;position:sticky;top:0;align-self:flex-end;width:44px;margin:0 0 -44px;padding:0;z-index:2;font-size:0}#close::before{content:'✕';font-size:17px}#map{grid-column:1}#mb ul{grid-column:2}#mb:has(#map){grid-template-columns:1.5fr 1fr;align-items:start}}
-@container game (max-height:480px) and (max-width:700px){#inventory{gap:6px;padding:4px 7px}#inventory span:nth-child(5){display:none}.actions{grid-template-columns:repeat(3,54px) 78px}#card{left:calc(var(--l) + 130px);right:calc(var(--r) + 264px)}#hint{left:calc(var(--l) + 130px);right:calc(var(--r) + 264px)}.give{flex-wrap:wrap}.give button{min-height:36px}#card .track{width:18px}.track{width:24px}}
+@container game (max-height:480px) and (max-width:700px){#inventory{gap:6px;padding:4px 7px}#inventory span:nth-child(5){display:none}.actions{grid-template-columns:repeat(3,54px) 78px}#card{left:calc(var(--l) + 130px);right:calc(var(--r) + 264px)}#hint{left:calc(var(--l) + 130px);right:calc(var(--r) + 264px)}.give{gap:4px}.give button{min-height:38px;font-size:10px}.give img{width:17px;height:17px}#card .track{width:18px}.track{width:24px}}
 </style>
 </head>
 <body>
@@ -72,7 +78,8 @@ input{grid-column:1/-1;font:600 16px system-ui,sans-serif;color:var(--ink);backg
 <div class="panel" id="card" role="group" aria-label="Familia">
 <div class="who"><button id="prev" aria-label="Anterior">‹</button><button id="rename" aria-label="Cambiar nombre">✏️</button><div><b id="cname"></b><span id="cinfo"></span></div><button id="uncard" aria-label="Cerrar tarjeta">✕</button><button id="next" aria-label="Siguiente">›</button></div>
 <div id="cbars"></div>
-<div class="give"><button id="gfood"></button><button id="gwater"></button><button id="gcare"></button><button id="ggift" hidden>🧣 Regalar</button></div>
+<div id="ctoday"></div>
+<div class="give"><button id="gcare"></button><button id="gplay"></button><button id="gfish"></button><button id="gfood"></button><button id="gwater"></button><button id="ggift"></button></div>
 </div>
 <div id="hint" role="status">Cargando el bosque…</div><div id="toast" role="status"></div>
 <div id="joy" aria-label="Joystick"><div id="knob"></div></div>
@@ -82,6 +89,7 @@ input{grid-column:1/-1;font:600 16px system-ui,sans-serif;color:var(--ink);backg
 </div>
 <div id="build"><div id="binfo" class="panel" role="status"></div><div id="bcats" role="group" aria-label="Qué construir"></div><div id="bitems" role="group" aria-label="Piezas"></div>
 <div id="bdo"><button id="bspin"></button><button id="bundo"><i>↩️</i>Deshacer</button><button id="bdone"><i>✔️</i>Terminar</button></div><div id="bzoom"><button id="bin" aria-label="Acercar">＋</button><button id="bout" aria-label="Alejar">－</button></div></div>
+<div id="mimos" role="group" aria-label="Mimos"><p id="mtext" role="status"></p><div id="mopts"></div></div>
 <div id="modal"><div id="dialog" role="dialog" aria-modal="true" aria-labelledby="mt"><h2 id="mt"></h2><p id="mp"></p><div id="tabs"></div><div id="mb"></div><button id="close">Cerrar</button></div></div>
 <div id="night" role="status"></div>
 </div>
@@ -165,6 +173,12 @@ const REGROW = 0.25;      // probabilidad diaria de que rebrote un árbol talado
 const LOG_WOOD = 2;       // madera que da cada tronco
 const MAX_LOGS = 3;       // troncos que carga Otoosan
 const HELP_BOND = 35;     // con menos cariño que esto, dejan de ayudar
+// Cariño que da cada atención la 1.ª, 2.ª y 3.ª vez del día; después siguen contentas, pero ya no sube. daily: cuenta para tener el día completo.
+const CARE = {
+  hug: { name: 'abrazo', gain: [4, 2, 1], daily: true }, play: { name: 'jugar', gain: [5, 2, 1], daily: true }, fish: { name: 'pescado fresco', gain: [6, 3, 1], daily: true }, cozy: { name: 'mimos en la cama', gain: [6, 2] },
+};
+const CARE_BONUS = 4;     // premio por darle todo en un mismo día
+const CHILD_BOND = 80;    // cariño que hace falta para tener una hija
 // Momentos del día y lo que pide la familia en cada uno.
 const PHASES = [
   { id: 'morning', name: 'Mañana', from: 360, wants: 'water' },
@@ -581,6 +595,10 @@ const add = (c, need, v) => { c.needs[need] = clamp(c.needs[need] + v); };
 const strengthOf = c => (NEKO[c.id] || NEKO.child).strength;
 const addBond = (c, v) => { if ('bond' in c) c.bond = clamp(c.bond + v); };
 const willHelp = c => c.bond >= HELP_BOND;
+// Lo que se ve y se oye. Las reglas solo lo anotan; el dibujo y el sonido lo recogen.
+function cue(s, name, at) { if (s.cues.length < 24) s.cues.push({ name, x: at?.x, y: at?.y }); }
+let floats = 0;
+function pop(s, who, kind, text) { if (s.fx.length < 40) s.fx.push({ who, kind, text, t: 0, dx: (floats++ * 37 % 100) / 50 - 1 }); } // kind: heart, note o word. dx: hacia qué lado flota
 
 // ---------- Momentos del día y pedidos ----------
 const phaseOf = minute => [...PHASES].reverse().find(p => minute >= p.from) || PHASES[PHASES.length - 1]; // antes de las 06:00 sigue siendo noche
@@ -728,7 +746,7 @@ function finishBuild(s, b) {
   if (BUILDS[b.type].ground) return;
   for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME); // que nadie quede dentro
   for (const o of s.items) if (!isFree(s, o.x, o.y, 0.1)) Object.assign(o, freeSpot(s, o.x, o.y, 0.1) || HOME);
-  if (!BUILDS[b.type].edge) s.news.push(`¡Listo! ${BUILDS[b.type].name}.`); // las paredes son muchas: no se avisa de cada una
+  if (!BUILDS[b.type].edge) { s.news.push(`¡Listo! ${BUILDS[b.type].name}.`); cue(s, 'built', b); } // las paredes son muchas: no se avisa de cada una
 }
 function workOn(s, b, amount) { b.plan.work -= amount; if (b.plan.work <= 0) finishBuild(s, b); }
 function fill(s, b, key, n) { // pone material en un plano y devuelve lo que sobró
@@ -748,7 +766,7 @@ function deliver(s, c, target) {
   const l = c.carry; if (!l) return;
   const key = l.type === 'log' ? 'wood' : l.type; let n = l.type === 'log' ? l.n * LOG_WOOD : l.n;
   if (target?.plan) for (const b of [target, ...plansOf(s).filter(b => b !== target && dist(b, target) < 6)]) if (n && b.plan) n = fill(s, b, key, n);
-  s.inventory[key] += n; c.carry = null;
+  s.inventory[key] += n; c.carry = null; cue(s, 'place', c);
 }
 // Otoosan entrega de una vez todo lo que piden los planos cercanos.
 function supplyNear(s, first) {
@@ -764,7 +782,7 @@ const missingFor = (s, b) => needsLeft(b.plan).map(([k, n]) => `${n} ${ITEM_NAME
 function fellTree(s, tree) {
   const n = { sapling: 1, dead: 2 }[tree.look] || 3, side = tree.x + tree.y > s.player.x + s.player.y ? 1 : -1;
   for (let i = 0; i < n; i++) dropLog(s, tree.x + (i + 0.6) * 0.6, tree.y - (i + 0.6) * 0.6 + 0.2 * side);
-  s.falls.push({ x: tree.x, y: tree.y, look: tree.look, t: 0 });
+  s.falls.push({ x: tree.x, y: tree.y, look: tree.look, t: 0 }); cue(s, 'fall', tree);
   return n;
 }
 // Para guardar: lo que alguien lleva en brazos cuenta como guardado en el almacén.
@@ -1055,7 +1073,7 @@ const canCook = (s, id) => Object.entries(DISHES[id].cost).every(([k, n]) => s.i
 function cook(s, id) {
   const d = DISHES[id]; if (!canCook(s, id)) return `Falta: ${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ')}.`;
   for (const [k, n] of Object.entries(d.cost)) s.inventory[k] -= n;
-  s.inventory[d.gives || id] += d.makes; s.done.cook = true;
+  s.inventory[d.gives || id] += d.makes; s.done.cook = true; cue(s, 'cook');
   return `Cocinaste ${d.name.toLowerCase()}.${d.makes > 1 ? ` Rinde ${d.makes}.` : ''}`;
 }
 
@@ -1064,9 +1082,9 @@ function cook(s, id) {
 const plotNeeds = b => (!b.crop ? 'sow' : b.crop.g >= 2 ? 'harvest' : b.crop.wet ? null : 'wet');
 function tendPlot(s, b) {
   const want = plotNeeds(b), inv = s.inventory;
-  if (want === 'sow') { if (inv.seeds < SEED_COST) return `Necesitas ${SEED_COST} semillas. A veces salen al cortar hierba.`; inv.seeds -= SEED_COST; b.crop = { g: 0, wet: false }; return 'Sembraste. Riégalo cada día para que crezca.'; }
-  if (want === 'wet') { if (inv.water < 1) return 'Necesitas agua para regar.'; inv.water--; b.crop.wet = true; return 'Regaste el huerto.'; }
-  if (want === 'harvest') { delete b.crop; inv.veg += HARVEST; inv.seeds += SEED_COST; s.done.harvest = true; return `¡Cosecha! +${HARVEST} verduras y ${SEED_COST} semillas.`; }
+  if (want === 'sow') { if (inv.seeds < SEED_COST) return `Necesitas ${SEED_COST} semillas. A veces salen al cortar hierba.`; inv.seeds -= SEED_COST; b.crop = { g: 0, wet: false }; cue(s, 'pick', b); return 'Sembraste. Riégalo cada día para que crezca.'; }
+  if (want === 'wet') { if (inv.water < 1) return 'Necesitas agua para regar.'; inv.water--; b.crop.wet = true; cue(s, 'water', b); return 'Regaste el huerto.'; }
+  if (want === 'harvest') { delete b.crop; inv.veg += HARVEST; inv.seeds += SEED_COST; s.done.harvest = true; cue(s, 'pick', b); return `¡Cosecha! +${HARVEST} verduras y ${SEED_COST} semillas.`; }
   return b.crop ? 'Ya está regado. Mañana habrá crecido.' : '';
 }
 function growPlots(s) { for (const b of s.structures) if (b.crop) { if (b.crop.wet && b.crop.g < 2) b.crop.g++; b.crop.wet = false; } }
@@ -1075,13 +1093,13 @@ function growPlots(s) { for (const b of s.structures) if (b.crop) { if (b.crop.w
 function castLine(s, rng = Math.random) {
   const p = s.player, w = nearestRiver(p.x, p.y), d = Math.max(0.1, w.d), out = Math.min(d, w.edge + Math.min(1.1, w.w));
   const spot = { x: p.x + (w.x - p.x) / d * out, y: p.y + (w.y - p.y) / d * out };
-  p.fishing = { t: 0, bite: 2 + rng() * 4, ...spot }; p.face = { x: spot.x - p.x, y: spot.y - p.y };
+  cue(s, 'cast', p); p.fishing = { t: 0, bite: 2 + rng() * 4, ...spot }; p.face = { x: spot.x - p.x, y: spot.y - p.y };
   return 'Lanzaste el anzuelo. Toca en cuanto pique.';
 }
 const biting = p => !!p.fishing && p.fishing.t >= p.fishing.bite;
 function reel(s, rng = Math.random) {
   const p = s.player, bite = biting(p); p.fishing = null; if (!bite) return 'Recogiste la caña.';
-  const n = rng() < 0.25 ? 2 : 1; s.inventory.fish += n; s.done.fish = true; return n > 1 ? '¡Dos peces de una vez!' : '¡Pescaste uno!';
+  const n = rng() < 0.25 ? 2 : 1; s.inventory.fish += n; s.done.fish = true; cue(s, 'catch', p); return n > 1 ? '¡Dos peces de una vez!' : '¡Pescaste uno!';
 }
 function updateFishing(s, dt) {
   const f = s.player.fishing; if (!f) return;
@@ -1119,11 +1137,11 @@ const TREATS = ['berries', 'veg', 'seeds'];
 function feed(s, a) {
   const k = TREATS.find(k => s.inventory[k] > 0), n = kindOf(a).name.toLowerCase(), the = /a$/.test(n) ? 'La' : 'El'; if (!k) return 'Necesitas bayas, verduras o semillas.';
   if (tameCount(s) >= MAX_FARM) return `Ya cuidas ${MAX_FARM} animales, el máximo.`;
-  s.inventory[k]--; a.trust++; a.wait = 2; if (a.trust < TRUST) return `${the} ${n} come de tu mano. Confianza: ${a.trust} de ${TRUST}.`;
+  s.inventory[k]--; a.trust++; a.wait = 2; cue(s, a.kind, a); if (a.trust < TRUST) return `${the} ${n} come de tu mano. Confianza: ${a.trust} de ${TRUST}.`;
   a.tame = a.follow = true; s.done.tame = true; return `¡${the} ${n} ya confía en ti! Te sigue: llévala a casa y toca «Quedarse».`.replace('llévala', the === 'La' ? 'llévala' : 'llévalo');
 }
 function lead(s, a) { // seguir o quedarse
-  a.follow = !a.follow; a.route = null; if (!a.follow) { a.home = { x: a.x, y: a.y }; a.go = null; a.wait = 2; }
+  a.follow = !a.follow; a.route = null; cue(s, a.kind, a); if (!a.follow) { a.home = { x: a.x, y: a.y }; a.go = null; a.wait = 2; }
   return a.follow ? 'Te sigue. Toca «Quedarse» donde quieras que viva.' : 'Vivirá por aquí.';
 }
 function collect(s, a) { // devuelve [qué, cuánto]
@@ -1132,7 +1150,7 @@ function collect(s, a) { // devuelve [qué, cuánto]
 // Un golpe de caza. Devuelve la carne si lo atrapó o 0 si se escapó herido.
 function strike(s, a, force = 1) {
   a.hits = (a.hits ?? kindOf(a).hits) - force; if (a.hits > 0) { scare(a, s.player, 2.2); return 0; }
-  s.animals.splice(s.animals.indexOf(a), 1); s.puffs.push({ x: a.x, y: a.y, t: 0 }); return kindOf(a).meat;
+  s.animals.splice(s.animals.indexOf(a), 1); s.puffs.push({ x: a.x, y: a.y, t: 0 }); cue(s, 'remove', a); return kindOf(a).meat;
 }
 function scare(a, from, time) { const d = dist(a, from) || 1; a.run = { x: (a.x - from.x) / d, y: (a.y - from.y) / d, t: time }; a.go = null; }
 
@@ -1223,9 +1241,9 @@ function endChore(s, c, a, rng) {
     if (!s.structures.includes(a.plot) || plotNeeds(a.plot) !== a.kind) return;
     if (a.kind === 'harvest') { tendPlot(s, a.plot); s.inventory.veg -= HARVEST; c.carry = { type: 'veg', n: HARVEST }; } else tendPlot(s, a.plot);
   } else if (a.kind === 'cook') { if (canCook(s, a.dish)) { cook(s, a.dish); addBond(c, 1); } }
-  else if (a.kind === 'pick') { const r = s.resources.find(o => o.id === a.id), n = Math.min(3, r?.amount || 0); if (n) { r.amount -= n; c.carry = { type: 'berries', n }; } }
-  else if (a.kind === 'fetch') c.carry = { type: 'water', n: 3 };
-  else if (a.kind === 'fish') c.carry = { type: 'fish', n: rng() < 0.4 ? 2 : 1 };
+  else if (a.kind === 'pick') { cue(s, 'pick', c); const r = s.resources.find(o => o.id === a.id), n = Math.min(3, r?.amount || 0); if (n) { r.amount -= n; c.carry = { type: 'berries', n }; } }
+  else if (a.kind === 'fetch') { cue(s, 'water', c); c.carry = { type: 'water', n: 3 }; }
+  else if (a.kind === 'fish') { cue(s, 'catch', c); c.carry = { type: 'fish', n: rng() < 0.4 ? 2 : 1 }; }
   else if (a.kind === 'collect') { if (a.animal.ready && s.animals.includes(a.animal)) { const [type, n] = collect(s, a.animal); c.carry = { type, n }; } }
   else if (a.kind === 'hunt') { if (s.animals.includes(a.animal)) c.carry = { type: 'meat', n: strike(s, a.animal, 9) }; }
 }
@@ -1258,10 +1276,11 @@ const GOALS = [
   ['pet', 'Gánate la confianza de un animal', s => s.done.tame],
   ['light', 'Ilumina la noche con una antorcha o un farol', s => has(s, 'torch') || has(s, 'lamp')],
   ['way', 'Traza un camino de 10 cuadros', s => s.structures.filter(b => b.type.startsWith('way_') && !b.plan).length >= 10],
+  ['day', 'Dale a alguien toda tu atención en un día: abrazo, juego y pescado fresco', s => s.done.attention],
   ['love', 'Que Tsuki y Yami lleguen a 90 de cariño', s => s.twins.every(c => c.bond >= 90)],
 ];
 function checkGoals(s, quiet) {
-  for (const [id, name, met] of GOALS) if (!s.goals.includes(id) && met(s)) { s.goals.push(id); if (!quiet) s.news.push(`⭐ Meta cumplida: ${name.toLowerCase()}.`); }
+  for (const [id, name, met] of GOALS) if (!s.goals.includes(id) && met(s)) { s.goals.push(id); if (!quiet) { s.news.push(`⭐ Meta cumplida: ${name.toLowerCase()}.`); cue(s, 'goal'); } }
 }
 
 // ===== state.js =====
@@ -1276,10 +1295,10 @@ const newState = (now = Date.now()) => ({
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
   inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0 },
   structures: [], items: [], animals: [], order: null, children: [], familyEventLog: [], goals: [], done: {},
-  news: [], falls: [], puffs: [], // avisos, árboles cayendo y nubecitas: solo del momento, no se guardan
+  news: [], falls: [], puffs: [], fx: [], cues: [], play: null, scene: null, // avisos, árboles cayendo, corazones, sonidos, juego y mimos: solo del momento, no se guardan
   twins: [
-    { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, bond: 70, memories: [] },
-    { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, bond: 70, memories: [] },
+    { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, bond: 70, today: {}, memories: [] },
+    { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, bond: 70, today: {}, memories: [] },
   ],
   resources: seedResources(),
   settings: defaultSettings(),
@@ -1287,7 +1306,7 @@ const newState = (now = Date.now()) => ({
 
 function newChild(n, x, y, hair) {
   return { id: 'child_' + n, name: 'Peque ' + n, x, y, hair, needs: { hunger: 20, thirst: 18, energy: 90, social: 25, fun: 35 },
-    personality: { independence: 0.35, social: 0.85, creativity: 0.6, affection: 0.9 }, bond: 70, memories: ['Llegó a la familia Nakamura'] };
+    personality: { independence: 0.35, social: 0.85, creativity: 0.6, affection: 0.9 }, bond: 70, today: {}, memories: ['Llegó a la familia Nakamura'] };
 }
 
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -1302,7 +1321,7 @@ function readPerson(raw, base, shift) {
   const from = isObj(raw.needs) ? raw.needs : raw; // en la 0.2 las necesidades de Otoosan iban sueltas
   for (const k in base.needs) base.needs[k] = num(from[k], base.needs[k], 0, 100);
   base.x = num(raw.x, base.x - shift, 1, MAP - 1) + shift; base.y = num(raw.y, base.y - shift, 1, MAP - 1) + shift;
-  if ('bond' in base) base.bond = num(raw.bond, base.bond, 0, 100);
+  if ('bond' in base) { base.bond = num(raw.bond, base.bond, 0, 100); if (isObj(raw.today)) for (const k in CARE) if (raw.today[k] > 0) base.today[k] = Math.floor(num(raw.today[k], 1, 1, 9)); }
   if (base.memories && Array.isArray(raw.memories)) base.memories = raw.memories.filter(m => typeof m === 'string').slice(-MAX_MEMORIES);
   return base;
 }
@@ -1346,7 +1365,7 @@ function normalize(raw, now = Date.now()) {
     b.home = { x: at(a.home, 'x', b.x), y: at(a.home, 'y', b.y) }; b.trust = farm ? Math.floor(num(a.trust, 0, 0, TRUST)) : 0;
     b.tame = farm && a.tame === true && s.animals.filter(o => o.tame).length < MAX_FARM; b.follow = b.tame && a.follow === true; b.days = Math.floor(num(a.days, 0, 0, 9)); b.ready = b.tame && a.ready === true; s.animals.push(b);
   });
-  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame']) if (raw.done[k] === true) s.done[k] = true;
+  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame', 'attention', 'toy', 'cozy']) if (raw.done[k] === true) s.done[k] = true;
   if (isObj(raw.order) && ['morning', 'afternoon', 'night'].includes(raw.order.phase) && Array.isArray(raw.order.left)) {
     s.order = { phase: raw.order.phase, kind: { morning: 'water', afternoon: 'food', night: 'bed' }[raw.order.phase], left: raw.order.left.filter(id => [...s.twins, ...s.children].some(c => c.id === id)) };
   }
@@ -1364,7 +1383,7 @@ function normalize(raw, now = Date.now()) {
 }
 
 function serialize(s, now = Date.now()) {
-  const person = ({ id, name, x, y, hair, needs, bond, memories }) => ({ id, name, x, y, hair, needs, bond, memories });
+  const person = ({ id, name, x, y, hair, needs, bond, today, memories }) => ({ id, name, x, y, hair, needs, bond, ...(today && Object.keys(today).length ? { today } : {}), memories });
   const cm = v => Math.round(v * 100) / 100;
   const animals = s.animals.filter(a => a.kind !== 'fox').map(({ kind, x, y, home, trust, tame, follow, days, ready }) => ({ kind, x: cm(x), y: cm(y), ...(trust || tame ? { trust, tame, follow, days, ready, home: { x: cm(home.x), y: cm(home.y) } } : {}) }));
   return JSON.stringify({
@@ -1398,6 +1417,156 @@ function load(store, now = Date.now()) {
   } catch { return { state: newState(now), status: 'nostorage' }; }
 }
 
+// ===== names.js =====
+// Nombres de las hijas: propuestas al azar y lo que hace cada tecla del teclado del juego.
+const NAME_MAX = 12;
+const NAMES = ['Hana', 'Yuki', 'Sora', 'Mei', 'Rin', 'Hikari', 'Sakura', 'Momo', 'Luna', 'Canela', 'Aiko', 'Akari', 'Ayame', 'Emi', 'Haru', 'Himari', 'Hoshi', 'Kaede', 'Kiko', 'Kohana', 'Koharu', 'Mika', 'Mio', 'Miyu', 'Nana', 'Nami', 'Natsumi', 'Nozomi', 'Rei', 'Riko', 'Sayuri', 'Suzu', 'Tomoe', 'Umi', 'Yua', 'Yume', 'Miel', 'Nube', 'Estrella', 'Lila', 'Alba', 'Coral', 'Violeta', 'Brisa'];
+function randomName(s, rng = Math.random, not = '') { // que nadie de la familia lo tenga ya
+  const used = new Set([not, ...s.twins, ...s.children].map(c => (c.name ?? c).toLowerCase())), free = NAMES.filter(n => !used.has(n.toLowerCase()));
+  return free[Math.floor(rng() * free.length)];
+}
+const cleanName = t => [...t.replace(/\s+/g, ' ').trim()].slice(0, NAME_MAX).join('').trim();
+const ACCENT = { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'ú' }, PLAIN = Object.fromEntries(Object.entries(ACCENT).map(([a, b]) => [b, a]));
+const NAME_KEYS = [...'QWERTYUIOPASDFGHJKLÑ', '´', ...'ZXCVBNM', '⌫']; // en filas de diez
+// Devuelve el texto después de tocar una tecla. La primera letra de cada palabra sale en mayúscula.
+function typeKey(text, key) {
+  const all = [...text], last = all.at(-1) || '';
+  if (key === '⌫') return all.slice(0, -1).join('');
+  if (key === '´') { // pone o quita el acento de la última vocal
+    const low = last.toLowerCase(), swap = ACCENT[low] || PLAIN[low]; if (!swap) return text; return all.slice(0, -1).join('') + (last === low ? swap : swap.toUpperCase());
+  }
+  if (all.length >= NAME_MAX) return text;
+  if (key === ' ') return last && last !== ' ' ? text + ' ' : text;
+  return /^\p{L}$/u.test(key) ? text + (!last || last === ' ' ? key.toUpperCase() : key.toLowerCase()) : text;
+}
+
+// ===== bond.js =====
+// Cariño: la atención de cada día, el pescado fresco, jugar con una pluma y los mimos en la cama grande. Sin nada de pantalla.
+
+const asleepNow = c => c.act?.kind === 'sleep' && c.act.there;
+const CALLS = { tsuki: ['nya~', 'nya…', 'prrr…'], yami: ['¡nya~!', 'nyaa~', 'prrr…'], child: ['¡jiji!', '♪', '¡yupi!'] };
+function delight(s, c, loud = true) { // se le nota contenta: corazones y un maullido; las hijas, risas y notas
+  const child = isChild(c), words = CALLS[child ? 'child' : c.id]; pop(s, c, child ? 'note' : 'heart'); if (!loud) return;
+  pop(s, c, 'word', words[s.minute % words.length | 0]); cue(s, child ? 'giggle' : 'nya', c);
+}
+
+// ---------- Atención del día ----------
+const DAILY = Object.keys(CARE).filter(k => CARE[k].daily);
+const givenToday = c => DAILY.filter(k => c.today[k]);
+const missingToday = c => DAILY.filter(k => !c.today[k]).map(k => CARE[k].name);
+// Cada atención da cariño; la primera del día es la que más. Con las tres en un mismo día hay premio. Si está molesta, todas cuentan completas: así siempre se puede arreglar.
+function attend(s, c, kind) {
+  const n = c.today[kind] = (c.today[kind] || 0) + 1, gain = CARE[kind].gain[willHelp(c) ? n - 1 : 0] || 0; addBond(c, gain); delight(s, c);
+  if (n === 1 && CARE[kind].daily && !missingToday(c).length) { addBond(c, CARE_BONUS); s.done.attention = true; s.news.push(`${c.name} tuvo hoy toda tu atención: está feliz.`); for (let i = 0; i < 3; i++) delight(s, c, false); }
+  return gain;
+}
+const remember = (c, text) => { c.memories.push(text); c.memories = c.memories.slice(-MAX_MEMORIES); };
+
+const nope = (s, text) => { cue(s, 'no'); return text; };
+function care(s, chosen) { // un abrazo
+  const c = chosen || [...s.twins, ...s.children].sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
+  if (dist(c, s.player) > 3) return nope(s, `Acércate a ${chosen ? c.name : 'alguien de la familia'}.`);
+  const gain = attend(s, c, 'hug'); add(c, 'social', -22); add(c, 'fun', -8); remember(c, 'Momento cariñoso con Otoosan');
+  if (!gain) return `${c.name} ya tuvo muchos abrazos hoy, pero no se queja.`;
+  return { tsuki: 'Tsuki se queda a tu lado, algo más relajada.', yami: 'Yami te abraza emocionada.' }[c.id] || `${c.name} sonríe contenta.`;
+}
+function gift(s, c) {
+  if (s.inventory.scarf < 1) return nope(s, 'No tienes nada que regalar. Teje una bufanda con lana.');
+  s.inventory.scarf--; addBond(c, 15); add(c, 'fun', -20); delight(s, c); return `${c.name} se puso la bufanda y no se la quiere quitar.`;
+}
+function treat(s, c) { // pescado fresco: lo que más les gusta
+  if (s.inventory.fish < 1) return nope(s, 'No tienes pescado fresco. Pesca en el río o en el lago.');
+  if (asleepNow(c)) return nope(s, `${c.name} está dormida. Guárdaselo para cuando despierte.`);
+  s.inventory.fish--; add(c, 'hunger', -25); satisfy(s, c, 'food'); const gain = attend(s, c, 'fish'); remember(c, 'Otoosan le dio pescado fresco');
+  return gain ? { tsuki: 'Tsuki mueve la cola: ¡pescado fresco!', yami: '¡Yami se lo come de un bocado!' }[c.id] || `¡A ${c.name} le brillan los ojos!` : `${c.name} ya comió mucho pescado hoy, pero no dice que no.`;
+}
+
+// ---------- Jugar: persiguen una pluma atada al hilo de la caña ----------
+const PLAY = { time: 20, line: 3.2, call: 7, crowd: 4 }; // segundos, largo del hilo, desde dónde se unen y cuántas juegan
+function startPlay(s, c, rng = Math.random) {
+  const p = s.player; if (s.play) return ''; if (dist(c, p) > PLAY.call) return nope(s, `Acércate a ${c.name} para jugar.`);
+  if (asleepNow(c)) return nope(s, `${c.name} está dormida.`); if (c.needs.energy < 12) return nope(s, `${c.name} está muy cansada para jugar.`); if (p.carry) return nope(s, 'Primero deja los troncos.');
+  p.bed = p.fishing = null; const near = s.children.slice(0, s.settings.visibleChildren).filter(k => k !== c && dist(k, p) < PLAY.call && !asleepNow(k) && k.needs.energy > 12).slice(0, PLAY.crowd - 1), who = [c, ...near];
+  for (const k of who) { putDown(s, k); k.act = { kind: 'toy', x: k.x, y: k.y, reach: 9, time: Infinity }; k.route = null; k.wait = 0.3; }
+  s.play = { t: 0, who, caught: 0, turn: 0, toy: { x: p.x, y: p.y, from: { x: p.x, y: p.y }, to: { x: p.x, y: p.y }, k: 1, rest: 0 } }; toss(s, rng); cue(s, 'cast', p);
+  return `${near.length ? `${c.name} y ${near.length > 1 ? 'las demás' : near[0].name} persiguen` : `${c.name} persigue`} la pluma. Toca el suelo para moverla.`;
+}
+function toss(s, rng, aim) { // la pluma salta a otro lado, siempre a donde se pueda llegar. aim: hacia dónde se quiere mover
+  const p = s.player, t = s.play.toy, go = to => Object.assign(t, { from: { x: t.x, y: t.y }, to, k: 0, rest: 0 }), fits = to => isFree(s, to.x, to.y, 0.3) && !walled(s, p, to);
+  if (aim) { const d = dist(aim, p), k = Math.min(1, PLAY.line / (d || 1)), to = { x: p.x + (aim.x - p.x) * k, y: p.y + (aim.y - p.y) * k }; if (fits(to)) return go(to); }
+  for (let i = 0; i < 12; i++) { const a = s.play.turn += 1.6 + rng() * 2.6, r = 2 + rng() * (PLAY.line - 2), to = { x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r }; if (fits(to)) return go(to); }
+  go({ x: p.x, y: p.y });
+}
+function tug(s, aim, rng = Math.random) { if (s.play) { toss(s, rng, aim); cue(s, 'cast', s.player); } return ''; }
+function stopPlay(s) {
+  const g = s.play; if (!g) return ''; s.play = null; const fun = g.t > 4 || g.caught > 0, n = g.caught, times = `${n} ${n > 1 ? 'veces' : 'vez'}`;
+  for (const c of g.who) { if (c.act?.kind === 'toy') c.act = null; c.leap = 0; if (fun) { attend(s, c, 'play'); add(c, 'fun', -60); add(c, 'social', -15); add(c, 'energy', -3); remember(c, 'Jugó con la pluma'); } }
+  if (!fun || !g.who.length) return ''; s.done.toy = true;
+  return g.who.length > 1 ? `${n ? `¡La atraparon ${times}! ` : ''}Se divirtieron mucho.` : `${n ? `¡${g.who[0].name} la atrapó ${times}! ` : ''}Se divirtió mucho.`;
+}
+function updatePlay(s, dt, rng) {
+  const g = s.play; if (!g) return; const p = s.player, t = g.toy; g.t += dt;
+  g.who = g.who.filter(c => c.act?.kind === 'toy'); if (!g.who.length || p.bed || p.fishing) { s.news.push(stopPlay(s)); return; }
+  t.k = Math.min(1, t.k + dt / 0.45); const drag = dist(t.to, p); if (drag > PLAY.line) { const k = PLAY.line / drag; t.to.x = p.x + (t.to.x - p.x) * k; t.to.y = p.y + (t.to.y - p.y) * k; } // si caminas, lo arrastras
+  t.x = t.from.x + (t.to.x - t.from.x) * t.k; t.y = t.from.y + (t.to.y - t.from.y) * t.k; if (t.k >= 1) t.rest += dt;
+  for (const c of g.who) {
+    c.moving = false; c.leap = Math.max(0, (c.leap || 0) - dt); const d = dist(c, t), dx = (t.x - c.x) / (d || 1), dy = (t.y - c.y) / (d || 1); c.act.there = true; c.face = { x: dx, y: dy };
+    if ((c.wait -= dt) > 0) continue;
+    if (d < 0.62 && t.k >= 1) { // ¡lo atrapó!
+      g.caught++; c.leap = 0.45; c.wait = 0.7; delight(s, c, g.caught % 2 === 1); add(c, 'fun', -4); if (g.t < PLAY.time) toss(s, rng); break;
+    }
+    const pace = (NEKO[c.id] || NEKO.child).run * (d > 2.2 ? 1 : d > 1.2 ? 0.62 : 0.4) * dt; c.moving = walk(s, c, dx, dy, Math.min(pace, d)) > pace * 0.2;
+    if (!c.moving && t.rest > 1.5) { toss(s, rng); break; } // algo le estorba: que caiga en otro lado
+  }
+  if (t.rest > 2.6) toss(s, rng); if (g.t > PLAY.time) s.news.push(stopPlay(s));
+}
+
+// ---------- Mimos en la cama grande: solo entre adultos ----------
+function whyNot(s, c) { // por qué prefiere otro momento, o null si acepta
+  const n = c.needs; return !willHelp(c) ? 'Está molesta contigo. Primero cuídala.' : n.thirst > 75 ? 'Tiene sed. Primero dale agua.' : n.hunger > 75 ? 'Tiene hambre. Primero dale de comer.' : n.energy < 15 ? 'Está muy cansada. Déjala dormir.' : c.bond < 50 ? 'Prefiere otro momento. Pasen más tiempo juntos.' : null;
+}
+const childWhyNot = (s, c) => (s.children.length >= MAX_CHILDREN ? 'La familia ya está completa.' : c.bond < CHILD_BOND ? `Con ${CHILD_BOND} de cariño (tiene ${Math.round(c.bond)}).` : null);
+const inRoom = (c, b, far) => dist(c, b) < far;
+const sleepingKid = (s, b) => s.children.slice(0, s.settings.visibleChildren).find(k => asleepNow(k) && inRoom(k, b, 8) && !walled(s, k, b)) || null; // si una hija duerme en ese cuarto, no es el momento
+const others = (s, v) => [...s.twins, ...s.children.slice(0, s.settings.visibleChildren)].filter(c => c !== v.who);
+const nosy = (s, v) => others(s, v).filter(c => inRoom(c, v.bed, 7) && !walled(s, c, v.bed));
+function awayFrom(s, c, rng = Math.random) { // un lugar lejos de la cama, para que las demás anden por su lado
+  const b = s.scene.bed, turn = Math.atan2(c.y - b.y, c.x - b.x) + (rng() - 0.5) * 1.6; for (let i = 0; i < 10; i++) { const a = turn + i * 0.63, at = freeSpot(s, b.x + Math.cos(a) * 11, b.y + Math.sin(a) * 11); if (at && dist(at, b) > 8) return at; } return { x: c.x, y: c.y };
+}
+const goAway = (s, c, rng) => ({ kind: isChild(c) ? 'play' : 'explore', ...awayFrom(s, c, rng), reach: 0.8, time: 14 });
+const lieDown = v => ({ kind: 'cuddle', bed: v.bed, slot: 0, x: v.bed.x, y: v.bed.y, reach: SOLID.bed + 0.95, time: Infinity });
+function invite(s, c, bed, rng = Math.random) {
+  const no = whyNot(s, c) || (sleepingKid(s, bed) && `${sleepingKid(s, bed).name} está dormida aquí. Esperen a la mañana o pon la cama en otro cuarto.`); if (no) return no;
+  if (s.play) stopPlay(s); const p = s.player; putDown(s, p); putDown(s, c); p.fishing = null; p.bed = { b: bed, time: 0 };
+  const v = s.scene = { who: c, bed, step: 'come', t: 0, beat: 0, beats: 0, want: null, ask: false }; // ask: se está confirmando si llega una hija
+  c.act = lieDown(v); c.route = null;
+  for (const o of nosy(s, v)) { putDown(s, o); o.act = goAway(s, o, rng); o.route = null; } return `${c.name} viene contigo.`;
+}
+function decideScene(s, want) { const v = s.scene; if (v?.step !== 'cozy' || (want === 'child' && childWhyNot(s, v.who))) return; v.want = want; v.step = 'end'; v.t = 0; }
+function endScene(s) { const c = s.scene?.who; s.scene = null; if (c?.act?.kind === 'cuddle') { c.act = null; c.route = null; } }
+function finishScene(s) { // da el cariño y termina. Devuelve con quién fue
+  const c = s.scene.who; s.done.cozy = true; attend(s, c, 'cozy'); add(c, 'social', -50); add(c, 'fun', -20); remember(c, 'Mimos con Otoosan'); endScene(s); s.player.bed.time = 0; return c;
+}
+function updateScene(s, dt, rng) {
+  const v = s.scene; if (!v) return; const c = v.who, b = v.bed, p = s.player; v.t += dt;
+  if (p.bed?.b !== b || !s.structures.includes(b)) { endScene(s); return; }
+  if (c.act?.kind !== 'cuddle') { c.act = lieDown(v); c.route = null; v.t = Math.max(v.t, 9); } // algo la distrajo en el camino
+  if (v.step === 'come') {
+    if (!c.act.there && v.t > 10) { // no halló por dónde: ya está junto a la cama
+      for (let i = 0; i < 16; i++) { const a = i * 0.39, x = b.x + Math.cos(a) * 1.7, y = b.y + Math.sin(a) * 1.7; if (isFree(s, x, y) && !walled(s, { x, y }, b)) { Object.assign(c, { x, y, route: null }); break; } } c.act.there = true;
+    }
+    if (!c.act.there) return; const near = nosy(s, v); if (near.length && v.t < 14) return;
+    for (const o of near) Object.assign(o, awayFrom(s, o, rng), { act: null, route: null }); v.step = 'cozy'; v.t = 0; v.beat = 0.4; cue(s, 'hearts', b); return;
+  }
+  c.act.there = true; v.beat -= dt; const end = v.step === 'end';
+  if (v.beat <= 0) {
+    v.beat = end ? 0.26 : 0.75; const n = v.beats++, words = CALLS[c.id]; pop(s, n % 2 ? p : c, 'heart');
+    if (n % 3 === 0) { pop(s, c, 'word', words[(n / 3) % words.length]); if (n % 9 !== 6) cue(s, 'nya', b); }
+  }
+  if (v.step === 'cozy') { if (v.t > 25 && !v.ask) decideScene(s, 'hug'); return; } // sin elegir nada: solo mimos
+  if (v.step === 'end' && v.t > 2.6) { if (v.want === 'child') v.step = 'fade'; else s.news.push(`${finishScene(s).name} ronronea a tu lado.`); } // fade: la pantalla funde a negro y pasa el tiempo
+}
+
 // ===== sim.js =====
 // Reglas del juego: tiempo, necesidades, acciones y autonomía. Sin nada de pantalla.
 
@@ -1408,7 +1577,7 @@ const isCritical = c => c.needs.hunger >= 90 || c.needs.thirst >= 90 || c.needs.
 function advanceClock(s, minutes, rng = Math.random) {
   s.minute += minutes;
   while (s.minute >= 1440) {
-    s.minute -= 1440; s.day++; growPlots(s); beastDay(s, rng);
+    s.minute -= 1440; s.day++; growPlots(s); beastDay(s, rng); for (const c of [...s.twins, ...s.children]) c.today = {};
     for (const r of s.resources) {
       if (r.amount < 0) continue; // lo que se quitó no vuelve
       if (r.type === 'berry' || r.type === 'grass') r.amount = r.max;
@@ -1438,7 +1607,7 @@ function applyOffline(s, now = Date.now()) {
 
 // Dormir normal: avanza hasta las 08:00 y recupera energía. Nunca genera descendencia.
 function sleep(s, rng = Math.random) {
-  foxVisit(s, rng);
+  stopPlay(s); endScene(s); foxVisit(s, rng);
   const minutes = s.minute < WAKE_UP ? WAKE_UP - s.minute : 1440 - s.minute + WAKE_UP;
   updateOrder(s);
   if (s.order.kind !== 'bed') { closeOrder(s); s.minute = Math.max(s.minute, 1200); startOrder(s); }
@@ -1448,16 +1617,16 @@ function sleep(s, rng = Math.random) {
   advanceClock(s, minutes, rng);
   restHours(s, minutes / 60, 100, 100);
   for (const c of [...s.twins, ...s.children]) c.act = null;
-  s.player.bed = s.player.fishing = null; startOrder(s);
+  s.fx = []; s.player.bed = s.player.fishing = null; startOrder(s);
 }
 // Ya acostado y de noche: toca pasar a la mañana siguiente. De día solo es una siesta.
-const fallsAsleep = s => !!s.player.bed && s.player.bed.time > 2 && phaseOf(s.minute).id === 'night';
+const fallsAsleep = s => !!s.player.bed && !s.scene && s.player.bed.time > 2 && phaseOf(s.minute).id === 'night';
 
 // ---------- Acciones de Otoosan ----------
 const SHORE = 1.2; // a esta distancia de la orilla se alcanza el agua
 // Lo que Otoosan puede hacer donde está, de lo más útil a lo menos.
 function nearbyTargets(s) {
-  const p = s.player; if (p.bed) return [{ kind: 'up', d: 0 }]; if (p.fishing) return [{ kind: 'reel', d: 0 }];
+  const p = s.player; if (s.play) return [{ kind: 'tug', d: 0 }, { kind: 'endplay', d: 0 }]; if (p.bed) return [{ kind: 'up', d: 0 }]; if (p.fishing) return [{ kind: 'reel', d: 0 }];
   const plans = s.structures.filter(b => b.plan && dist(b, p) - girth(b) < 1.5 && !(layerOf(b.type) === 'thing' && walled(s, p, b))).sort((a, b) => dist(a, p) - dist(b, p));
   let item = null; for (const o of s.items) { const d = dist(o, p); if (d < 1.4 && (!item || d < item.d) && !walled(s, p, o)) item = { kind: 'pickup', item: o, d }; }
   if (p.carry) { // con troncos al hombro: entregar, guardar, sumar otro o dejarlos
@@ -1506,22 +1675,22 @@ function gather(s, t = nearbyTarget(s), rng = Math.random) {
   if (t.kind === 'cast') return castLine(s, rng);
   if (t.kind === 'reel') return reel(s, rng);
   if (t.kind === 'cook') return 'Elige qué cocinar.';
-  if (t.kind === 'water') { swing('pick'); s.inventory.water++; return 'Llenaste un recipiente con agua.'; }
-  if (t.kind === 'pickup') { swing('pick'); s.items.splice(s.items.indexOf(t.item), 1); p.carry = { type: 'log', n: (p.carry?.n || 0) + 1 }; return `Cargas ${p.carry.n} ${p.carry.n > 1 ? 'troncos' : 'tronco'}.`; }
-  if (t.kind === 'putdown') { putDown(s, p); return 'Dejaste los troncos.'; }
+  if (t.kind === 'water') { swing('pick'); cue(s, 'water', p); s.inventory.water++; return 'Llenaste un recipiente con agua.'; }
+  if (t.kind === 'pickup') { swing('pick'); cue(s, 'place', p); s.items.splice(s.items.indexOf(t.item), 1); p.carry = { type: 'log', n: (p.carry?.n || 0) + 1 }; return `Cargas ${p.carry.n} ${p.carry.n > 1 ? 'troncos' : 'tronco'}.`; }
+  if (t.kind === 'putdown') { putDown(s, p); cue(s, 'place', p); return 'Dejaste los troncos.'; }
   if (t.kind === 'store' || t.kind === 'give') { deliver(s, p, t.plan); return t.plan ? `Entregaste madera para: ${BUILDS[t.plan.type].name}.` : 'Guardaste la madera.'; }
-  if (t.kind === 'supply') { swing('pick'); return `Pusiste ${supplyNear(s, t.plan)}.`; }
-  if (t.kind === 'missing') return `Falta: ${missingFor(s, t.plan)}.`;
-  if (t.kind === 'hammer') { swing('hammer'); workOn(s, t.plan, 1); return t.plan.plan ? 'Martillas. Ya casi.' : `¡Listo! ${BUILDS[t.plan.type].name}.`; }
+  if (t.kind === 'supply') { swing('pick'); cue(s, 'place', p); return `Pusiste ${supplyNear(s, t.plan)}.`; }
+  if (t.kind === 'missing') { cue(s, 'no'); return `Falta: ${missingFor(s, t.plan)}.`; }
+  if (t.kind === 'hammer') { swing('hammer'); cue(s, 'hammer', t.plan); workOn(s, t.plan, 1); return t.plan.plan ? 'Martillas. Ya casi.' : `¡Listo! ${BUILDS[t.plan.type].name}.`; }
   if (t.kind === 'plot') { swing('pick'); return tendPlot(s, t.plot); }
   if (t.kind === 'feed') { swing('pick'); return feed(s, t.animal); }
   if (t.kind === 'lead') return lead(s, t.animal);
-  if (t.kind === 'collect') { swing('pick'); const [k, n] = collect(s, t.animal); s.inventory[k] += n; return `+${n} ${ITEM_NAMES[k]}.`; }
+  if (t.kind === 'collect') { swing('pick'); cue(s, t.animal.kind, t.animal); const [k, n] = collect(s, t.animal); s.inventory[k] += n; return `+${n} ${ITEM_NAMES[k]}.`; }
   if (t.kind === 'hunt') {
     swing('axe'); const h = helper(s, 6), n = strike(s, t.animal, 1 + (h ? traits(h).strength : 0)); s.inventory.meat += n; const with_ = h ? ` ${h.name} te ayudó.` : '';
     return n ? `Conseguiste ${n} de carne. Ásala en la fogata.${with_}` : `¡Se escapó! Acércate despacio, sin correr.${with_}`;
   }
-  const heavy = t.kind === 'tree' || YIELD[t.kind] === 'stone' || t.kind === 'log'; swing(heavy ? 'axe' : 'pick');
+  const heavy = t.kind === 'tree' || YIELD[t.kind] === 'stone' || t.kind === 'log'; swing(heavy ? 'axe' : 'pick'); cue(s, YIELD[t.kind] === 'stone' ? 'mine' : heavy ? 'chop' : 'pick', t.r);
   const h = heavy && helper(s), extra = h ? traits(h).strength : 0, helped = h ? ` ${h.name} te ayudó.` : '';
   if (t.kind === 'tree') {
     setAmount(s, t.r, Math.max(0, t.r.amount - 1 - extra));
@@ -1538,29 +1707,15 @@ function eat(s, c) {
   const wants = asked(s, c, 'food'), k = bestFood(s, c, wants);
   if (!k) return ['fish', 'meat', 'egg'].some(k => s.inventory[k]) ? 'Lo que tienes está crudo. Cocínalo en la fogata.' : 'No tienes comida. Busca bayas en los arbustos.';
   if (c.needs.hunger < 3 && !wants) return `${c.name} no tiene hambre.`;
-  serve(s, c, k); satisfy(s, c, 'food');
+  serve(s, c, k); satisfy(s, c, 'food'); cue(s, 'eat', c);
   return c === s.player ? `Comiste ${FOOD[k].name}.` : `Le diste ${FOOD[k].name} a ${c.name}.${k === 'grill' ? ' ¡Le encanta!' : ''}`;
 }
-function gift(s, c) {
-  if (s.inventory.scarf < 1) return 'No tienes nada que regalar. Teje una bufanda con lana.';
-  s.inventory.scarf--; addBond(c, 15); add(c, 'fun', -20); return `${c.name} se puso la bufanda y no se la quiere quitar.`;
-}
-
 function drink(s, c) {
   if (c.needs.thirst < 3 && !asked(s, c, 'water')) return `${c.name} no tiene sed.`;
-  if (c === s.player && (nearestRiver(c.x, c.y).edge < SHORE || s.structures.some(b => b.type === 'well' && !b.plan && dist(b, c) < SOLID.well + SHORE))) { add(c, 'thirst', -60); return 'Bebiste agua fresca.'; }
+  if (c === s.player && (nearestRiver(c.x, c.y).edge < SHORE || s.structures.some(b => b.type === 'well' && !b.plan && dist(b, c) < SOLID.well + SHORE))) { add(c, 'thirst', -60); cue(s, 'drink', c); return 'Bebiste agua fresca.'; }
   if (s.inventory.water < 1) return 'No tienes agua. Llénala en el río.';
-  s.inventory.water--; add(c, 'thirst', -40); satisfy(s, c, 'water');
+  s.inventory.water--; add(c, 'thirst', -40); satisfy(s, c, 'water'); cue(s, 'drink', c);
   return c === s.player ? 'Bebiste agua.' : `${c.name} bebió agua.`;
-}
-
-function care(s, chosen) {
-  const c = chosen || [...s.twins, ...s.children].sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
-  if (dist(c, s.player) > 3) return `Acércate a ${chosen ? c.name : 'alguien de la familia'}.`;
-  if (c.needs.social > 5) addBond(c, 4);
-  add(c, 'social', -22); add(c, 'fun', -8);
-  c.memories.push('Momento cariñoso con Otoosan'); c.memories = c.memories.slice(-MAX_MEMORIES);
-  return { tsuki: 'Tsuki se queda a tu lado, algo más relajada.', yami: 'Yami te abraza emocionada.' }[c.id] || `${c.name} sonríe contenta.`;
 }
 
 const costText = id => Object.entries(RECIPES[id].cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ');
@@ -1569,18 +1724,18 @@ const canCraft = (s, id) => Object.entries(RECIPES[id].cost).every(([k, n]) => s
 function craft(s, id) {
   if (RECIPES[id].once && s.inventory[id]) return 'Ya tienes una.';
   if (!canCraft(s, id)) return `Faltan materiales: ${costText(id)}.`;
-  s.inventory[id]++;
+  s.inventory[id]++; cue(s, 'place');
   for (const [k, n] of Object.entries(RECIPES[id].cost)) s.inventory[k] -= n;
   return RECIPES[id].done;
 }
 
-// Evento explícito de prueba. El evento definitivo se diseña en la fase de familia.
-function familyEvent(s, rng = Math.random) {
-  if (s.children.length >= MAX_CHILDREN) return `La familia ya tiene ${MAX_CHILDREN} hijas, el máximo.`;
+// Llega una hija. Solo ocurre si se elige durante los mimos en la cama; dormir nunca la trae. Se parece a su mamá.
+function familyEvent(s, rng = Math.random, mother = null) {
+  if (s.children.length >= MAX_CHILDREN) return null;
   const n = s.children.length + 1, at = freeSpot(s, s.player.x + 1, s.player.y, undefined, everyone(s)) || s.player;
-  s.children.push(newChild(n, at.x, at.y, rng() < 0.5 ? 'lavender' : 'copper'));
-  s.familyEventLog.push({ day: s.day, child_id: 'child_' + n, type: 'birth_event' });
-  return '¡Una nueva integrante llegó a la familia!';
+  const c = newChild(n, at.x, at.y, mother ? mother.hair : rng() < 0.5 ? 'lavender' : 'copper'); c.name = randomName(s, rng); s.children.push(c);
+  s.familyEventLog.push({ day: s.day, child_id: c.id, type: 'birth_event', ...(mother ? { mother: mother.id } : {}) });
+  return c;
 }
 
 // ---------- Autonomía ----------
@@ -1588,7 +1743,7 @@ const LABEL = {
   drink: 'Va a beber', eat: 'Busca bayas', rest: 'Descansando', otoosan: 'Buscando a Otoosan',
   sister: 'Buscando a su hermana', explore: 'Explorando', observe: 'Observando el bosque', play: 'Jugando',
   meal: 'Va a comer al campamento', sip: 'Va por agua al campamento', sleep: 'Durmiendo', log: 'Va por un tronco', take: 'Va por materiales', pick: 'Recolecta bayas',
-  fetch: 'Va por agua', build: 'Construyendo', help: 'Ayuda a cargar', harvest: 'Cosechando', wet: 'Riega el huerto', sow: 'Sembrando', cook: 'Cocinando', fish: 'Pescando', collect: 'Atiende a los animales', hunt: 'De cacería',
+  fetch: 'Va por agua', build: 'Construyendo', help: 'Ayuda a cargar', harvest: 'Cosechando', wet: 'Riega el huerto', sow: 'Sembrando', cook: 'Cocinando', fish: 'Pescando', collect: 'Atiende a los animales', hunt: 'De cacería', toy: 'Persigue la pluma', cuddle: 'Contigo',
 };
 const activity = c => (c.act ? (c.act.kind === 'haul' ? `Lleva ${c.carry?.type === 'log' ? (c.carry.n > 1 ? 'troncos' : 'un tronco') : ITEM_NAMES[c.carry?.type] || 'cosas'}` : c.act.kind === 'sleep' && !c.act.there ? 'Va a dormir' : c.act.place ? `De paseo: ${c.act.place}` : c.act.kind === 'otoosan' && c.act.there ? 'Con Otoosan' : c.act.kind === 'sister' && c.act.there ? 'Con su hermana' : LABEL[c.act.kind]) : 'Pensando');
 function mood(c) {
@@ -1609,6 +1764,7 @@ function urgentAct(s, c, level) {
 
 function decide(s, c, rng) {
   const urgent = urgentAct(s, c, 60); if (urgent) return urgent;
+  if (s.scene) return goAway(s, c, rng); // mientras hay mimos, las demás andan por su lado
   if (isBedtime(s)) return bedAct(s, c, rng);
   const wish = orderAct(s, c, drinkAct); if (wish) return wish;
   const n = c.needs, p = c.personality, child = isChild(c);
@@ -1660,22 +1816,23 @@ const asleep = c => c.act?.kind === 'sleep' && c.act.there;
 // Se ejecuta unas 3 veces por segundo por personaje, no en cada cuadro.
 function think(s, c, dt, rng) {
   c.dry = Math.max(0, (c.dry || 0) - dt); c.locked = Math.max(0, (c.locked || 0) - dt);
-  const kind = c.act?.kind, stop = () => { c.act = null; c.route = null; };
-  if (kind && !['drink', 'eat', 'meal', 'sip'].includes(kind)) { const u = urgentAct(s, c, kind === 'rest' || kind === 'sleep' || c.carry ? 85 : 60); if (u) { putDown(s, c); c.act = u; c.route = null; } }
-  if (kind === 'sleep' && c.act.kind === 'sleep' && (!isBedtime(s) || (c.act.bed ? !s.structures.includes(c.act.bed) : !c.locked && assignBeds(s).has(c.id)))) stop();
-  else if (isBedtime(s) && c.act && !c.carry && !['sleep', 'drink', 'eat'].includes(c.act.kind)) stop();
+  const kind = c.act?.kind, stop = () => { c.act = null; c.route = null; }, late = isBedtime(s) && !s.scene;
+  if (kind && !['cuddle', 'drink', 'eat', 'meal', 'sip'].includes(kind)) { const u = urgentAct(s, c, kind === 'rest' || kind === 'sleep' || c.carry ? 85 : 60); if (u) { putDown(s, c); c.act = u; c.route = null; } }
+  if (kind === 'sleep' && c.act.kind === 'sleep' && ((!isBedtime(s) && !s.scene) || (c.act.bed ? !s.structures.includes(c.act.bed) : !c.locked && assignBeds(s).has(c.id)))) stop();
+  else if (late && c.act && !c.carry && !['sleep', 'drink', 'eat'].includes(c.act.kind)) stop();
   if (c.act?.kind === 'help' && !c.act.follow.carry) stop();
   if (c.act?.kind === 'build' && !c.act.target.plan) stop();
   if ((c.act?.animal && !s.animals.includes(c.act.animal)) || (c.act?.plot && !s.structures.includes(c.act.plot))) stop();
   if (!c.act) { c.act = decide(s, c, rng); c.route = null; }
   const a = c.act;
   if (a.follow) { const o = a.follow === 'player' ? s.player : a.follow === 'sister' ? s.twins.find(t => t !== c) : a.follow; a.x = o.x; a.y = o.y; }
-  a.there = dist(a, c) <= a.reach + (a.there ? 0.8 : 0) && !((a.x !== c.x || a.y !== c.y) && walled(s, c, a)); // margen para no arrancar y parar sin cesar; a través de una pared no cuenta
+  const was = a.there; a.there = dist(a, c) <= a.reach + (a.there ? 0.8 : 0) && !((a.x !== c.x || a.y !== c.y) && walled(s, c, a)); // margen para no arrancar y parar sin cesar; a través de una pared no cuenta
+  if (a.there && !was && a.kind === 'otoosan' && c.bond >= 60) delight(s, c, c.bond >= 85 && rng() < 0.4); // se alegra de verte
   if (a.there) {
     c.route = null; a.time -= dt; a.stuck = 0;
     if (a.kind === 'rest') { add(c, 'energy', RATES.rest * dt); if (c.needs.energy >= 90 && !a.nap) a.time = 0; }
     if (a.kind === 'sleep') add(c, 'energy', RATES.rest * dt);
-    if (a.kind === 'build') { workOn(s, a.target, dt * 0.5 * traits(c).strength); add(c, 'fun', -dt); }
+    if (a.kind === 'build') { cue(s, 'hammer', c); workOn(s, a.target, dt * 0.5 * traits(c).strength); add(c, 'fun', -dt); }
     if (a.kind === 'build' || CHORES.includes(a.kind)) c.face = { x: a.x - c.x, y: a.y - c.y };
     if (a.kind === 'otoosan' || a.kind === 'sister') add(c, 'social', -1.2 * dt);
     if (a.kind === 'explore' || a.kind === 'play' || a.kind === 'sister') add(c, 'fun', -2 * dt);
@@ -1701,12 +1858,13 @@ function think(s, c, dt, rng) {
 function updateFamily(s, c, dt, rng) {
   const n = c.needs, t = traits(c);
   add(c, 'hunger', RATES.hunger * dt); add(c, 'thirst', RATES.thirst * dt); add(c, 'social', RATES.social * dt); add(c, 'fun', RATES.fun * dt);
+  if (c.act?.kind === 'toy') return; // jugando: la mueve updatePlay
   c.clock = (c.clock ?? rng() * 0.35) + dt; // desfase inicial: no piensan todas a la vez
   if (c.clock >= 0.35) { think(s, c, c.clock, rng); c.clock = 0; }
   const a = c.act; c.moving = false;
   if (!a || a.there || !c.route) { if (a?.kind !== 'rest' && a?.kind !== 'sleep') add(c, 'energy', -RATES.energyIdle * dt); return; }
   const left = dist(a, c); if (left <= a.reach && !walled(s, c, a)) return;
-  const run = (left > 5 || c.carry || a.kind === 'drink' || a.kind === 'eat' || a.kind === 'hunt') && !a.place && n.energy > 10; // de paseo no corre
+  const run = (left > 5 || c.carry || a.kind === 'drink' || a.kind === 'eat' || a.kind === 'hunt' || a.kind === 'cuddle') && !a.place && n.energy > 10; // de paseo no corre
   c.helper = c.carry?.type === 'log' && isChild(c) ? s.children.find(h => h.act?.kind === 'help' && h.act.follow === c && h.act.there) || null : null;
   const load = !c.carry ? 1 : isChild(c) && c.carry.type === 'log' ? (c.helper ? 0.7 : 0.4) : 0.7; // entre dos hermanas pesa menos
   follow(s, c, c.route.points, (run ? t.run : a.place ? t.walk * 1.6 : t.walk) * load * (pathAt(s, c.x, c.y) ? PATH_SPEED : 1) * dt);
@@ -1718,11 +1876,13 @@ function updateHidden(c, dt) {
   for (const k of ['hunger', 'thirst']) if (c.needs[k] < 60) add(c, k, RATES[k] * dt);
 }
 
+const FLOAT = 1.7; // segundos que flota un corazón
 function tick(s, input, dt, rng = Math.random) {
   const p = s.player, dir = screenToWorldDir(input.x, input.y);
   routeBudget = 1;
   advanceClock(s, dt * MINUTES_PER_SECOND, rng);
-  updateOrder(s); s.falls = s.falls.filter(f => (f.t += dt) < 0.9); s.puffs = s.puffs.filter(f => (f.t += dt) < 0.6);
+  if (!s.scene) updateOrder(s); // durante los mimos, los pedidos esperan
+  s.falls = s.falls.filter(f => (f.t += dt) < 0.9); s.puffs = s.puffs.filter(f => (f.t += dt) < 0.6); s.fx = s.fx.filter(f => (f.t += dt) < FLOAT);
   p.moving = false; p.idle = dir.m || p.bed || p.fishing || p.carry ? 0 : (p.idle || 0) + dt;
   if (p.swing && ((p.swing.t += dt) > 0.5 || dir.m)) p.swing = null;
   if (dir.m) p.fishing = null; updateFishing(s, dt); maybeFox(s, dt, rng);
@@ -1738,7 +1898,7 @@ function tick(s, input, dt, rng = Math.random) {
   const shown = s.children.slice(0, s.settings.visibleChildren), family = [...s.twins, ...shown];
   for (const c of family) updateFamily(s, c, dt, rng);
   for (const c of s.children.slice(shown.length)) updateHidden(c, dt);
-  updateAnimals(s, dt, rng, dir.m < 0.6);
+  updatePlay(s, dt, rng); updateScene(s, dt, rng); updateAnimals(s, dt, rng, dir.m < 0.6);
   for (let i = 0; i < family.length; i++) { // espacio personal: que no se encimen
     const a = family[i];
     for (const b of [p, ...family.slice(i + 1)]) {
@@ -1915,7 +2075,7 @@ function createRenderer(canvas, art, castArt, kitArt) {
   const cx = canvas.getContext('2d', { alpha: false });
   let W = 0, H = 0, D = 1, Z = 1, goal = 1, R = 0, vw = 0, vh = 0; // Z: acercamiento. R: píxeles reales por píxel del mundo. vw, vh: lo que se ve, en píxeles del mundo
   let sprites = new Map(), stale = new Map(), signs = new Map(), chunks = new Map(), spare = 0, scenery = null, buckets = null;
-  const cam = { x: null, y: null, ox: 0, oy: 0 }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada quien
+  let clock = 0; const cam = { x: null, y: null, ox: 0, oy: 0, up: 0 }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada quien
   let touchable = []; // dónde quedó dibujado cada quien, para poder tocarlo
 
   function resize(quality, width, height) {
@@ -2189,6 +2349,8 @@ function createRenderer(canvas, art, castArt, kitArt) {
   const label = (text, size, bold) => sign(`t${size}${bold}${text}`, text.length * size * 0.72 + 12, size + 8, (text.length * size * 0.72 + 12) / 2, size + 2, g => {
     g.font = `${bold ? 700 : 500} ${size}px system-ui,sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#17231e'; g.strokeText(text, 0, 0); g.fillStyle = '#fff'; g.fillText(text, 0, 0);
   });
+  const cry = text => sign('y' + text, text.length * 11 + 14, 24, (text.length * 11 + 14) / 2, 17, g => { g.font = '700 16px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 3.5; g.strokeStyle = '#4a1c38'; g.strokeText(text, 0, 0); g.fillStyle = '#ffd6e8'; g.fillText(text, 0, 0); });
+  const love = () => sign('love', 24, 24, 12, 12, g => picture(g, 'heart', 0, 0, 21));
   const bubble = name => sign('w' + name, 34, 38, 17, 36, g => {
     g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-4, -7); g.lineTo(0, -1); g.lineTo(4, -7); g.arc(0, -20, 13.5, 1.2, 1.94 + Math.PI * 2 - 0.001); g.closePath(); g.fill(); g.stroke(); picture(g, name, 0, -20, 19);
   });
@@ -2207,12 +2369,13 @@ function createRenderer(canvas, art, castArt, kitArt) {
   }
 
   // Quien duerme en cama: solo se asoma la cabeza, y la manta va encima.
-  function sleeper(c, x, y, flip) {
-    const look = isChild(c) ? c.hair : c.id, [sx, sy, w, h, ax] = CAST[look + '_fz'], cut = Math.round(h * 0.47), k = CAST_SCALE * 0.82, tall = cut * k;
+  function sleeper(c, x, y, angle, frame = 'fz') {
+    const look = isChild(c) ? c.hair : c.id, [sx, sy, w, h, ax] = CAST[look + '_' + frame], cut = Math.round(h * 0.47), k = CAST_SCALE * 0.82, tall = cut * k;
     touchable.push({ c, x, y: y + tall / 2, w: 20, h: tall + 10 });
-    turned(sprite('h' + look, w * k + 4, tall + 4, ax * k + 2, tall / 2 + 2, g => g.drawImage(castArt, sx, sy, w, cut, -ax * k, -tall / 2, w * k, tall)), x, y, false, flip ? 0.35 : -0.35);
+    turned(sprite('h' + look + frame, w * k + 4, tall + 4, ax * k + 2, tall / 2 + 2, g => g.drawImage(castArt, sx, sy, w, cut, -ax * k, -tall / 2, w * k, tall)), x, y, false, angle);
   }
-  const inBed = c => c.bed || (c.act?.kind === 'sleep' && c.act.there && c.act.bed);
+  const inBed = c => c.bed || ((c.act?.kind === 'sleep' || c.act?.kind === 'cuddle') && c.act.there && c.act.bed);
+  const bedOf = c => c.bed?.b || (inBed(c) ? c.act.bed : null), slotOf = (s, c) => (c.bed ? (s.scene ? 2 : 1) : c.act.slot); // Otoosan, al centro; durante los mimos, a un lado
   const pillow = (b, slot) => { const p = PILLOW[b.type]?.[b.type === 'bed' ? slot : 0]; return p ? { x: b.flip ? -p[0] : p[0], y: p[1] } : { x: slot * 24 - 12, y: -50 }; };
 
   const mirrored = b => (BUILDS[b.type].edge ? alongX(b) : !!b.flip), imageOf = (b, name = lookFor(b)) => (KIT[name] ? kit(name, 1, mirrored(b)) : piece(name));
@@ -2223,7 +2386,11 @@ function createRenderer(canvas, art, castArt, kitArt) {
     if (b.type === 'garden') return put(plot(b), q.x, q.y);
     if (!KIT[name]) return turned(piece(name), q.x, q.y, mirror);
     put(base(), q.x, q.y); if (!KIT[b.type + 'Top']) return;
-    for (const [c, slot] of [...s.twins, ...s.children].filter(c => inBed(c) && c.act.bed === b).map(c => [c, c.act.slot]).concat(s.player.bed?.b === b ? [[s.player, 1]] : []).sort((a, b) => b[1] - a[1])) { const at = pillow(b, slot); sleeper(c, q.x + at.x, q.y + at.y, mirror); }
+    const cozy = s.scene?.bed === b, lean = mirror ? 0.35 : -0.35; // cozy: se recargan uno en el otro y a ratos cierran los ojos
+    for (const [c, slot] of [s.player, ...s.twins, ...s.children].filter(c => bedOf(c) === b).map(c => [c, slotOf(s, c)]).sort((a, b) => b[1] - a[1])) {
+      const at = pillow(b, slot), side = slot > 1 !== mirror ? 1 : -1; if (!cozy) { sleeper(c, q.x + at.x, q.y + at.y, lean); continue; }
+      sleeper(c, q.x + at.x, q.y + at.y, lean * 0.4 - side * (0.12 + Math.sin(clock * 1.6) * 0.03), s.scene.step !== 'come' && (clock + slot * 0.6) % 3.4 < 1.6 ? 'fz' : 'f0');
+    }
     put(kit(b.type + 'Top', 1, mirror), q.x, q.y);
   }
 
@@ -2248,6 +2415,16 @@ function createRenderer(canvas, art, castArt, kitArt) {
     cx.strokeStyle = '#e6f3ee99'; cx.lineWidth = 1; cx.beginPath(); cx.ellipse(out.x, out.y + 2, pull ? 11 : 6, pull ? 5 : 3, 0, 0, 7); cx.stroke(); blob(cx, '#fff', out.x, y, 3); blob(cx, '#d9483b', out.x, y - 1.6, 3, 2);
   }
 
+  // Jugando: una vara con hilo y una pluma que salta. to: dónde está la pluma, ya en pantalla.
+  const feather = () => sprite('feather', 26, 26, 13, 13, g => {
+    g.rotate(0.7); g.fillStyle = '#f2b84b'; g.strokeStyle = '#7a3f1d'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(0, -11); g.quadraticCurveTo(6.5, -4, 1, 7); g.lineTo(0, 11); g.lineTo(-1, 7); g.quadraticCurveTo(-6.5, -4, 0, -11); g.fill(); g.stroke(); g.fillStyle = '#d9483b'; g.beginPath(); g.moveTo(0, -11); g.quadraticCurveTo(4.6, -6.5, 4, -3); g.lineTo(-4, -3); g.quadraticCurveTo(-4.6, -6.5, 0, -11); g.fill(); g.beginPath(); g.moveTo(0, -10); g.lineTo(0, 11); g.stroke();
+  });
+  function toyLine(q, to, toy, time) {
+    const left = to.x < q.x, hx = q.x + (left ? -10 : 10), hy = q.y - 32, up = toy.k < 1 ? Math.sin(toy.k * Math.PI) * 24 : Math.abs(Math.sin(time * 5)) * 2.5, y = to.y - 5 - up, tip = { x: hx + (left ? -30 : 30), y: hy - 26 };
+    blob(cx, '#0003', to.x, to.y, 7, 3); cx.lineCap = 'round'; cx.strokeStyle = '#6b4323'; cx.lineWidth = 2.6; cx.beginPath(); cx.moveTo(hx, hy); cx.lineTo(tip.x, tip.y); cx.stroke();
+    cx.strokeStyle = '#f4f1e6dd'; cx.lineWidth = 0.9; cx.beginPath(); cx.moveTo(tip.x, tip.y); cx.quadraticCurveTo((tip.x + to.x) / 2, Math.max(tip.y, y) + 2, to.x, y - 8); cx.stroke(); turned(feather(), to.x, y, left, Math.sin(time * 7) * 0.3);
+  }
+
   // Quién tapa a quién: comparar solo los centros falla junto a paredes y muebles largos.
   function depth(c, solids) {
     const z = c.x + c.y; let lo = -Infinity, hi = Infinity;
@@ -2264,8 +2441,9 @@ function createRenderer(canvas, art, castArt, kitArt) {
     const p = s.player, k = cam.x === null ? 1 : 1 - Math.exp(-dt * 9);
     if (Z !== goal) { Z += (goal - Z) * (1 - Math.exp(-dt * 10)); if (Math.abs(goal - Z) < 0.004) { Z = goal; sharpen(); } }
     vw = W / Z; vh = H / Z; spare = 5; const scale = D * Z;
-    cam.x = cam.x === null ? p.x : cam.x + (p.x - cam.x) * k; cam.y = cam.y === null ? p.y : cam.y + (p.y - cam.y) * k;
-    const c0 = toScreen(cam.x, cam.y), ox = vw / 2 - c0.x, oy = vh * 0.5 + 22 - c0.y; cam.ox = ox; cam.oy = oy;
+    clock = time; const eye = s.scene ? { x: s.scene.bed.x - 0.6, y: s.scene.bed.y - 0.6 } : p; cam.x = cam.x === null ? eye.x : cam.x + (eye.x - cam.x) * k; cam.y = cam.y === null ? eye.y : cam.y + (eye.y - cam.y) * k; // en la escena, la cámara va a la cama
+    cam.up += ((chosen && W > H ? 40 : 0) - cam.up) * k; // con la tarjeta abierta, la vista sube para que se vea a quién atiendes
+    const c0 = toScreen(cam.x, cam.y), ox = vw / 2 - c0.x, oy = vh * 0.5 + (22 - cam.up) / Z - c0.y; cam.ox = ox; cam.oy = oy;
     const at = o => { const q = toScreen(o.x, o.y); return { x: q.x + ox, y: q.y + oy }; };
     if (!scenery) prepare(s);
     survey(s); touchable = [];
@@ -2330,7 +2508,7 @@ function createRenderer(canvas, art, castArt, kitArt) {
         if (hides) cx.globalAlpha = 0.4;
         put(sp, q.x, q.y); cx.globalAlpha = 1; continue;
       }
-      const child = isChild(c), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame);
+      const child = isChild(c), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame); if (c.leap > 0) q.y -= Math.sin(c.leap / 0.45 * Math.PI) * 15; // salto al atrapar la pluma
       const breath = c.moving || c.swing ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
       if (c !== p) touchable.push({ c, x: q.x, y: q.y, w: child ? 20 : 26, h: child ? 60 : 88 });
       if (c.id === chosen) { cx.strokeStyle = '#d9c8ff'; cx.lineWidth = 2.5; cx.beginPath(); cx.ellipse(q.x, q.y, child ? 17 : 24, child ? 8 : 11, 0, 0, 7); cx.stroke(); }
@@ -2341,6 +2519,7 @@ function createRenderer(canvas, art, castArt, kitArt) {
       if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
       const job = c.act?.there && c.act.kind, tool = c.swing?.kind === 'hammer' ? 'hammer' : !c.carry && TOOL[job], side = g.flip ? -1 : 1;
       if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 : c.swing ? 18 : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
+      if (c === p && s.play) toyLine(q, at(s.play.toy), s.play.toy, time);
       if (c.fishing) fishing(q, at(c.fishing), time, biting(c)); else if (job === 'fish') { const w = nearestRiver(c.x, c.y), l = Math.max(0.1, w.d), far = Math.min(l, w.edge + 0.8); fishing(q, at({ x: c.x + (w.x - c.x) / l * far, y: c.y + (w.y - c.y) / l * far }), time, c.act.time < 0.8); }
     }
     // Luz del momento: un solo tinte sobre toda la escena, y encima el resplandor de fogatas, antorchas y faroles.
@@ -2364,7 +2543,7 @@ function createRenderer(canvas, art, castArt, kitArt) {
     }
     if (p.fishing && biting(p)) tag(label('¡Pica! Toca ya', 14, true), pp.x, pp.y - 100);
     const doze = (x, y, t) => { cx.globalAlpha = Math.sin(t * Math.PI); tag(label('z', 12, true), x + t * 8, y - t * 18); cx.globalAlpha = 1; };
-    for (const c of people) if (inBed(c)) { const [b, slot] = c.bed ? [c.bed.b, 1] : [c.act.bed, c.act.slot], q = at(b); if (seen(q)) { const h = pillow(b, slot); doze(q.x + h.x + 6, q.y + h.y - 20, (time * 0.4 + slot / 3) % 1); } }
+    for (const c of people) if (inBed(c) && bedOf(c) !== s.scene?.bed) { const b = bedOf(c), slot = slotOf(s, c), q = at(b); if (seen(q)) { const h = pillow(b, slot); doze(q.x + h.x + 6, q.y + h.y - 20, (time * 0.4 + slot / 3) % 1); } }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const near = people.filter(c => isChild(c) && far(c) < 3).sort((a, b) => far(a) - far(b))[0];
     const top = c => (isChild(c) ? 62 : c.idle > 14 ? 74 : 92), named = c => !isChild(c) || c === near;
@@ -2375,6 +2554,11 @@ function createRenderer(canvas, art, castArt, kitArt) {
     for (const { q, c } of items) if (c && named(c)) { // los nombres, encima de los globitos de las demás
       tag(label(c.name, isChild(c) ? 10 : 11, true), q.x, q.y - top(c));
       if (c !== p && !isChild(c) && !(c.act?.follow === 'player' && c.act.there)) tag(label(activity(c), 9, false), q.x, q.y + 16 / Z);
+    }
+    for (const f of s.fx) { // corazones, notas y maullidos que suben y se desvanecen
+      const c = f.who, bed = bedOf(c); if (!people.includes(c)) continue; const q = at(bed || c), h = bed && pillow(bed, slotOf(s, c)); if (!seen(q)) continue;
+      const word = f.kind === 'word', x = q.x + (h ? h.x : 0) + f.dx * (word ? 26 : 16) + Math.sin(f.t * 4 + f.dx * 5) * 2.5, y = q.y + (h ? h.y - 14 : 12 - top(c)) - f.t * (word ? 17 : 24);
+      cx.globalAlpha = Math.max(0, Math.min(1, f.t * 7, (FLOAT - f.t) * 2)); tag(word ? cry(f.text) : f.kind === 'note' ? cry('♪') : love(), x, y); cx.globalAlpha = 1;
     }
   }
 
@@ -2565,13 +2749,13 @@ const store = { // en algunos navegadores el solo hecho de tocar localStorage la
 let { state: s, status } = load(store);
 let canSave = status !== 'nostorage';
 applyOffline(s); stockAnimals(s);
-let view = null, builder = null, ready = false, time = 0; // view: el dibujo, y builder: el modo construir; se crean cuando ya cargaron las imágenes
+let view = null, builder = null, sound = null, ready = false, time = 0; // view: el dibujo, y builder: el modo construir; se crean cuando ya cargaron las imágenes
 
 // ---------- Pantalla ----------
 // Se juega en horizontal. Si el teléfono está en vertical, el juego se gira por dentro y basta con ladear el teléfono.
-let turned = false, typing = false;
+let turned = false;
 function layout() {
-  const w = window.innerWidth, h = window.innerHeight; turned = s.settings.view === 'wide' && h > w && !typing && matchMedia('(pointer: coarse)').matches;
+  const w = window.innerWidth, h = window.innerHeight; turned = s.settings.view === 'wide' && h > w && matchMedia('(pointer: coarse)').matches;
   const [W, H] = turned ? [h, w] : [w, h], g = $('game'); g.classList.toggle('turn', turned); g.style.width = W + 'px'; g.style.height = H + 'px';
   if (ready) { view.resize(s.settings.quality, W, H); if (builder.on) builder.redraw(); else view.draw(s, 0, time, chosen); }
 }
@@ -2582,10 +2766,10 @@ function zoomTo(z, now) { s.settings.zoom = Math.max(ZOOM.min, Math.min(ZOOM.max
 let toastTimer;
 function toast(t, ms = 2400) { if (!t) return; $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), ms); }
 const paused = () => dreaming || $('modal').classList.contains('show');
-function close() { $('modal').classList.remove('show'); if (typing) { typing = false; layout(); } hud(true); }
+function close() { naming = null; $('modal').classList.remove('show', 'fixed'); hud(true); }
 // options: { label, fn, on, off, pic, note, stay }. stay: no cierra la ventana al tocarla.
 function modal(title, text, options = [], wide = false) {
-  $('mt').textContent = title; $('mp').textContent = text; $('mb').className = options.some(o => o.pic) ? 'cards' : ''; $('tabs').replaceChildren(); $('dialog').classList.toggle('wide', wide);
+  naming = null; $('modal').classList.remove('fixed'); $('mt').textContent = title; $('mp').textContent = text; $('mb').className = options.some(o => o.pic) ? 'cards' : ''; $('tabs').replaceChildren(); $('dialog').classList.toggle('wide', wide);
   $('mb').replaceChildren(...options.map(button)); if (!$('modal').classList.contains('show')) $('dialog').scrollTop = 0;
   $('modal').classList.add('show'); $('close').focus({ preventScroll: true });
 }
@@ -2609,21 +2793,23 @@ const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para con
 const pics = {}, pic = name => (pics[name] ||= /^[a-z]/i.test(name) ? `<img src="${view.icon(name)}" alt="">` : name), item = k => pic(ICONS[k]);
 const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['iconStone', 'Piedra'], boulder: ['iconStone', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
   pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'],
-  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Cuidar'] };
+  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], endplay: ['✋', 'Terminar'] };
 function show(t) { // dibujo y texto del botón para cada cosa que se puede hacer
   if (!t) return ['✋', 'Recoger'];
   if (t.kind === 'reel') return ['rodIcon', biting(s.player) ? '¡Jala!' : 'Soltar']; if (t.kind === 'lead') return [t.animal.kind + '1', t.animal.follow ? 'Quedarse' : 'Que siga'];
   if (t.kind === 'collect') return [ICONS[BEASTS[t.animal.kind].gives], BEASTS[t.animal.kind].take]; if (t.kind === 'plot') return { sow: ['seeds', 'Sembrar'], wet: ['bucket', 'Regar'], harvest: ['veg', 'Cosechar'] }[t.want];
   return TARGET[t.kind];
 }
-// Lo que hacen los dos botones de acción. El segundo ofrece otra cosa cercana o cuidar a quien tengas al lado.
+// Lo que hacen los dos botones de acción. El segundo ofrece otra cosa cercana, mimos junto a la cama grande o un abrazo a quien tengas al lado.
 function targets() {
-  const [first, second] = nearbyTargets(s); if (second || first?.kind === 'reel' || first?.kind === 'up') return [first, second];
+  const near = nearbyTargets(s), [first, second] = near, bed = near.find(t => t.kind === 'bed'); if (s.play || first?.kind === 'reel') return near;
+  if (s.player.bed) return [first, s.player.bed.b.type === 'bed' && !s.scene && { kind: 'cozy', bed: s.player.bed.b }]; if (bed) return first === bed ? [bed, { kind: 'cozy', bed: bed.bed }] : [first, bed];
+  if (second) return [first, second];
   const c = household().filter(c => dist(c, s.player) < 2 && !(c.act?.kind === 'sleep' && c.act.there)).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0]; return [first, c && { kind: 'care', c }];
 }
 function act(t) {
-  if (t?.kind === 'cook') { cookMenu(); return ''; }
-  return t?.kind === 'care' ? care(s, t.c) : gather(s, t);
+  if (t?.kind === 'cook') { cookMenu(); return ''; } if (t?.kind === 'cozy') { cozyMenu(t.bed); return ''; }
+  return t?.kind === 'care' ? care(s, t.c) : t?.kind === 'tug' ? tug(s) : t?.kind === 'endplay' ? stopPlay(s) : gather(s, t);
 }
 const WISHES = { water: ['drop', 'Agua'], food: ['meat', 'Comida'], bed: ['bed', 'Camas'] };
 const last = {};
@@ -2634,7 +2820,7 @@ function bar(icon, name, v) { // llena = bien, vacía = urgente
 }
 const bars = c => bar(pic('meat'), 'Comida', 100 - c.needs.hunger) + bar(pic('drop'), 'Agua', 100 - c.needs.thirst) + bar('⚡', 'Energía', c.needs.energy);
 function hud(force) {
-  if (!ready || builder.on) return; if (force) for (const k in last) delete last[k];
+  if (!ready || builder.on) return; if (force) for (const k in last) delete last[k]; cozyHud(); if (s.scene) return;
   const h = Math.floor(s.minute / 60), m = Math.floor(s.minute % 60 / 10) * 10;
   const left = s.order ? shownFamily(s).filter(c => s.order.left.includes(c.id)).length : 0, [wish, wishName] = WISHES[s.order?.kind || 'water'];
   put('clock', `<span>🗺️ <b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</span><span class="wish ${left ? '' : 'done'}" role="img" aria-label="${wishName}: ${left ? `faltan ${left}` : 'listo'}">${phaseOf(s.minute).name} · ${pic(wish)} ${left || '✓'}</span>`);
@@ -2660,28 +2846,49 @@ function card() {
   const c = selected(); $('card').classList.toggle('show', !!c); if (!c) return;
   write('cname', c.name); write('cinfo', `${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
   put('cbars', bars(c) + bar(pic('heart'), 'Cariño', c.bond));
-  const food = bestFood(s, c, true); put('gfood', `${food ? item(food) : pic('basket')} Dar comida (${foodLeft(s)})`); put('gwater', `${pic('drop')} Dar agua (${s.inventory.water})`); put('gcare', `${pic('heart')} Cuidar`);
-  $('gfood').disabled = !food; $('gwater').disabled = s.inventory.water < 1; $('ggift').hidden = !s.inventory.scarf;
+  const did = givenToday(c), daily = Object.keys(CARE).filter(k => CARE[k].daily), food = bestFood(s, c, true), fresh = s.inventory.fish;
+  put('ctoday', did.length === daily.length ? '<b>⭐ Hoy tuvo toda tu atención</b>' : `Hoy: ${daily.map(k => (did.includes(k) ? `<b>✓ ${CARE[k].name}</b>` : CARE[k].name)).join(' · ')}`);
+  for (const [id, icon, label, off, kind] of [['gcare', 'heart', 'Abrazar', false, 'hug'], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', '🧣', `Bufanda (${s.inventory.scarf})`, !s.inventory.scarf]]) {
+    put(id, `${pic(icon)} ${label}`); $(id).disabled = off; $(id).classList.toggle('did', did.includes(kind));
+  }
 }
 function turn(step) { const all = household(), i = all.findIndex(c => c.id === chosen); chosen = all[(i + step + all.length) % all.length].id; hud(true); }
-function askName(c, title = 'Cambiar nombre') {
-  modal(title, 'Escribe su nombre, de hasta 12 letras.'); typing = true; layout(); // el teclado sale en vertical: el juego se endereza mientras escribes
-  const box = document.createElement('input'), ok = document.createElement('button');
-  Object.assign(box, { id: 'name', type: 'text', maxLength: 12, placeholder: c.name, value: /^Peque \d$/.test(c.name) ? '' : c.name, autocomplete: 'off' }); box.setAttribute('aria-label', 'Nombre');
-  const done = () => { const n = box.value.replace(/\s+/g, ' ').trim(); if (n) { c.name = n; toast(`Ahora se llama ${n}.`); } close(); persist(); };
-  box.onkeydown = e => { if (e.key === 'Escape') return; e.stopPropagation(); if (e.key === 'Enter') done(); }; // que escribir no mueva a Otoosan
-  ok.textContent = 'Guardar nombre'; ok.onclick = done; $('mb').append(box, ok); box.focus();
+// Ventana para el nombre, con su propio teclado: así no sale el del teléfono y la pantalla no se gira.
+let naming = null; // { text, type, done }: mientras está abierta, el teclado de una computadora también escribe aquí
+function askName(c, title = 'Cambiar nombre', fresh) {
+  modal(title, fresh ? 'Te propongo este nombre. Cámbialo si quieres.' : `Hasta ${NAME_MAX} letras.`); $('modal').classList.toggle('fixed', !!fresh); $('mb').className = 'naming';
+  const box = document.createElement('div'), show = text => { naming.text = text; box.textContent = text; }, key = (label, fn, size, name) => { const b = button({ label, stay: true, fn }); if (size) b.className = size; if (name) b.setAttribute('aria-label', name); return b; };
+  const done = () => { const n = cleanName(naming.text); if (n) { c.name = n; toast(fresh ? `¡Bienvenida, ${n}!` : `Ahora se llama ${n}.`); } close(); persist(); };
+  naming = { text: c.name, done, type: k => { sound?.play('tap'); show(typeKey(naming.text, k)); } }; box.id = 'name'; box.setAttribute('role', 'status'); box.textContent = c.name;
+  $('mb').append(box, key('Borrar', () => show(''), 'w2 small', 'Borrar todo'), ...NAME_KEYS.map(k => key(k, () => naming.type(k), k === '⌫' ? 'w2' : '', { '⌫': 'Borrar una letra', '´': 'Poner acento' }[k])),
+    key('🎲 Otro nombre', () => show(randomName(s, Math.random, naming.text)), 'w3'), key('espacio', () => naming.type(' '), 'w3'), key('Listo', done, 'w4')); $('mb').lastChild.focus({ preventScroll: true });
 }
 
 // ---------- Dormir ----------
 let dreaming = false;
-function dream() { // funde a negro, pasa la noche y amanece
-  if (dreaming) return;
-  dreaming = true; $('night').textContent = 'Buenas noches…'; $('night').classList.add('show');
+function blackout(text, during, after) { // funde a negro, hace lo que deba pasar mientras tanto y vuelve
+  if (dreaming) return; dreaming = true; $('night').textContent = text; $('night').classList.add('show');
   setTimeout(() => {
-    sleep(s); persist(); $('night').textContent = `Día ${s.day}`; hud(true); view.draw(s, 1, time);
-    setTimeout(() => { dreaming = false; $('night').classList.remove('show'); toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; }, 1100);
+    during(); persist(); $('night').textContent = `Día ${s.day}`; hud(true); view.draw(s, 1, time);
+    setTimeout(() => { dreaming = false; $('night').classList.remove('show'); after(); }, 1100);
   }, 1100);
+}
+const dream = () => blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; });
+
+// ---------- Mimos en la cama grande ----------
+function cozyMenu(bed) {
+  modal('Mimos', 'Un rato a solas en la cama grande, con corazones y ronroneos. ¿Con quién?', s.twins.map(c => { const no = whyNot(s, c); return { pic: c.id, label: c.name, note: no || `Cariño: ${Math.round(c.bond)}`, off: !!no, fn: () => { const text = invite(s, c, bed); chosen = null; if (!s.scene) toast(text, 4500); } }; }), true);
+}
+let sceneKey = '';
+function cozyHud() { // los botones que salen durante la escena
+  const v = s.scene, c = v?.who, no = v && childWhyNot(s, c), key = v ? [v.step, v.ask, v.t > 1, no].join() : ''; if (key === sceneKey) return; if (!v !== !sceneKey) { $('game').classList.toggle('cozy', !!v); view.zoom(v ? 1.9 : s.settings.zoom); } sceneKey = key; if (!v) return;
+  const text = v.step === 'come' ? `${c.name} viene contigo…` : v.step !== 'cozy' ? '' : v.ask ? `¿Tener una hija con ${c.name}? Llega mañana y se queda para siempre.` : `${c.name} se acurruca contigo.`, leave = { label: 'Levantarme', stay: true, fn: () => { s.player.bed = null; } };
+  const ask = on => () => { v.ask = on; cozyHud(); }, pick = want => () => { decideScene(s, want); cozyHud(); };
+  $('mtext').textContent = text; $('mopts').replaceChildren(...(v.step === 'come' ? [leave] : v.step !== 'cozy' || v.t <= 1 ? [] : v.ask ? [{ label: '💞 Sí, una hija', on: true, stay: true, fn: pick('child') }, { label: 'Todavía no', stay: true, fn: ask(false) }]
+    : [{ label: '💗 Solo mimos', on: true, stay: true, fn: pick('hug') }, { label: `👶 Que llegue una hija${no ? `\n${no}` : ''}`, off: !!no, stay: true, fn: ask(true) }, leave]).map(button));
+}
+function arrive() { // tras la escena, pasa la noche y llega la niña
+  let kid; const mother = finishScene(s); blackout('Pasa el tiempo…', () => { sleep(s); kid = familyEvent(s, Math.random, mother); s.news.length = 0; }, () => { if (!kid) return; delight(s, kid); delight(s, mother); sound?.play('arrive'); askName(kid, `¡Llegó una hija de ${mother.name}!`, true); });
 }
 
 // ---------- Botones y menús ----------
@@ -2710,7 +2917,9 @@ const world = $('world'), spread = () => { const [a, b] = [...fingers.values()];
 world.onpointerdown = e => {
   if (paused()) return; const q = spot(e); try { world.setPointerCapture(e.pointerId); } catch { /* el dedo ya se levantó */ }
   if (builder.on) return builder.down(q, e.pointerId); fingers.set(e.pointerId, q);
+  if (s.scene) { if (s.scene.step === 'end') s.scene.t = 9; return; } // un toque adelanta el final
   if (fingers.size === 2) { pinch = { d: spread(), z: s.settings.zoom }; return; } if (fingers.size > 2) return;
+  if (s.play) { tug(s, view.pick(q.x, q.y)); return; } // jugando, la pluma va a donde tocas
   chosen = view.personAt(q.x, q.y); hud(true);
 };
 world.onpointermove = e => { if (builder.on) return builder.drift(spot(e), e.pointerId); if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, spot(e)); if (pinch && fingers.size > 1) zoomTo(pinch.z * spread() / pinch.d); };
@@ -2720,10 +2929,9 @@ $('family').onclick = $('needs').onclick = () => { // abre a la más cercana; ot
   chosen = selected() ? null : household().sort((a, b) => dist(a, s.player) - dist(b, s.player))[0].id; hud(true);
 };
 $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('uncard').onclick = () => { chosen = null; hud(true); };
-$('gfood').onclick = say(() => eat(s, selected())); $('gwater').onclick = say(() => drink(s, selected())); $('gcare').onclick = say(() => care(s, selected())); $('ggift').onclick = say(() => gift(s, selected()));
+for (const [id, fn] of [['gfood', eat], ['gwater', drink], ['gcare', care], ['gfish', treat], ['ggift', gift]]) $(id).onclick = say(() => fn(s, selected()));
+$('gplay').onclick = say(() => { const text = startPlay(s, selected()); if (s.play) chosen = null; return text; });
 $('rename').onclick = () => askName(selected());
-const askEvent = () => modal('Evento familiar', 'Es opcional y solo ocurre si lo confirmas aquí. Esta versión de prueba añade una niña a la familia.', [
-  { label: 'Sí, ampliar la familia', fn: () => { toast(familyEvent(s)); persist(); const c = s.children[s.children.length - 1]; chosen = c.id; askName(c, '¿Cómo se llama?'); } }]);
 $('clock').onclick = () => {
   modal('Mapa y metas', '', [], true); const c = document.createElement('canvas'), list = document.createElement('ul'); c.id = 'map'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Mapa del bosque');
   list.append(...GOALS.map(([id, name]) => { const li = document.createElement('li'), done = s.goals.includes(id); li.textContent = `${done ? '✅' : '⬜'} ${name}`; li.classList.toggle('done', done); return li; }));
@@ -2740,7 +2948,6 @@ function settings() {
     pick('visibleChildren', 3, 'Mostrar 3 hijas'), pick('visibleChildren', 5, 'Mostrar 5 hijas'), pick('visibleChildren', 7, 'Mostrar 7 hijas'),
     pick('meter', !o.meter, o.meter ? 'Ocultar medidor' : 'Mostrar medidor'),
     ...(document.fullscreenEnabled ? [{ label: document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa', fn: wholeScreen }] : []),
-    { label: `Evento familiar (prueba)\n${s.children.length} de ${MAX_CHILDREN} hijas`, off: s.children.length >= MAX_CHILDREN, fn: askEvent },
     { label: 'Guardar ahora', fn: () => persist(true) },
     { label: 'Nueva partida', fn: () => modal('¿Empezar de cero?', 'Se borrará la partida actual. No se puede deshacer.', [{ label: 'Borrar y empezar', fn: () => {
       const keep = s.settings; s = newState(); s.settings = keep; chosen = null; navOf(s); stockAnimals(s); view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
@@ -2752,7 +2959,7 @@ async function wholeScreen() {
 }
 $('settings').onclick = settings;
 $('close').onclick = close;
-$('modal').onclick = e => { if (e.target === $('modal')) close(); };
+$('modal').onclick = e => { if (e.target === $('modal') && !naming) close(); };
 
 // ---------- Joystick y teclado ----------
 const joy = { x: 0, y: 0 }, keys = new Set();
@@ -2768,7 +2975,11 @@ function stopJoy() { finger = null; joy.x = joy.y = 0; $('knob').style.transform
 stick.onpointerdown = e => { if (finger !== null) return; finger = e.pointerId; stick.setPointerCapture(finger); moveJoy(e); };
 stick.onpointermove = e => { if (e.pointerId === finger) moveJoy(e); };
 stick.onpointerup = stick.onpointercancel = stick.onlostpointercapture = e => { if (e.pointerId === finger) stopJoy(); };
-addEventListener('keydown', e => { if (e.key === 'Escape') { if (builder?.on) builder.close(); close(); } if (builder?.on && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') return builder.undo(); keys.add(e.key.toLowerCase()); });
+addEventListener('keydown', e => {
+  if (naming) { // escribir no mueve a Otoosan
+    if (e.key === 'Escape') close(); else if (e.key === 'Enter') naming.done(); else if (e.key === 'Backspace' || [...e.key].length === 1) naming.type(e.key === 'Backspace' ? '⌫' : e.key); else return; e.preventDefault(); return;
+  }
+  if (e.key === 'Escape') { if (builder?.on) builder.close(); close(); } if (builder?.on && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') return builder.undo(); keys.add(e.key.toLowerCase()); });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => { keys.clear(); stopJoy(); fingers.clear(); pinch = null; if (builder?.on) builder.cancel(); });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -2786,7 +2997,7 @@ function loop(now) {
   const t0 = performance.now(), dt = Math.min(0.1, gap / 1000);
   if (builder.on) { builder.late(); builder.step(dt); return; } // mientras construyes, el mundo espera
   time += dt; tick(s, input(), dt); view.draw(s, dt, time, chosen);
-  if (fallsAsleep(s)) return dream();
+  if (s.scene?.step === 'fade') return arrive(); if (fallsAsleep(s)) return dream(); if (s.scene || sceneKey) cozyHud();
   if (s.news.length) { toast(s.news.slice(-3).join(' '), 3200); s.news.length = 0; hudAt = 0; }
   if (biting(s.player) !== bit) { bit = !bit; hudAt = 0; if (bit) navigator.vibrate?.(80); }
   if (time > hudAt) { hudAt = time + 0.4; hud(); }
