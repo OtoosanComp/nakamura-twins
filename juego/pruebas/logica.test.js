@@ -2,9 +2,10 @@ import test from 'node:test';
 import { CAST } from '../src/cast.js';
 import assert from 'node:assert/strict';
 import { newState, normalize, serialize, save, load, KEY, BACKUP, BROKEN, OLD_KEY } from '../src/state.js';
-import { tick, sleep, applyOffline, advanceClock, gather, eat, drink, craft, familyEvent, nearbyTarget } from '../src/sim.js';
+import { tick, sleep, applyOffline, advanceClock, gather, eat, drink, care, familyEvent, nearbyTarget } from '../src/sim.js';
 import { isFree, nearestRiver, screenToWorldDir, toScreen, walk, findRoute, clearSolid, SIGHTS, FORDS, LANDMARKS } from '../src/world.js';
-import { NEKO, PLAYER_SPEED, HOME, MAP } from '../src/config.js';
+import { NEKO, PLAYER_SPEED, HOME, MAP, BUILDS } from '../src/config.js';
+import * as camp from '../src/camp.js';
 
 const STILL = { x: 0, y: 0 };
 function rng(seed = 7) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
@@ -48,7 +49,7 @@ test('las gemelas se cuidan solas durante 3 horas de juego', () => {
       for (const c of s.twins) { if (c.act) kinds[c.id].add(c.act.kind); worst = Math.max(worst, c.needs.hunger, c.needs.thirst); tired = Math.min(tired, c.needs.energy); }
     }
     assert.ok(worst < 90, `semilla ${seed}: peor necesidad ${worst}`); assert.ok(tired > 5, `semilla ${seed}: energía mínima ${tired}`);
-    for (const k of ['drink', 'eat', 'rest', 'otoosan', 'sister', 'explore', 'observe']) assert.ok(kinds.tsuki.has(k) && kinds.yami.has(k), k);
+    for (const k of ['drink', 'meal', 'rest', 'sleep', 'pick', 'otoosan', 'sister', 'explore', 'observe']) assert.ok(kinds.tsuki.has(k) && kinds.yami.has(k), k);
   }
 });
 
@@ -63,8 +64,8 @@ test('las nekomimis son más ágiles y fuertes que Otoosan', () => {
   for (const id of ['tsuki', 'yami']) { assert.ok(NEKO[id].run > PLAYER_SPEED); assert.ok(NEKO[id].tire < 1); }
   const s = newState(); s.resources = [{ id: 't', type: 'tree', x: HOME.x + 1, y: HOME.y, amount: 3, max: 3 }];
   for (const c of s.twins) c.x = 70;
-  gather(s); assert.equal(s.inventory.wood, 2);
-  s.twins[0].x = HOME.x + 1; s.twins[0].y = HOME.y + 1; assert.match(gather(s), /Tsuki te ayudó/); assert.equal(s.inventory.wood, 6);
+  gather(s); assert.equal(s.resources[0].amount, 2);
+  s.twins[0].x = HOME.x + 1; s.twins[0].y = HOME.y + 1; assert.match(gather(s), /Cayó.*Tsuki te ayudó/); assert.equal(s.resources[0].amount, 0); assert.equal(s.items.length, 3);
 });
 
 test('Otoosan puede comer y beber', () => {
@@ -93,11 +94,82 @@ test('evento familiar: explícito y con máximo de 7', () => {
   for (let i = 0; i < 3000; i++) tick(s, STILL, 0.05, rng(i)); for (const c of s.children) assert.ok(inside(s, c));
 });
 
-test('construir: consume materiales y nunca encierra a nadie', () => {
-  const s = newState(); assert.match(craft(s, 'fire'), /Faltan/); assert.equal(s.structures.length, 0);
-  s.inventory.wood = s.inventory.stone = s.inventory.fiber = 100;
-  for (let i = 0; i < 6; i++) { craft(s, 'shelter'); craft(s, 'fire'); }
-  assert.equal(s.structures.length, 12); assert.equal(s.inventory.wood, 100 - 6 * 12); assert.ok(inside(s, s.player)); s.twins.forEach(c => assert.ok(inside(s, c)));
+const STUFF = { wood: 200, stone: 100, fiber: 100, berries: 0, water: 0, fish: 0, rope: 0 };
+const clear = () => { const s = newState(); s.resources = []; return s; };
+// Piso de w x h losetas ya terminado, desde la loseta (x, y).
+const deck = (s, x, y, w, h) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) s.structures.push({ type: 'floor', x: x + i + 0.5, y: y + j + 0.5 }); };
+const built = (s, type, x, y) => { assert.equal(camp.placePlan(s, type, x, y), null); const b = s.structures.at(-1); for (const k in b.plan.need) b.plan.need[k] = 0; camp.finishBuild(s, b); return b; };
+
+test('Otoosan puede construir solo: talar, cargar, entregar y martillar', () => {
+  const s = clear(); s.twins = []; s.resources = [{ id: 't', type: 'tree', look: 'oak1', x: HOME.x + 1, y: HOME.y, amount: 3, max: 3 }];
+  for (let i = 0; i < 3; i++) gather(s); assert.equal(s.items.length, 3); assert.equal(s.inventory.wood, 0);
+  Object.assign(s.player, { x: s.items[1].x, y: s.items[1].y }); let n = 0; while (s.items.length && n++ < 3) gather(s);
+  assert.deepEqual(s.player.carry, { type: 'log', n: 3 }); assert.equal(JSON.parse(serialize(s)).inventory.wood, 6, 'lo que carga no se pierde al guardar');
+  assert.equal(camp.placePlan(s, 'chest', 52.5, 48.5), null); Object.assign(s.player, { x: 51.3, y: 48.5 });
+  assert.match(gather(s), /Entregaste/); assert.equal(s.player.carry, null); assert.equal(s.inventory.wood, 2, 'lo que sobra se guarda');
+  for (let i = 0; i < BUILDS.chest.work; i++) { assert.equal(nearbyTarget(s).kind, 'hammer'); gather(s); }
+  assert.equal(camp.plansOf(s).length, 0); assert.ok(!isFree(s, 52.5, 48.5)); assert.equal(camp.campOf(s).x, 52.5);
+});
+
+test('la familia recoge troncos, lleva materiales y termina los planos sola', () => {
+  for (const seed of [1, 2, 3]) {
+    const s = newState(), r = rng(seed); for (let i = 0; i < 4; i++) familyEvent(s, r);
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) assert.equal(camp.placePlan(s, 'floor', 49.5 + i, 45.5 + j), null);
+    for (const [k, x, y] of [['bed', 50, 46], ['cot', 51.5, 45.5], ['cot', 52.5, 45.5]]) assert.equal(camp.placePlan(s, k, x, y), null);
+    Object.assign(s.inventory, { wood: 6, fiber: 20 }); for (let i = 0; i < 12; i++) s.items.push({ type: 'log', x: 44 + i * 0.4, y: 51 });
+    let worked = false;
+    for (let i = 0; i < 400 * 20 && camp.plansOf(s).length; i++) { tick(s, STILL, 0.05, r); worked ||= s.children.some(c => c.carry); for (const c of [...s.twins, ...s.children]) assert.ok(inside(s, c), c.name); }
+    assert.equal(camp.plansOf(s).length, 0, `semilla ${seed}`); assert.ok(worked, 'las hijas también cargan');
+    const total = s.inventory.wood + 2 * s.items.length + JSON.parse(serialize(s)).inventory.wood - s.inventory.wood; assert.equal(total, 6 + 24 - 12 - 6 - 4, 'no se crea ni se pierde madera');
+  }
+});
+
+test('dónde se puede construir', () => {
+  const s = newState(), w = nearestRiver(HOME.x, HOME.y); assert.match(camp.cannotPlace(s, 'floor', Math.floor(w.x) + 0.5, Math.floor(w.y) + 0.5), /agua/); assert.match(camp.cannotPlace(s, 'floor', 0.5, 40.5), /termina/);
+  const t = s.resources.find(r => r.type === 'tree'); assert.match(camp.cannotPlace(s, 'floor', Math.floor(t.x) + 0.5, Math.floor(t.y) + 0.5), /estorba/);
+  const e = clear(); assert.match(camp.placePlan(e, 'bed', 50, 46), /piso/); deck(e, 49, 45, 2, 2); assert.equal(camp.placePlan(e, 'bed', 50, 46), null); assert.match(camp.placePlan(e, 'cot', 49.5, 45.5), /ocupado/); assert.match(camp.placePlan(e, 'floor', 49.5, 45.5), /ocupado/);
+  assert.ok(isFree(e, 50, 46), 'un plano no estorba el paso');
+});
+
+test('quitar devuelve los materiales y libera el paso', () => {
+  const s = clear(); deck(s, 49, 45, 2, 2); const bed = built(s, 'bed', 50, 46), wood = s.inventory.wood; findRoute(s, HOME, { x: 50, y: 40 }, 0.5); assert.ok(!isFree(s, 50, 46));
+  assert.match(camp.removeBuild(s, camp.buildAt(s, 49.5, 45.5)), /Cama/); assert.equal(s.inventory.wood, wood + 6); assert.ok(isFree(s, 50, 46)); assert.equal(findRoute(s, { x: 50, y: 49 }, { x: 50, y: 43 }, 0.3).length, 1);
+  assert.ok(!s.structures.includes(bed)); assert.match(camp.removeBuild(s, camp.buildAt(s, 49.5, 45.5)), /Piso/);
+  assert.equal(camp.placePlan(s, 'chest', 45.5, 45.5), null); const before = s.inventory.wood; camp.removeBuild(s, camp.buildAt(s, 45.5, 45.5)); assert.equal(s.inventory.wood, before, 'un plano sin material no regala nada');
+});
+
+test('construir encima de alguien lo aparta y no lo encierra', () => {
+  const s = clear(); Object.assign(s.player, { x: 46.5, y: 44.5 }); Object.assign(s.twins[0], { x: 46.6, y: 44.6 }); built(s, 'well', 46.5, 44.5); assert.ok(inside(s, s.player) && inside(s, s.twins[0]));
+});
+
+test('pedidos: agua en la mañana, comida en la tarde y camas en la noche', () => {
+  const s = clear(), r = rng(4); familyEvent(s, r); Object.assign(s.inventory, { berries: 0, water: 0 }); tick(s, STILL, 0.01, r);
+  assert.deepEqual([s.order.kind, s.order.left.length], ['water', 3]); s.inventory.water = 1; drink(s, s.children[0]); assert.equal(s.order.left.length, 2);
+  s.minute = 779.9; const low = s.twins[0].bond; for (const c of s.twins) c.dry = 9; tick(s, STILL, 0.1, r);
+  assert.equal(s.order.kind, 'food'); assert.equal(s.twins[0].bond, low - 8); assert.match(s.news.join(), /Faltó agua para Tsuki y Yami/);
+  s.inventory.berries = 3; for (const c of [...s.twins, ...s.children]) eat(s, c); assert.equal(s.order.left.length, 0); s.minute = 1139.9; tick(s, STILL, 0.1, r); assert.match(s.news.join(), /Todas comieron/);
+  assert.deepEqual([s.order.kind, s.order.left.length], ['bed', 3]); deck(s, 49, 45, 3, 2); built(s, 'bed', 50, 46); built(s, 'cot', 51.5, 45.5); tick(s, STILL, 0.1, r); assert.equal(s.order.left.length, 0);
+});
+
+test('de noche cada quien duerme en su cama y se levanta por la mañana', () => {
+  const s = clear(), r = rng(6); for (let i = 0; i < 2; i++) familyEvent(s, r); deck(s, 49, 45, 4, 2); built(s, 'bed', 50, 46); built(s, 'cot', 51.5, 45.5); s.minute = 1200;
+  for (let i = 0; i < 90 * 20; i++) tick(s, STILL, 0.05, r);
+  const sleeping = c => c.act?.kind === 'sleep' && c.act.there; for (const c of [...s.twins, s.children[0]]) assert.ok(sleeping(c) && c.act.bed, c.name); assert.ok(sleeping(s.children[1]) && !s.children[1].act.bed, 'sin cama duerme en el suelo');
+  assert.notEqual(s.twins[0].act.slot, s.twins[1].act.slot); s.minute = 400; s.day++; for (let i = 0; i < 40; i++) tick(s, STILL, 0.05, r); for (const c of s.twins) assert.notEqual(c.act?.kind, 'sleep');
+});
+
+test('consecuencias suaves: si las descuidas dejan de ayudar, pero nadie muere y se puede arreglar', () => {
+  const s = newState(), r = rng(8), y = s.twins[1]; for (const c of s.twins) c.bond = 20; s.minute = 500; for (let i = 0; i < 6; i++) s.items.push({ type: 'log', x: 46 + i * 0.4, y: 50 });
+  for (let i = 0; i < 60 * 20; i++) { tick(s, STILL, 0.05, r); assert.ok(s.twins.every(c => !c.carry && c.act?.kind !== 'build')); } assert.equal(s.items.length, 6);
+  for (let i = 0; i < 12; i++) { y.needs.social = 60; Object.assign(s.player, { x: y.x, y: y.y }); for (const t of s.twins) if (t !== y) t.x = 70; care(s); } assert.ok(y.bond > 35);
+  for (let d = 0; d < 40; d++) sleep(s); for (const c of s.twins) assert.ok(c.bond >= 0 && Number.isFinite(c.bond)); assert.equal(s.twins.length, 2);
+});
+
+test('las estructuras, troncos y el cariño se guardan; los datos raros se descartan', () => {
+  const s = clear(); deck(s, 49, 45, 2, 2); camp.placePlan(s, 'bed', 50, 46); s.structures.at(-1).plan.need.wood = 2; s.items.push({ type: 'log', x: 47, y: 50 }); s.twins[0].bond = 41; tick(s, STILL, 0.01, rng());
+  const raw = JSON.parse(serialize(s, 9)), b = normalize(raw, 9); assert.deepEqual([b.structures, b.items, b.twins[0].bond, b.order], [s.structures, s.items, 41, s.order]);
+  raw.structures.push({ type: 'constructor', x: 1, y: 1 }, { type: 'bed', x: 'a', plan: { need: { wood: -5 }, work: 'x' } }); raw.items.push({ type: 'log', x: null }, 7); raw.order = { phase: 'x' }; const c = normalize(raw, 9);
+  assert.equal(c.items.length, 1); assert.equal(c.order, null); assert.ok(c.structures.every(o => BUILDS[o.type] && Number.isFinite(o.x))); tick(c, STILL, 0.1, rng());
 });
 
 test('offline: tope de 8 horas y sin llegar a niveles críticos', () => {

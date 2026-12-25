@@ -38,10 +38,14 @@ const phone = { ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, de
     },
     async 'todos los botones, menús y el estado familiar'() {
       const p = await open(); await S(p, () => { const s = FTN.state, t = s.resources.find(r => r.type === 'tree' && Math.hypot(r.x - 48, r.y - 48) < 11); s.resources.forEach(r => { if (r !== t && Math.hypot(r.x - t.x, r.y - t.y) < 3.5) r.amount = 0; }); s.player.x = t.x + 1; s.player.y = t.y; s.inventory.wood = 20; s.inventory.stone = 20; s.inventory.fiber = 20; s.inventory.water = 5; });
-      await p.waitForTimeout(500); assert.match(await p.textContent('#action'), /Talar/); await p.tap('#action'); assert.ok(await S(p, () => FTN.state.inventory.wood) > 20);
+      await p.waitForTimeout(500); assert.match(await p.textContent('#action'), /Talar/); for (let i = 0; i < 3 && /Talar/.test(await p.textContent('#action')); i++) await p.tap('#action'); assert.ok(await S(p, () => FTN.state.items.length + FTN.state.twins.filter(c => c.carry).length) > 0, 'el árbol deja troncos');
       for (const id of ['eat', 'drink', 'care']) await p.tap('#' + id);
-      for (const r of ['Fogata', 'Refugio', 'Cuerda']) { await p.tap('#craft'); await p.tap(`#mb >> text=${r}`); }
-      assert.deepEqual(await S(p, () => [FTN.state.structures.length, FTN.state.inventory.rope]), [2, 1]);
+      await p.tap('#craft'); await p.tap('#mb >> text=Cuerda'); assert.equal(await S(p, () => FTN.state.inventory.rope), 1);
+      await S(p, () => { const s = FTN.state; s.player.x = 48; s.player.y = 49; }); await p.waitForTimeout(900);
+      await p.tap('#craft'); await p.tap('#mb >> text=Piso de madera'); assert.match(await p.textContent('#craft'), /Terminar/);
+      await p.mouse.move(150, 420); await p.mouse.down(); for (let x = 150; x < 290; x += 8) await p.mouse.move(x, 420 + (x - 150) / 2); await p.mouse.up(); await shot(p, 'planos');
+      const floors = await S(p, () => FTN.state.structures.filter(b => b.type === 'floor').length); assert.ok(floors >= 3, `arrastrar pinta el piso (${floors})`); await p.tap('#craft');
+      await p.tap('#craft'); await p.tap('#mb >> text=Quitar algo'); const at = await S(p, () => { const b = FTN.state.structures[0]; return FTN.screen(b.x, b.y); }); await p.mouse.click(at.x, at.y); await p.tap('#action'); assert.equal(await S(p, () => FTN.state.structures.filter(b => b.type === 'floor').length), floors - 1); await p.tap('#craft');
       for (let i = 0; i < 7; i++) { await p.tap('#family'); await p.tap('text=Evento familiar (prueba)'); assert.ok(await p.isVisible('text=Sí, ampliar')); await p.tap('text=Sí, ampliar'); }
       assert.equal(await S(p, () => FTN.state.children.length), 7);
       await p.tap('#family'); assert.match(await p.textContent('#mp'), /Tsuki: .*\n.*Hambre/); assert.ok(await p.isDisabled('text=Evento familiar (prueba)')); await shot(p, 'familia'); await p.tap('#close');

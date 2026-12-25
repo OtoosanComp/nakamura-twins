@@ -1,21 +1,30 @@
 // Dibujo en Canvas. Todo se pinta una vez en lienzos ocultos y luego solo se copia: menos trabajo, menos calor.
 // El bosque sale de atlas.js y los personajes de cast.js; los dos se generan con los programas de arte/.
-import { MAP, HOME, HW, HH, CLEARING } from './config.js';
+import { MAP, HOME, HW, HH, CLEARING, ITEM_NAMES } from './config.js';
 import { ATLAS } from './atlas.js';
 import { CAST } from './cast.js';
 import { RIVER, FORDS, TRAILS, LANDMARKS, CELL, hash, noise, resourcesNear, toScreen } from './world.js';
 import { makeScenery } from './scenery.js';
 import { activity } from './sim.js';
+import { isChild, floorAt, needsLeft, campOf, sizeOf } from './camp.js';
+import { PROPS, pillowAt } from './props.js';
 
 const MARK = { tsuki: '#b9a2e2', yami: '#bb5a36' }; // color de cada una en el mapa
 const CAST_SCALE = 0.5; // cast.js se guarda al doble, para que en calidad alta se vea nítido
+// Luz del día: [minuto, rojo, verde, azul]. 255 = sin cambio.
+const LIGHT = [[0, 92, 104, 168], [320, 92, 104, 168], [410, 255, 214, 186], [520, 255, 255, 255], [1020, 255, 255, 255], [1110, 255, 196, 150], [1190, 170, 128, 158], [1270, 92, 104, 168], [1440, 92, 104, 168]];
+export function lightAt(minute) {
+  const i = Math.max(1, LIGHT.findIndex(l => l[0] > minute)), a = LIGHT[i - 1], b = LIGHT[i], k = (minute - a[0]) / (b[0] - a[0]);
+  return [1, 2, 3].map(n => Math.round(a[n] + (b[n] - a[n]) * k));
+}
+const WISH = { water: '💧', food: '🍖', bed: '🛏️' }, HOLD = { stone: 'iconStone', fiber: 'grass2', berries: 'iconBerry', water: 'iconWater' };
 const CADENCE = { adult: 3.6, child: 4.4 }; // ritmo de los pasos
 const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
 
 export function createRenderer(canvas, art, castArt) {
   const cx = canvas.getContext('2d', { alpha: false });
   let W = 0, H = 0, D = 1, sprites = new Map(), chunks = new Map(), scenery = null, buckets = null;
-  const cam = { x: null, y: null }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada personaje
+  const cam = { x: null, y: null, ox: 0, oy: 0 }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada personaje
 
   function resize(quality) {
     const d = Math.min(window.devicePixelRatio || 1, quality);
@@ -38,6 +47,16 @@ export function createRenderer(canvas, art, castArt) {
 
   const blob = (g, color, x, y, rx, ry = rx, a = 0) => { g.fillStyle = color; g.beginPath(); g.ellipse(x, y, rx, ry, a, 0, 7); g.fill(); };
   const poly = (g, color, ...p) => { g.fillStyle = color; g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.closePath(); g.fill(); };
+
+  // Cosas del campamento; blue = versión de plano, azul y transparente.
+  function prop(name, blue) {
+    const own = PROPS[name]; if (!own) return blue ? blueprint(name) : piece(name);
+    return blue ? blueprint(name) : sprite('o' + name, ...own);
+  }
+  function blueprint(name) {
+    const s = PROPS[name] ? prop(name) : piece(name);
+    return sprite('b' + name, s.w, s.h, s.ax, s.ay, g => { g.drawImage(s.c, -s.ax, -s.ay, s.w, s.h); g.globalCompositeOperation = 'source-atop'; g.fillStyle = '#3f6bffb0'; g.fillRect(-s.ax, -s.ay, s.w, s.h); });
+  }
 
   const TREES = { oak0: 17, oak1: 24, pine0: 22, pine1: 16, sapling: 9, dead: 12, giant: 50 }; // radio de la sombra
   function piece(name, size = 1) {
@@ -124,13 +143,41 @@ export function createRenderer(canvas, art, castArt) {
   function poseOf(c, child, time) {
     let g = gait.get(c.id); if (!g) { g = { x: c.x, y: c.y, time, step: 0, view: 'f', flip: false, seed: gait.size * 1.7 }; gait.set(c.id, g); }
     const d = Math.hypot(c.x - g.x, c.y - g.y), dt = Math.max(0, time - g.time); g.x = c.x; g.y = c.y; g.time = time;
-    if (c.act?.kind === 'rest' && c.act.there) { g.view = 'f'; g.flip = false; return [g, 'fz']; }
+    if ((c.act?.kind === 'rest' || c.act?.kind === 'sleep') && c.act.there) { g.view = 'f'; g.flip = false; return [g, 'fz']; }
     const f = c.face || { x: 1, y: 1 }, dx = (f.x - f.y) * HW, dy = (f.x + f.y) * HH, side = Math.abs(dx), up = Math.abs(dy) * (g.view === 's' ? 0.85 : 1.25); // margen: en diagonal no cambia de vista a cada rato
     g.view = side > up ? 's' : dy < 0 ? 'b' : 'f'; g.flip = g.view === 's' && dx < 0;
     if (!c.moving) { g.step = 0; return [g, g.view === 'f' && (time + g.seed) % 4.3 < 0.13 ? 'fz' : g.view + '0']; }
     if (d < 2) g.step += Math.sqrt(d * dt) * (child ? CADENCE.child : CADENCE.adult);
     return [g, g.view + (g.view === 's' ? '1023' : '1020')[Math.floor(g.step) % 4]];
   }
+
+  const bubble = icon => sprite('w' + icon, 30, 34, 15, 32, g => {
+    g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-4, -7); g.lineTo(0, -1); g.lineTo(4, -7); g.arc(0, -18, 12, 1.2, 1.94 + Math.PI * 2 - 0.001); g.closePath(); g.fill(); g.stroke();
+    g.font = '13px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(icon, 0, -17);
+  });
+  const glow = () => sprite('glow', 420, 300, 210, 150, g => { g.scale(1, 0.7); const f = g.createRadialGradient(0, 0, 8, 0, 0, 205); f.addColorStop(0, '#ffb45ccc'); f.addColorStop(0.4, '#e0803c66'); f.addColorStop(1, '#c0602000'); g.fillStyle = f; g.fillRect(-210, -214, 420, 428); });
+
+  // Lo que alguien lleva en brazos.
+  function carried(l, x, y) {
+    if (l.type === 'log') for (let i = 0; i < l.n; i++) put(prop('trunk'), x, y - i * 8);
+    else if (l.type === 'wood') for (let i = 0; i < Math.min(3, l.n); i++) put(prop('plank'), x, y - i * 4);
+    else put(piece(HOLD[l.type], 0.45), x, y + 8);
+  }
+
+  // Quien duerme en cama: solo se asoma la cabeza, y la manta va encima.
+  function sleeper(c, x, y) {
+    const [sx, sy, w, h, ax] = CAST[`${isChild(c) ? c.hair : c.id}_fz`], cut = Math.round(h * 0.47), k = CAST_SCALE * 0.82;
+    put(sprite(`h${isChild(c) ? c.hair : c.id}`, w * k + 4, cut * k + 4, ax * k + 2, cut * k + 2, g => g.drawImage(castArt, sx, sy, w, cut, -ax * k, -cut * k, w * k, cut * k)), x, y + 12);
+  }
+  function structure(b, q, s) {
+    const top = PROPS[b.type + 'Top'];
+    if (b.plan) { cx.globalAlpha = 0.75; put(prop(b.type, true), q.x, q.y); if (top) put(prop(b.type + 'Top', true), q.x, q.y); cx.globalAlpha = 1; return; }
+    put(prop(b.type), q.x, q.y);
+    if (!top) return;
+    for (const c of [...s.twins, ...s.children]) if (inBed(c) && c.act.bed === b) { const at = pillowAt(b.type, c.act.slot); sleeper(c, q.x + at.x, q.y + at.y); }
+    put(prop(b.type + 'Top'), q.x, q.y);
+  }
+  const inBed = c => c.act?.kind === 'sleep' && c.act.there && c.act.bed;
 
   const label = (text, size, bold) => sprite(`t${size}${bold}${text}`, text.length * size * 0.72 + 12, size + 8, (text.length * size * 0.72 + 12) / 2, size + 2, g => {
     g.font = `${bold ? 700 : 500} ${size}px system-ui,sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#17231e'; g.strokeText(text, 0, 0); g.fillStyle = '#fff'; g.fillText(text, 0, 0);
@@ -150,46 +197,84 @@ export function createRenderer(canvas, art, castArt) {
     cx.globalAlpha = 1;
   }
 
-  function draw(s, dt, time) {
+  function draw(s, dt, time, ghost) {
     const p = s.player, k = cam.x === null ? 1 : 1 - Math.exp(-dt * 9);
     cam.x = cam.x === null ? p.x : cam.x + (p.x - cam.x) * k; cam.y = cam.y === null ? p.y : cam.y + (p.y - cam.y) * k;
-    const c0 = toScreen(cam.x, cam.y), ox = W / 2 - c0.x, oy = H * 0.52 - c0.y;
+    const c0 = toScreen(cam.x, cam.y), ox = W / 2 - c0.x, oy = H * 0.52 - c0.y; cam.ox = ox; cam.oy = oy;
     const at = o => { const q = toScreen(o.x, o.y); return { x: q.x + ox, y: q.y + oy }; };
     if (!scenery) prepare(s);
     cx.setTransform(D, 0, 0, D, 0, 0);
     ground(ox, oy); ripples(ox, oy, time);
+    const floors = s.structures.filter(b => b.type === 'floor').map(b => ({ b, q: at(b), z: b.x + b.y })).filter(({ q }) => q.x > -40 && q.x < W + 40 && q.y > -30 && q.y < H + 30).sort((a, b) => a.z - b.z);
+    for (const { b, q } of floors) structure(b, q, s);
 
     const items = [], pp = at(p);
     const seen = q => q.x > -110 && q.x < W + 110 && q.y > -30 && q.y < H + 180;
     const add = (o, name, size) => { const q = at(o); if (seen(q)) items.push({ z: o.x + o.y, q, name, size }); };
     for (const b of buckets) {
       if (b.q.x + ox < -230 || b.q.x + ox > W + 230 || b.q.y + oy < -90 || b.q.y + oy > H + 240) continue;
-      for (const o of b.tall) add(o, o.name, o.size);
-      if (b.i >= 0 && b.j >= 0 && b.i < MAP / CELL && b.j < MAP / CELL) for (const r of resourcesNear(s, (b.i + 0.5) * CELL, (b.j + 0.5) * CELL, 0)) { const name = lookOf(r); if (name) add(r, name); }
+      for (const o of b.tall) if (!floors.length || !floorAt(s, o.x, o.y)) add(o, o.name, o.size);
+      if (b.i >= 0 && b.j >= 0 && b.i < MAP / CELL && b.j < MAP / CELL) for (const r of resourcesNear(s, (b.i + 0.5) * CELL, (b.j + 0.5) * CELL, 0)) { const name = lookOf(r); if (name && !(floors.length && floorAt(s, r.x, r.y))) add(r, name); }
     }
-    for (const b of [...s.structures, ...LANDMARKS]) add(b, b.type);
+    for (const b of LANDMARKS) add(b, b.type);
+    for (const b of s.structures) if (b.type !== 'floor') { const q = at(b); if (seen(q)) items.push({ z: b.x + b.y, q, b }); }
+    for (const o of s.items) { const q = at(o); if (seen(q)) items.push({ z: o.x + o.y, q, log: true }); }
+    for (const f of s.falls) { const q = at(f); items.push({ z: f.x + f.y, q, fall: f }); }
     const people = [p, ...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
-    for (const c of people) { const q = at(c); if (seen(q)) items.push({ z: c.x + c.y, q, c }); }
+    for (const c of people) { const q = at(c); if (seen(q) && !inBed(c)) items.push({ z: c.x + c.y, q, c }); }
     items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
 
     const pz = p.x + p.y;
-    for (const { z, q, name, size, c } of items) {
+    for (const { z, q, name, size, c, b, log, fall } of items) {
+      if (b) { structure(b, q, s); continue; }
+      if (log) { put(prop('trunk'), q.x, q.y + 4); continue; }
+      if (fall) { const k = Math.min(1, fall.t / 0.7); cx.save(); cx.translate(q.x, q.y); cx.rotate(k * k * 1.5); cx.globalAlpha = fall.t > 0.7 ? Math.max(0, 1 - (fall.t - 0.7) / 0.2) : 1; put(piece(fall.look), 0, 0); cx.restore(); continue; }
       if (name) {
         const sp = piece(name, size ? Math.round(size * 10) / 10 : 1), up = q.y - pp.y;
         const hides = z > pz && sp.h > 80 && name !== 'waterfall' && Math.abs(q.x - pp.x) < sp.w * 0.42 && up > 0 && up < sp.h * 0.92;
         if (hides) cx.globalAlpha = 0.4;
         put(sp, q.x, q.y); cx.globalAlpha = 1; continue;
       }
-      const child = c.id.startsWith('child'), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame);
+      const child = isChild(c), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame);
       const breath = c.moving ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
+      const hand = c.carry && { x: q.x + (g.view === 's' ? (g.flip ? -14 : 14) : 0), y: q.y - (child ? 18 : 30) };
+      if (c.helper) { const h = at(c.helper); hand.x = (q.x + h.x) / 2; hand.y = (q.y + h.y) / 2 - 30; } // cargan entre dos
+      if (hand && g.view === 'b') carried(c.carry, hand.x, hand.y);
       if (g.flip || breath !== 1) { cx.save(); cx.translate(q.x, q.y); cx.scale(g.flip ? -1 : 1, breath); put(sp, 0, 0); cx.restore(); } else put(sp, q.x, q.y);
-      if (frame === 'fz' && c.act?.kind === 'rest') for (let i = 0; i < 2; i++) { const t = (time * 0.45 + g.seed + i / 2) % 1; cx.globalAlpha = Math.sin(t * Math.PI); put(label('z', 10 + i * 3, true), q.x + 20 + t * 8, q.y - (child ? 44 : 66) - t * 16); cx.globalAlpha = 1; }
+      if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
+      if (frame === 'fz' && (c.act?.kind === 'rest' || c.act?.kind === 'sleep')) for (let i = 0; i < 2; i++) { const t = (time * 0.45 + g.seed + i / 2) % 1; cx.globalAlpha = Math.sin(t * Math.PI); put(label('z', 10 + i * 3, true), q.x + 20 + t * 8, q.y - (child ? 44 : 66) - t * 16); cx.globalAlpha = 1; }
+    }
+    // Luz del momento: un solo tinte sobre toda la escena, y encima el resplandor de las fogatas.
+    const light = lightAt(s.minute), dark = 1 - light[1] / 255;
+    if (dark > 0.02) {
+      cx.globalCompositeOperation = 'multiply'; cx.fillStyle = `rgb(${light})`; cx.fillRect(0, 0, W, H);
+      cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = Math.min(0.75, dark * 1.1) * (0.93 + Math.sin(time * 7) * 0.04);
+      for (const { b, q } of items) if (b?.type === 'fire' && !b.plan) put(glow(), q.x, q.y - 10);
+      cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
+    }
+    for (const { b, q } of items) if (b?.plan && Math.hypot(b.x - p.x, b.y - p.y) < 7) { // lo que falta para terminar un plano
+      const need = needsLeft(b.plan); need.forEach(([k, n], i) => put(label(`${n} ${ITEM_NAMES[k]}`, 10, true), q.x, q.y - 12 - (need.length - 1 - i) * 13));
+      if (!need.length) put(label('¡A martillar!', 10, true), q.x, q.y - 12);
+    }
+    if (ghost) {
+      const q = at(ghost); cx.globalAlpha = 0.6 + Math.sin(time * 5) * 0.15;
+      if (ghost.type === 'remove') { cx.strokeStyle = ghost.why ? '#ffffff80' : '#ff8a70'; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(q.x, q.y - HH); cx.lineTo(q.x + HW, q.y); cx.lineTo(q.x, q.y + HH); cx.lineTo(q.x - HW, q.y); cx.closePath(); cx.stroke(); }
+      else {
+        put(prop(ghost.type, true), q.x, q.y); if (PROPS[ghost.type + 'Top']) put(prop(ghost.type + 'Top', true), q.x, q.y);
+        const n = sizeOf(ghost.type); cx.fillStyle = ghost.why ? '#ff4a30' : '#7fa4ff60'; cx.beginPath(); cx.moveTo(q.x, q.y - HH * n); cx.lineTo(q.x + HW * n, q.y); cx.lineTo(q.x, q.y + HH * n); cx.lineTo(q.x - HW * n, q.y); cx.fill(); // rojo: ahí no se puede
+      }
+      cx.globalAlpha = 1;
+    }
+    for (const c of [...s.twins, ...s.children]) if (inBed(c)) { // "z" sobre las camas
+      const b = c.act.bed, q = at(b); if (!seen(q)) continue; const h = PROPS[b.type] ? pillowAt(b.type, c.act.slot) : { x: c.act.slot * 24 - 12, y: -50 }, t = (time * 0.4 + c.act.slot / 3) % 1;
+      cx.globalAlpha = Math.sin(t * Math.PI); put(label('z', 12, true), q.x + h.x + t * 8, q.y + h.y - 34 - t * 18); cx.globalAlpha = 1;
     }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const far = c => Math.hypot(c.x - p.x, c.y - p.y);
     const near = people.filter(c => c.id.startsWith('child') && far(c) < 3).sort((a, b) => far(a) - far(b))[0];
     for (const { q, c } of items) if (c) {
-      const child = c.id.startsWith('child');
+      if (s.order?.left.includes(c.id) && !(c.act?.kind === 'sleep' && c.act.there)) put(bubble(WISH[s.order.kind]), q.x + (isChild(c) ? 20 : 26), q.y - (isChild(c) ? 48 : 74) + Math.sin(time * 3 + q.x / 50) * 1.5);
+      const child = isChild(c);
       if (child && c !== near) continue;
       put(label(c.name, child ? 10 : 11, true), q.x, q.y - (child ? 62 : 92));
       if (c !== p && !child && !(c.act?.follow && c.act.there)) put(label(activity(c), 9, false), q.x, q.y + 16);
@@ -217,11 +302,15 @@ export function createRenderer(canvas, art, castArt) {
       taken.push(b); g.textAlign = 'left'; g.textBaseline = 'top'; g.lineWidth = 5; g.strokeStyle = '#17231e'; g.strokeText(text, b[0], b[1]); g.fillStyle = '#fff'; g.fillText(text, b[0], b[1]);
     };
     const marks = LANDMARKS.map(l => mark(l, l.name, '#e6d9a8', 5));
-    marks.push(mark({ x: 80, y: 77 }, 'El lago', '#8fc4bf', 5), mark(s.structures[0] || HOME, s.structures.length ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
+    marks.push(mark({ x: 80, y: 77 }, 'El lago', '#8fc4bf', 5), mark(campOf(s), s.structures.some(b => !b.plan) ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
     marks.reverse().forEach(name);
   }
 
   const icon = name => { const [x, y, w, h] = ATLAS[name], c = document.createElement('canvas'); c.width = c.height = 64; const k = 64 / Math.max(w, h); c.getContext('2d').drawImage(art, x, y, w, h, (64 - w * k) / 2, (64 - h * k) / 2, w * k, h * k); return c.toDataURL(); };
 
-  return { resize, draw, drawMap, icon, recenter: () => { cam.x = null; gait.clear(); } };
+  const pick = (x, y) => { const a = (x - cam.ox) / HW, b = (y - cam.oy) / HH; return { x: (a + b) / 2, y: (b - a) / 2 }; }; // punto de la pantalla -> mundo
+
+  const screen = (x, y) => { const q = toScreen(x, y); return { x: q.x + cam.ox, y: q.y + cam.oy }; };
+
+  return { pick, screen, resize, draw, drawMap, icon, recenter: () => { cam.x = null; gait.clear(); } };
 }

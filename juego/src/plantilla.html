@@ -13,10 +13,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#17221b;color:var(--in
 #needs{top:var(--t);left:var(--l);display:grid;grid-template-columns:auto repeat(3,auto);gap:4px 9px;align-items:center;font-size:12px;cursor:pointer}
 .need{display:flex;align-items:center;gap:3px}.need i{font-size:11px}
 .track{width:34px;height:7px;border-radius:9px;background:#ffffff26;overflow:hidden}.fill{display:block;height:100%;background:#a8c58b}.fill.warn{background:#e3b45c}.fill.bad{background:#e0705c}
-#clock{top:var(--t);right:var(--r);min-height:40px;display:flex;align-items:center;gap:6px;color:inherit;font-weight:400;font-size:13px}
+#clock{top:var(--t);right:var(--r);min-height:40px;display:flex;flex-direction:column;align-items:flex-end;gap:3px;color:inherit;font-weight:400;font-size:13px}
+.wish{font-weight:600;color:#ffd98a}.wish.done{color:#b9dd9c}
 #inventory{top:calc(var(--t) + 84px);left:var(--l);display:flex;gap:10px;padding:5px 10px;font-size:12px;font-variant-numeric:tabular-nums}#inventory span{white-space:nowrap}#inventory img{width:18px;height:18px;vertical-align:-4px}
 #map{grid-column:1/-1;display:block;width:100%;height:auto;border-radius:10px;background:#17221b}
-#meter{position:fixed;top:calc(var(--t) + 46px);right:var(--r);font-size:11px;text-shadow:0 1px 2px #000}
+#meter{position:fixed;top:calc(var(--t) + 62px);right:var(--r);font-size:11px;text-shadow:0 1px 2px #000}
 #hint,#toast{position:fixed;left:50%;transform:translateX(-50%);background:#17231ef2;border-radius:10px;padding:8px 13px;max-width:90vw;text-align:center;pointer-events:none}
 #hint{bottom:calc(var(--b) + 142px);width:max-content}#hint:empty{display:none}
 #toast{top:calc(var(--t) + 126px);width:max-content;opacity:0;transition:opacity .2s}#toast.show{opacity:1}
@@ -41,7 +42,7 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,#action.r
 <div id="joy" aria-label="Joystick"><div id="knob"></div></div>
 <div class="actions">
 <button id="action"></button><button id="eat"><i>🍓</i>Comer</button><button id="drink"><i>💧</i>Beber</button><button id="care"><i>💜</i>Cuidar</button>
-<button id="craft"><i>🔨</i>Fabricar</button><button id="family"><i>🐾</i>Familia</button><button id="sleep"><i>🌙</i>Dormir</button><button id="settings"><i>⚙️</i>Ajustes</button>
+<button id="craft"><i>📐</i>Construir</button><button id="family"><i>🐾</i>Familia</button><button id="sleep"><i>🌙</i>Dormir</button><button id="settings"><i>⚙️</i>Ajustes</button>
 </div>
 <div id="modal"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mt"><h2 id="mt"></h2><p id="mp"></p><div id="mb"></div><button id="close">Cerrar</button></div></div>
 <script>

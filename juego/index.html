@@ -13,10 +13,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#17221b;color:var(--in
 #needs{top:var(--t);left:var(--l);display:grid;grid-template-columns:auto repeat(3,auto);gap:4px 9px;align-items:center;font-size:12px;cursor:pointer}
 .need{display:flex;align-items:center;gap:3px}.need i{font-size:11px}
 .track{width:34px;height:7px;border-radius:9px;background:#ffffff26;overflow:hidden}.fill{display:block;height:100%;background:#a8c58b}.fill.warn{background:#e3b45c}.fill.bad{background:#e0705c}
-#clock{top:var(--t);right:var(--r);min-height:40px;display:flex;align-items:center;gap:6px;color:inherit;font-weight:400;font-size:13px}
+#clock{top:var(--t);right:var(--r);min-height:40px;display:flex;flex-direction:column;align-items:flex-end;gap:3px;color:inherit;font-weight:400;font-size:13px}
+.wish{font-weight:600;color:#ffd98a}.wish.done{color:#b9dd9c}
 #inventory{top:calc(var(--t) + 84px);left:var(--l);display:flex;gap:10px;padding:5px 10px;font-size:12px;font-variant-numeric:tabular-nums}#inventory span{white-space:nowrap}#inventory img{width:18px;height:18px;vertical-align:-4px}
 #map{grid-column:1/-1;display:block;width:100%;height:auto;border-radius:10px;background:#17221b}
-#meter{position:fixed;top:calc(var(--t) + 46px);right:var(--r);font-size:11px;text-shadow:0 1px 2px #000}
+#meter{position:fixed;top:calc(var(--t) + 62px);right:var(--r);font-size:11px;text-shadow:0 1px 2px #000}
 #hint,#toast{position:fixed;left:50%;transform:translateX(-50%);background:#17231ef2;border-radius:10px;padding:8px 13px;max-width:90vw;text-align:center;pointer-events:none}
 #hint{bottom:calc(var(--b) + 142px);width:max-content}#hint:empty{display:none}
 #toast{top:calc(var(--t) + 126px);width:max-content;opacity:0;transition:opacity .2s}#toast.show{opacity:1}
@@ -41,7 +42,7 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,#action.r
 <div id="joy" aria-label="Joystick"><div id="knob"></div></div>
 <div class="actions">
 <button id="action"></button><button id="eat"><i>🍓</i>Comer</button><button id="drink"><i>💧</i>Beber</button><button id="care"><i>💜</i>Cuidar</button>
-<button id="craft"><i>🔨</i>Fabricar</button><button id="family"><i>🐾</i>Familia</button><button id="sleep"><i>🌙</i>Dormir</button><button id="settings"><i>⚙️</i>Ajustes</button>
+<button id="craft"><i>📐</i>Construir</button><button id="family"><i>🐾</i>Familia</button><button id="sleep"><i>🌙</i>Dormir</button><button id="settings"><i>⚙️</i>Ajustes</button>
 </div>
 <div id="modal"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mt"><h2 id="mt"></h2><p id="mp"></p><div id="mb"></div><button id="close">Cerrar</button></div></div>
 <script>
@@ -80,13 +81,31 @@ const NEKO = {
 
 const AMOUNT = { tree: 3, log: 2, stone: 2, boulder: 5, berry: 3, grass: 3 };
 const YIELD = { tree: 'wood', log: 'wood', stone: 'stone', boulder: 'stone', berry: 'berries', grass: 'fiber' };
-const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, giant: 1.1, waterfall: 2 };
+const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, bed: 0.95, cot: 0.45, well: 0.6, chest: 0.42, giant: 1.1, waterfall: 2 };
 const BODY = 0.25;        // radio de un personaje
 const FORD_HALF = 0.75;   // medio ancho de los pasos de piedras
 
+// Planos. size: losetas por lado. work: martillazos para terminarlo. floor: va encima del piso de madera.
+const BUILDS = {
+  floor: { name: 'Piso de madera', cost: { wood: 1 }, work: 0, size: 1 },
+  bed: { name: 'Cama grande', cost: { wood: 6, fiber: 4 }, work: 5, size: 2, floor: true, about: 'Para los adultos' },
+  cot: { name: 'Camita', cost: { wood: 2, fiber: 2 }, work: 3, size: 1, floor: true, about: 'Para una hija' },
+  shelter: { name: 'Refugio', cost: { wood: 8, fiber: 4 }, work: 5, size: 2, about: 'Duermen dos' },
+  fire: { name: 'Fogata', cost: { wood: 4, stone: 2 }, work: 2, size: 1, about: 'Da luz de noche' },
+  chest: { name: 'Almacén', cost: { wood: 4 }, work: 3, size: 1, about: 'Aquí llevan todo' },
+  well: { name: 'Pozo', cost: { stone: 8, wood: 2 }, work: 6, size: 1, about: 'Agua en el campamento' },
+};
+const LOG_WOOD = 2;       // madera que da cada tronco
+const MAX_LOGS = 3;       // troncos que carga Otoosan
+const HELP_BOND = 35;     // con menos cariño que esto, dejan de ayudar
+// Momentos del día y lo que pide la familia en cada uno.
+const PHASES = [
+  { id: 'morning', name: 'Mañana', from: 360, wants: 'water' },
+  { id: 'afternoon', name: 'Tarde', from: 780, wants: 'food' },
+  { id: 'night', name: 'Noche', from: 1140, wants: 'bed' },
+];
+
 const RECIPES = {
-  fire: { name: 'Fogata', cost: { wood: 4, stone: 2 }, done: 'Construiste una fogata.' },
-  shelter: { name: 'Refugio', cost: { wood: 8, fiber: 4 }, done: 'Construiste un refugio.' },
   rope: { name: 'Cuerda', cost: { fiber: 3 }, done: 'Fabricaste una cuerda.' },
 };
 const ITEM_NAMES = { wood: 'madera', stone: 'piedra', fiber: 'fibra', berries: 'bayas', water: 'agua', fish: 'peces', rope: 'cuerda' };
@@ -128,6 +147,8 @@ function curve(points, steps) {
   const e = at(points.length - 1); out.push({ x: e[0], y: e[1], w: e[2] });
   return out;
 }
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Punto más cercano de una línea quebrada; w es el ancho ahí.
 function nearestOn(line, x, y) {
@@ -227,7 +248,7 @@ const COLS = Math.ceil(MAP / CELL), INDEX = new WeakMap();
 function indexOf(s) {
   let ix = INDEX.get(s.resources);
   if (!ix) {
-    ix = { cells: Array.from({ length: COLS * COLS }, () => []), nav: null, built: 0 };
+    ix = { cells: Array.from({ length: COLS * COLS }, () => []), nav: null, built: new Set() };
     for (const r of s.resources) ix.cells[Math.floor(r.y / CELL) * COLS + Math.floor(r.x / CELL)].push(r);
     INDEX.set(s.resources, ix);
   }
@@ -237,11 +258,12 @@ function* resourcesNear(s, x, y, reach) {
   const { cells } = indexOf(s), lo = v => Math.max(0, Math.floor((v - reach) / CELL)), hi = v => Math.min(COLS - 1, Math.floor((v + reach) / CELL));
   for (let j = lo(y); j <= hi(y); j++) for (let i = lo(x); i <= hi(x); i++) yield* cells[j * COLS + i];
 }
-const radiusOf = o => (o.amount === 0 && o.type !== 'berry' ? 0 : SOLID[o.type] || 0);
+const radiusOf = o => (o.plan || (o.amount === 0 && o.type !== 'berry') ? 0 : SOLID[o.type] || 0); // los planos se pueden atravesar
 
 function* solidsNear(s, x, y, reach) {
   for (const r of resourcesNear(s, x, y, reach + 1)) if (radiusOf(r)) yield r;
-  yield* s.structures; yield* LANDMARKS;
+  for (const b of s.structures) if (radiusOf(b)) yield b;
+  yield* LANDMARKS;
 }
 
 function isFree(s, x, y, r = BODY) {
@@ -304,12 +326,14 @@ function navOf(s) {
     }
     for (const l of LANDMARKS) stamp(waterGrid, l, SOLID[l.type], 1);
   }
-  if (!ix.nav) { ix.nav = waterGrid.slice(); ix.built = 0; for (const r of s.resources) if (radiusOf(r)) stamp(ix.nav, r, radiusOf(r), 1); }
-  for (; ix.built < s.structures.length; ix.built++) { const b = s.structures[ix.built]; stamp(ix.nav, b, SOLID[b.type], 1); }
+  if (!ix.nav) { ix.nav = waterGrid.slice(); ix.built.clear(); for (const r of s.resources) if (radiusOf(r)) stamp(ix.nav, r, radiusOf(r), 1); }
+  for (const b of s.structures) if (radiusOf(b) && !ix.built.has(b)) { ix.built.add(b); stamp(ix.nav, b, radiusOf(b), 1); }
   return ix.nav;
 }
 // Un árbol talado o una piedra agotada dejan el paso libre.
 function clearSolid(s, r) { const ix = indexOf(s); if (ix.nav && r.type !== 'berry' && SOLID[r.type]) stamp(ix.nav, r, SOLID[r.type], -1); }
+
+function unstamp(s, b) { const ix = indexOf(s); if (ix.nav && ix.built.delete(b)) stamp(ix.nav, b, SOLID[b.type], -1); }
 
 // ¿Se puede ir en línea recta? Mira la misma cuadrícula, que es mucho más rápido que medir cada obstáculo.
 function clearLine(nav, a, b, stop = 0) {
@@ -376,6 +400,227 @@ function screenToWorldDir(sx, sy) {
   return { x: x / l, y: y / l, m };
 }
 
+// ===== camp.js =====
+// El campamento: momentos del día, pedidos de la familia, planos, troncos, almacén y tareas. Sin nada de pantalla.
+
+const isChild = c => c.id.startsWith('child');
+const shownFamily = s => [...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
+const strengthOf = c => (NEKO[c.id] || NEKO.child).strength;
+const addBond = (c, v) => { c.bond = Math.max(0, Math.min(100, c.bond + v)); };
+const willHelp = c => c.bond >= HELP_BOND;
+
+// ---------- Momentos del día y pedidos ----------
+const phaseOf = minute => [...PHASES].reverse().find(p => minute >= p.from) || PHASES[PHASES.length - 1]; // antes de las 06:00 sigue siendo noche
+const isBedtime = s => s.minute >= 1230 || s.minute < 370;
+
+function startOrder(s) {
+  const p = phaseOf(s.minute);
+  s.order = { phase: p.id, kind: p.wants, left: shownFamily(s).map(c => c.id) };
+  if (p.wants === 'bed') refreshBeds(s);
+}
+function satisfy(s, c, kind) {
+  if (s.order?.kind !== kind || !s.order.left.includes(c.id)) return;
+  s.order.left = s.order.left.filter(id => id !== c.id); addBond(c, 2);
+}
+// Al terminar el momento: quien se quedó sin lo que pidió se molesta; si nadie faltó, todas se alegran.
+function closeOrder(s) {
+  if (!s.order) return;
+  const family = shownFamily(s), out = family.filter(c => s.order.left.includes(c.id)), what = { water: 'agua', food: 'comida', bed: 'cama' }[s.order.kind];
+  for (const c of out) addBond(c, -8);
+  if (!out.length) for (const c of family) addBond(c, 3);
+  s.news.push(out.length ? `Faltó ${what} para ${out.length > 3 ? `${out.length} de la familia` : out.map(c => c.name).join(', ').replace(/, ([^,]*)$/, ' y $1')}.` : { water: 'Todas bebieron.', food: 'Todas comieron.', bed: 'Todas durmieron en su cama.' }[s.order.kind]);
+}
+function updateOrder(s) {
+  if (!s.order) return startOrder(s);
+  if (s.order.phase !== phaseOf(s.minute).id) { closeOrder(s); startOrder(s); } else if (s.order.kind === 'bed') refreshBeds(s);
+}
+const refreshBeds = s => { const beds = assignBeds(s); s.order.left = shownFamily(s).filter(c => !beds.has(c.id)).map(c => c.id); };
+
+// Reparte lugares para dormir. La cama grande es de los adultos (el centro queda para Otoosan) y cada camita, de una hija.
+function assignBeds(s) {
+  const spots = [];
+  for (const b of s.structures) if (!b.plan) {
+    if (b.type === 'bed') spots.push({ b, slot: 0, who: 'adult' }, { b, slot: 2, who: 'adult' });
+    if (b.type === 'cot') spots.push({ b, slot: 0, who: 'child' });
+    if (b.type === 'shelter') spots.push({ b, slot: 0 }, { b, slot: 1 });
+  }
+  const out = new Map();
+  for (const strict of [true, false]) for (const c of shownFamily(s)) {
+    if (out.has(c.id)) continue;
+    const i = spots.findIndex(p => (strict ? p.who === (isChild(c) ? 'child' : 'adult') : !p.who));
+    if (i >= 0) out.set(c.id, spots.splice(i, 1)[0]);
+  }
+  return out;
+}
+
+// ---------- Construcciones ----------
+const sizeOf = type => BUILDS[type]?.size || 1;
+const snap = (type, x, y) => (sizeOf(type) === 2 ? { x: Math.round(x), y: Math.round(y) } : { x: Math.floor(x) + 0.5, y: Math.floor(y) + 0.5 });
+const floorAt = (s, x, y) => s.structures.find(b => b.type === 'floor' && Math.abs(b.x - x) <= 0.5 && Math.abs(b.y - y) <= 0.5);
+const plansOf = s => s.structures.filter(b => b.plan);
+const touches = (b, type, x, y) => { const m = (sizeOf(b.type) + sizeOf(type)) / 2 - 0.01; return Math.abs(b.x - x) < m && Math.abs(b.y - y) < m; };
+
+// Dónde se guardan las cosas: el almacén o, si no hay, lo primero que se construyó.
+function campOf(s) {
+  const ready = s.structures.filter(b => !b.plan && b.type !== 'floor'), b = ready.find(b => b.type === 'chest') || ready.find(b => b.type === 'fire') || ready[0] || HOME;
+  return { x: b.x, y: b.y, reach: (SOLID[b.type] || 0) + 1 };
+}
+
+// Devuelve el motivo por el que no se puede colocar, o null si se puede.
+function cannotPlace(s, type, x, y) {
+  const half = sizeOf(type) / 2;
+  if (x - half < 1 || y - half < 1 || x + half > MAP - 1 || y + half > MAP - 1) return 'Ahí termina el bosque.';
+  if (waterAt(x, y).edge < half + 0.2) return 'Muy cerca del agua.';
+  for (const r of resourcesNear(s, x, y, 3)) if (radiusOf(r) && Math.abs(r.x - x) < half + radiusOf(r) * 0.8 && Math.abs(r.y - y) < half + radiusOf(r) * 0.8) return 'Hay algo que estorba.';
+  if (s.structures.some(b => touches(b, type, x, y) && (b.type === 'floor') === (type === 'floor'))) return 'Ese lugar ya está ocupado.';
+  if (type === 'floor') return s.structures.some(b => !BUILDS[b.type]?.floor && touches(b, type, x, y)) ? 'Ese lugar ya está ocupado.' : null;
+  if (BUILDS[type].floor) for (const i of half === 1 ? [-0.5, 0.5] : [0]) for (const j of half === 1 ? [-0.5, 0.5] : [0]) if (!floorAt(s, x + i, y + j)) return 'Va sobre piso de madera.';
+  return isFree(s, x, y, SOLID[type]) ? null : 'Hay algo que estorba.';
+}
+function placePlan(s, type, x, y) {
+  const at = snap(type, x, y), why = cannotPlace(s, type, at.x, at.y);
+  if (why) return why;
+  s.structures.push({ type, ...at, plan: { need: { ...BUILDS[type].cost }, work: BUILDS[type].work } });
+  return null;
+}
+function buildAt(s, x, y) { const hit = s.structures.filter(b => touches(b, 'floor', x, y)); return hit.find(b => b.type !== 'floor') || hit[0]; }
+function removeBuild(s, b) {
+  if (b.type === 'floor' && s.structures.some(o => BUILDS[o.type]?.floor && touches(o, 'floor', b.x, b.y))) return 'Primero quita lo que está encima.';
+  for (const k in BUILDS[b.type].cost) s.inventory[k] += BUILDS[b.type].cost[k] - (b.plan?.need[k] || 0);
+  unstamp(s, b); s.structures.splice(s.structures.indexOf(b), 1);
+  return `Quitaste: ${BUILDS[b.type].name}. Recuperaste los materiales.`;
+}
+const needsLeft = plan => Object.entries(plan.need).filter(([, n]) => n > 0);
+function finishBuild(s, b) {
+  delete b.plan;
+  if (b.type === 'floor') { for (const r of resourcesNear(s, b.x, b.y, 1)) if (r.type === 'grass' && floorAt(s, r.x, r.y)) r.amount = 0; return; }
+  for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME); // que nadie quede dentro
+  for (const o of s.items) if (!isFree(s, o.x, o.y, 0.1)) Object.assign(o, freeSpot(s, o.x, o.y, 0.1) || HOME);
+  s.news.push(`¡Listo! ${BUILDS[b.type].name}.`);
+}
+function workOn(s, b, amount) { b.plan.work -= amount; if (b.plan.work <= 0) finishBuild(s, b); }
+function fill(s, b, key, n) { // pone material en un plano y devuelve lo que sobró
+  const used = Math.min(n, b.plan.need[key] || 0); if (used) b.plan.need[key] -= used;
+  if (!needsLeft(b.plan).length && !BUILDS[b.type].work) finishBuild(s, b);
+  return n - used;
+}
+
+// ---------- Cargar y entregar ----------
+function putDown(s, c) { // suelta lo que lleva: los troncos quedan en el suelo; lo demás vuelve al almacén
+  const l = c.carry; c.carry = null; if (!l) return;
+  if (l.type !== 'log') { s.inventory[l.type] += l.n; return; }
+  for (let i = 0; i < l.n; i++) dropLog(s, c.x + (i - (l.n - 1) / 2) * 0.5, c.y + 0.3);
+}
+function dropLog(s, x, y) { s.items.push({ type: 'log', ...(freeSpot(s, x, y, 0.1) || { x, y }) }); }
+function deliver(s, c, target) {
+  const l = c.carry; if (!l) return;
+  const key = l.type === 'log' ? 'wood' : l.type; let n = l.type === 'log' ? l.n * LOG_WOOD : l.n;
+  if (target?.plan) for (const b of [target, ...plansOf(s).filter(b => b !== target && dist(b, target) < 6)]) if (n && b.plan) n = fill(s, b, key, n);
+  s.inventory[key] += n; c.carry = null;
+}
+// Otoosan entrega de una vez todo lo que piden los planos cercanos.
+function supplyNear(s, first) {
+  const used = {};
+  for (const b of [first, ...plansOf(s).filter(b => b !== first && dist(b, s.player) < 3)]) for (const [key, n] of b.plan ? needsLeft(b.plan) : []) {
+    const give = Math.min(n, s.inventory[key]); if (!give) continue;
+    s.inventory[key] -= give; used[key] = (used[key] || 0) + give; fill(s, b, key, give);
+  }
+  return Object.entries(used).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ');
+}
+const missingFor = (s, b) => needsLeft(b.plan).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ');
+
+function fellTree(s, tree) {
+  const n = { sapling: 1, dead: 2 }[tree.look] || 3, side = tree.x + tree.y > s.player.x + s.player.y ? 1 : -1;
+  for (let i = 0; i < n; i++) dropLog(s, tree.x + (i + 0.6) * 0.6, tree.y - (i + 0.6) * 0.6 + 0.2 * side);
+  s.falls.push({ x: tree.x, y: tree.y, look: tree.look, t: 0 });
+  return n;
+}
+// Para guardar: lo que alguien lleva en brazos cuenta como guardado en el almacén.
+function settledInventory(s) {
+  const inv = { ...s.inventory };
+  for (const c of [s.player, ...s.twins, ...s.children]) if (c.carry) inv[c.carry.type === 'log' ? 'wood' : c.carry.type] += c.carry.n * (c.carry.type === 'log' ? LOG_WOOD : 1);
+  return inv;
+}
+
+// ---------- Tareas de la familia ----------
+const workers = s => [...s.twins, ...s.children];
+const onTheWay = (s, key) => workers(s).reduce((n, c) => { // material que ya va en camino a un plano
+  if (!c.act?.toPlan) return n;
+  if (c.carry) return (c.carry.type === 'log' ? 'wood' : c.carry.type) === key ? n + c.carry.n * (c.carry.type === 'log' ? LOG_WOOD : 1) : n;
+  return c.act.key === key ? n + c.act.n : n;
+}, 0);
+const near = (list, c) => list.reduce((best, o) => (!best || dist(o, c) < dist(best, c) ? o : best), null);
+const planFor = (s, c, key) => near(plansOf(s).filter(b => b.plan.need[key] > 0), c);
+
+function haulAct(s, c) { // con las manos llenas: al plano que lo necesite o al almacén
+  const key = c.carry.type === 'log' ? 'wood' : c.carry.type, b = key === 'berries' || key === 'water' ? null : planFor(s, c, key);
+  if (b) return { kind: 'haul', toPlan: b, x: b.x, y: b.y, reach: sizeOf(b.type) / 2 + 0.9, time: 0.4 };
+  return { kind: 'haul', ...campOf(s), time: 0.4 };
+}
+function jobFor(s, c) {
+  const child = isChild(c), camp = campOf(s), reach = child ? 14 : 45, plans = plansOf(s), strong = strengthOf(c);
+  const ready = near(plans.filter(b => !needsLeft(b.plan).length), c);
+  if (ready && !child) return { kind: 'build', target: ready, x: ready.x, y: ready.y, reach: sizeOf(ready.type) / 2 + 0.8, time: 60 };
+  if (child) { const busy = s.children.find(o => o !== c && o.carry?.type === 'log' && !s.children.some(h => h.act?.follow === o) && dist(o, c) < 9); if (busy) return { kind: 'help', follow: busy, reach: 1.15, time: 60 }; }
+  const taken = new Set(workers(s).map(o => o.act?.item)), log = near(s.items.filter(o => !taken.has(o) && dist(o, camp) < reach), c);
+  if (log) return { kind: 'log', item: log, x: log.x, y: log.y, reach: 0.8, time: 0.6 };
+  for (const key of ['wood', 'stone', 'fiber']) {
+    const left = plans.reduce((n, b) => n + (b.plan.need[key] || 0), 0) - onTheWay(s, key), n = Math.min(left, s.inventory[key], 1 + strong * 2);
+    if (n > 0) return { kind: 'take', key, n, toPlan: planFor(s, c, key), ...camp, time: 0.5 };
+  }
+  const mouths = shownFamily(s).length + 1, doing = kind => workers(s).some(o => o !== c && (o.act?.kind === kind || o.carry?.type === { pick: 'berries', fetch: 'water' }[kind]));
+  if (s.inventory.berries < mouths * 2 && !doing('pick')) {
+    const bush = near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && dist(r, camp) < reach), c);
+    if (bush) return { kind: 'pick', id: bush.id, x: bush.x, y: bush.y, reach: 1.2, time: 1.5 };
+  }
+  if (!child && s.inventory.water < mouths && !doing('fetch')) { const w = nearestRiver(c.x, c.y); return { kind: 'fetch', x: w.x, y: w.y, reach: w.w + 0.7, time: 1.5 }; }
+  return null;
+}
+// Termina un paso de una tarea y devuelve el siguiente, si lo hay.
+function nextStep(s, c) {
+  const a = c.act;
+  if (a.kind === 'haul') { deliver(s, c, a.toPlan); return null; }
+  if (a.kind === 'log') {
+    const pick = o => { const i = s.items.indexOf(o); if (i < 0) return 0; s.items.splice(i, 1); return 1; };
+    let n = pick(a.item); if (!n) return null;
+    if (strengthOf(c) >= 2) { const taken = new Set(workers(s).map(o => o.act?.item)), more = near(s.items.filter(o => !taken.has(o) && dist(o, c) < 2.5), c); if (more) n += pick(more); }
+    c.carry = { type: 'log', n };
+  } else if (a.kind === 'take') {
+    const n = Math.min(a.n, s.inventory[a.key]); if (!n) return null;
+    s.inventory[a.key] -= n; c.carry = { type: a.key, n };
+  } else if (a.kind === 'pick') {
+    const r = s.resources.find(o => o.id === a.id), n = Math.min(3, r?.amount || 0); if (!n) return null;
+    r.amount -= n; c.carry = { type: 'berries', n };
+  } else if (a.kind === 'fetch') c.carry = { type: 'water', n: 3 };
+  return haulAct(s, c);
+}
+
+// ---------- Lo que hacen por el pedido del momento ----------
+function orderAct(s, c) {
+  if (!s.order?.left.includes(c.id) || c.dry > 0) return null;
+  const child = isChild(c), camp = campOf(s), stock = { ...camp, time: 1.2 };
+  if (s.order.kind === 'food') {
+    if (s.inventory.berries > 0) return { kind: 'meal', ...stock };
+    const bush = child ? null : near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid), c);
+    return bush && { kind: 'eat', id: bush.id, x: bush.x, y: bush.y, reach: 1.2, time: 2 };
+  }
+  if (s.order.kind !== 'water') return null;
+  const source = drinkAct(s, c), far = source.kind === 'drink' ? dist(source, c) - source.reach : 0;
+  if (s.inventory.water > 0 && dist(camp, c) < far) return { kind: 'sip', ...stock };
+  return child && far > 14 ? null : source; // las pequeñas no van solas tan lejos: hay que llevarlas o darles agua
+}
+function drinkAct(s, c) {
+  const w = nearestRiver(c.x, c.y), well = near(s.structures.filter(b => b.type === 'well' && !b.plan), c);
+  if (well && dist(well, c) < w.edge) return { kind: 'drink', x: well.x, y: well.y, reach: SOLID.well + 0.8, time: 2 };
+  return { kind: 'drink', x: w.x, y: w.y, reach: w.w + 0.7, time: 2 };
+}
+function bedAct(s, c, rng) {
+  const spot = assignBeds(s).get(c.id);
+  if (spot) return { kind: 'sleep', bed: spot.b, slot: spot.slot, x: spot.b.x, y: spot.b.y, reach: SOLID[spot.b.type] + 0.9, time: Infinity };
+  const camp = campOf(s), at = freeSpot(s, camp.x + (rng() * 2 - 1) * 3, camp.y + (rng() * 2 - 1) * 3) || c;
+  return { kind: 'sleep', x: at.x, y: at.y, reach: 0.7, time: Infinity };
+}
+
 // ===== state.js =====
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
 
@@ -387,10 +632,11 @@ const newState = (now = Date.now()) => ({
   version: VERSION, day: 1, minute: 480, lastSeen: now,
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
   inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0 },
-  structures: [], children: [], familyEventLog: [],
+  structures: [], items: [], order: null, children: [], familyEventLog: [],
+  news: [], falls: [], // avisos y árboles cayendo: solo del momento, no se guardan
   twins: [
-    { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, memories: [] },
-    { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, memories: [] },
+    { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, bond: 70, memories: [] },
+    { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, bond: 70, memories: [] },
   ],
   resources: seedResources(),
   settings: defaultSettings(),
@@ -398,7 +644,7 @@ const newState = (now = Date.now()) => ({
 
 function newChild(n, x, y, hair) {
   return { id: 'child_' + n, name: 'Peque ' + n, x, y, hair, needs: { hunger: 20, thirst: 18, energy: 90, social: 25, fun: 35 },
-    personality: { independence: 0.35, social: 0.85, creativity: 0.6, affection: 0.9 }, memories: ['Llegó a la familia Nakamura'] };
+    personality: { independence: 0.35, social: 0.85, creativity: 0.6, affection: 0.9 }, bond: 70, memories: ['Llegó a la familia Nakamura'] };
 }
 
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -413,6 +659,7 @@ function readPerson(raw, base, shift) {
   const from = isObj(raw.needs) ? raw.needs : raw; // en la 0.2 las necesidades de Otoosan iban sueltas
   for (const k in base.needs) base.needs[k] = num(from[k], base.needs[k], 0, 100);
   base.x = num(raw.x, base.x - shift, 1, MAP - 1) + shift; base.y = num(raw.y, base.y - shift, 1, MAP - 1) + shift;
+  if ('bond' in base) base.bond = num(raw.bond, base.bond, 0, 100);
   if (base.memories && Array.isArray(raw.memories)) base.memories = raw.memories.filter(m => typeof m === 'string').slice(-MAX_MEMORIES);
   return base;
 }
@@ -435,10 +682,21 @@ function normalize(raw, now = Date.now()) {
   s.familyEventLog = list(raw.familyEventLog).slice(-50);
   const amounts = isObj(raw.amounts) ? raw.amounts : {}; // solo se guardan los recursos que cambiaron
   for (const r of s.resources) r.amount = Math.floor(num(amounts[r.id], r.max, 0, r.max));
-  for (const b of list(raw.structures).filter(b => ['fire', 'shelter'].includes(b.type)).slice(0, 60)) {
+  for (const b of list(raw.structures).filter(b => Object.hasOwn(BUILDS, b.type)).slice(0, 400)) {
     const at = { x: num(b.x, HOME.x - shift, 1, MAP - 1) + shift, y: num(b.y, HOME.y - shift, 1, MAP - 1) + shift };
     const spot = shift ? freeSpot(s, at.x, at.y, SOLID[b.type]) : at; // el bosque nuevo puede tener algo ahí
-    if (spot) s.structures.push({ type: b.type, ...spot });
+    if (!spot) continue;
+    const made = { type: b.type, ...spot }, cost = BUILDS[b.type].cost;
+    if (isObj(b.plan)) {
+      const need = isObj(b.plan.need) ? b.plan.need : {};
+      made.plan = { need: Object.fromEntries(Object.keys(cost).map(k => [k, Math.floor(num(need[k], cost[k], 0, cost[k]))])), work: num(b.plan.work, BUILDS[b.type].work, 0, BUILDS[b.type].work) };
+      if (!needsLeft(made.plan).length && made.plan.work <= 0) delete made.plan;
+    }
+    s.structures.push(made);
+  }
+  for (const i of list(raw.items).slice(0, 300)) if (i.type === 'log' && Number.isFinite(i.x) && Number.isFinite(i.y)) s.items.push({ type: 'log', x: num(i.x, 0, 1, MAP - 1), y: num(i.y, 0, 1, MAP - 1) });
+  if (isObj(raw.order) && ['morning', 'afternoon', 'night'].includes(raw.order.phase) && Array.isArray(raw.order.left)) {
+    s.order = { phase: raw.order.phase, kind: { morning: 'water', afternoon: 'food', night: 'bed' }[raw.order.phase], left: raw.order.left.filter(id => [...s.twins, ...s.children].some(c => c.id === id)) };
   }
   const o = isObj(raw.settings) ? raw.settings : {}, set = s.settings;
   if ([30, 60].includes(o.fps)) set.fps = o.fps;
@@ -452,10 +710,10 @@ function normalize(raw, now = Date.now()) {
 }
 
 function serialize(s, now = Date.now()) {
-  const person = ({ id, name, x, y, hair, needs, memories }) => ({ id, name, x, y, hair, needs, memories });
+  const person = ({ id, name, x, y, hair, needs, bond, memories }) => ({ id, name, x, y, hair, needs, bond, memories });
   return JSON.stringify({
     version: VERSION, day: s.day, minute: s.minute, lastSeen: now, player: person(s.player), twins: s.twins.map(person),
-    children: s.children.map(person), inventory: s.inventory, structures: s.structures, familyEventLog: s.familyEventLog.slice(-50),
+    children: s.children.map(person), inventory: settledInventory(s), structures: s.structures, items: s.items, order: s.order, familyEventLog: s.familyEventLog.slice(-50),
     amounts: Object.fromEntries(s.resources.filter(r => r.amount !== r.max).map(r => [r.id, r.amount])), settings: s.settings,
   });
 }
@@ -488,7 +746,6 @@ function load(store, now = Date.now()) {
 // Reglas del juego: tiempo, necesidades, acciones y autonomía. Sin nada de pantalla.
 
 const clamp = v => Math.max(0, Math.min(100, v));
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const add = (c, need, v) => { c.needs[need] = clamp(c.needs[need] + v); };
 const traits = c => NEKO[c.id] || NEKO.child;
 const everyone = s => [s.player, ...s.twins, ...s.children];
@@ -498,7 +755,7 @@ function advanceClock(s, minutes) {
   s.minute += minutes;
   while (s.minute >= 1440) {
     s.minute -= 1440; s.day++;
-    for (const r of s.resources) if (r.type === 'berry' || r.type === 'grass') r.amount = r.max; // rebrotan cada día
+    for (const r of s.resources) if (r.type === 'berry' || (r.type === 'grass' && !(r.amount < r.max && floorAt(s, r.x, r.y)))) r.amount = r.max; // rebrotan cada día, menos bajo el piso
   }
 }
 
@@ -510,63 +767,94 @@ function restHours(s, hours, cap, energy) {
 }
 
 function applyOffline(s, now = Date.now()) {
-  const hours = Math.max(0, Math.min(OFFLINE_MAX_HOURS, (now - s.lastSeen) / 3600000));
+  const hours = Math.max(0, Math.min(OFFLINE_MAX_HOURS, (now - s.lastSeen) / 3600000)), before = s.order;
   s.lastSeen = now;
   if (hours <= 0) return 0;
+  const day = s.day, phase = s.order?.phase;
   advanceClock(s, hours * 60);
   restHours(s, hours, OFFLINE_CAP, hours * 5);
+  startOrder(s); // el tiempo fuera no se cobra: el pedido del momento empieza de nuevo…
+  if (day === s.day && phase === s.order.phase && hours < 0.05) s.order = before; // …salvo que solo cambiaras de aplicación un momento
   return hours;
 }
 
 // Dormir normal: avanza hasta las 08:00 y recupera energía. Nunca genera descendencia.
 function sleep(s) {
   const minutes = s.minute < WAKE_UP ? WAKE_UP - s.minute : 1440 - s.minute + WAKE_UP;
+  updateOrder(s);
+  if (s.order.kind !== 'bed') { closeOrder(s); s.minute = Math.max(s.minute, 1200); startOrder(s); }
+  closeOrder(s);
+  for (const c of everyone(s)) putDown(s, c);
+  s.minute = WAKE_UP - minutes; if (s.minute < 0) s.minute += 1440;
   advanceClock(s, minutes);
   restHours(s, minutes / 60, 100, 100);
   for (const c of [...s.twins, ...s.children]) c.act = null;
+  startOrder(s);
 }
 
 // ---------- Acciones de Otoosan ----------
 const SHORE = 1.2; // a esta distancia de la orilla se alcanza el agua
 function nearbyTarget(s) {
-  const p = s.player; let best = null;
+  const p = s.player, plans = s.structures.filter(b => b.plan && dist(b, p) - sizeOf(b.type) / 2 < 1.5).sort((a, b) => dist(a, p) - dist(b, p));
+  let item = null; for (const o of s.items) { const d = dist(o, p); if (d < 1.4 && (!item || d < item.d)) item = { kind: 'pickup', item: o, d }; }
+  if (p.carry) { // con troncos al hombro: entregar, guardar, sumar otro o dejarlos
+    const plan = plans.find(b => b.plan.need.wood > 0); if (plan) return { kind: 'give', plan, d: 0 };
+    const camp = campOf(s); if (dist(camp, p) < camp.reach + 1) return { kind: 'store', d: 0 };
+    return item && p.carry.n < MAX_LOGS ? item : { kind: 'putdown', d: 0 };
+  }
+  const plan = plans.find(b => !needsLeft(b.plan).length) || plans.find(b => needsLeft(b.plan).some(([k]) => s.inventory[k] > 0));
+  if (plan) return { kind: needsLeft(plan.plan).length ? 'supply' : 'hammer', plan, d: 0 };
+  let best = item;
   for (const r of resourcesNear(s, p.x, p.y, 3)) { if (r.amount <= 0) continue; const d = dist(r, p) - radiusOf(r); if (d < 1.5 && (!best || d < best.d)) best = { kind: r.type, r, d }; }
-  const w = nearestRiver(p.x, p.y).edge;
-  return w < SHORE && (!best || w < best.d) ? { kind: 'water', d: w } : best;
+  const w = Math.min(nearestRiver(p.x, p.y).edge, ...s.structures.filter(b => b.type === 'well' && !b.plan).map(b => dist(b, p) - SOLID.well));
+  if (w < SHORE && (!best || w < best.d)) return { kind: 'water', d: w };
+  return best || (plans[0] ? { kind: 'missing', plan: plans[0], d: 0 } : null);
 }
 
 function gather(s) {
-  const t = nearbyTarget(s);
+  const t = nearbyTarget(s), p = s.player;
   if (!t) return 'Acércate a un árbol, piedra, arbusto, hierba o al río.';
   if (t.kind === 'water') { s.inventory.water++; return 'Llenaste un recipiente con agua.'; }
-  const key = YIELD[t.kind], heavy = key === 'wood' || key === 'stone';
-  let n = key === 'wood' ? 2 : 1, helped = '';
-  if (heavy) { // la fuerza nekomimi: si una gemela está cerca, carga más
-    const h = s.twins.filter(c => dist(c, s.player) < 3.5 && c.needs.energy > 25 && c.act?.kind !== 'rest').sort((a, b) => traits(b).strength - traits(a).strength)[0];
-    if (h) { n += traits(h).strength; add(h, 'energy', -1); add(h, 'social', -4); helped = ` ${h.name} te ayudó a cargar.`; }
+  if (t.kind === 'pickup') { s.items.splice(s.items.indexOf(t.item), 1); p.carry = { type: 'log', n: (p.carry?.n || 0) + 1 }; return `Cargas ${p.carry.n} ${p.carry.n > 1 ? 'troncos' : 'tronco'}.`; }
+  if (t.kind === 'putdown') { putDown(s, p); return 'Dejaste los troncos.'; }
+  if (t.kind === 'store' || t.kind === 'give') { deliver(s, p, t.plan); return t.plan ? `Entregaste madera para: ${BUILDS[t.plan.type].name}.` : 'Guardaste la madera.'; }
+  if (t.kind === 'supply') return `Pusiste ${supplyNear(s, t.plan)}.`;
+  if (t.kind === 'missing') return `Falta: ${missingFor(s, t.plan)}.`;
+  if (t.kind === 'hammer') { workOn(s, t.plan, 1); return t.plan.plan ? 'Martillas. Ya casi.' : `¡Listo! ${BUILDS[t.plan.type].name}.`; }
+  const heavy = t.kind === 'tree' || YIELD[t.kind] === 'stone' || t.kind === 'log'; let helped = '', extra = 0;
+  if (heavy) { // la fuerza nekomimi: si una gemela está cerca y de buenas, el trabajo rinde más
+    const h = s.twins.filter(c => dist(c, p) < 3.5 && c.needs.energy > 25 && willHelp(c) && c.act?.kind !== 'rest' && c.act?.kind !== 'sleep').sort((a, b) => traits(b).strength - traits(a).strength)[0];
+    if (h) { extra = traits(h).strength; add(h, 'energy', -1); add(h, 'social', -4); helped = ` ${h.name} te ayudó.`; }
   }
+  if (t.kind === 'tree') {
+    t.r.amount = Math.max(0, t.r.amount - 1 - extra);
+    if (t.r.amount) return `Talas el árbol.${helped}`;
+    clearSolid(s, t.r); const n = fellTree(s, t.r); return `¡Cayó! ${n > 1 ? `Hay ${n} troncos` : 'Hay un tronco'} en el suelo.${helped}`;
+  }
+  const key = YIELD[t.kind], n = (key === 'wood' ? 2 : 1) + extra;
   s.inventory[key] += n; if (--t.r.amount === 0) clearSolid(s, t.r);
   return `+${n} ${ITEM_NAMES[key]}.${helped}`;
 }
 
 function eat(s, c) {
   if (s.inventory.berries < 1) return 'No tienes bayas. Búscalas en los arbustos.';
-  if (c.needs.hunger < 3) return `${c.name} no tiene hambre.`;
-  s.inventory.berries--; add(c, 'hunger', -25);
+  if (c.needs.hunger < 3 && !(s.order?.kind === 'food' && s.order.left.includes(c.id))) return `${c.name} no tiene hambre.`;
+  s.inventory.berries--; add(c, 'hunger', -25); satisfy(s, c, 'food');
   return c === s.player ? 'Comiste unas bayas.' : `Le diste bayas a ${c.name}.`;
 }
 
 function drink(s, c) {
-  if (c.needs.thirst < 3) return `${c.name} no tiene sed.`;
-  if (c === s.player && nearestRiver(c.x, c.y).edge < SHORE) { add(c, 'thirst', -60); return 'Bebiste agua del río.'; }
+  if (c.needs.thirst < 3 && !(s.order?.kind === 'water' && s.order.left.includes(c.id))) return `${c.name} no tiene sed.`;
+  if (c === s.player && (nearestRiver(c.x, c.y).edge < SHORE || s.structures.some(b => b.type === 'well' && !b.plan && dist(b, c) < SOLID.well + SHORE))) { add(c, 'thirst', -60); return 'Bebiste agua fresca.'; }
   if (s.inventory.water < 1) return 'No tienes agua. Llénala en el río.';
-  s.inventory.water--; add(c, 'thirst', -40);
+  s.inventory.water--; add(c, 'thirst', -40); satisfy(s, c, 'water');
   return c === s.player ? 'Bebiste agua.' : `${c.name} bebió agua.`;
 }
 
 function care(s) {
   const c = [...s.twins, ...s.children].sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
   if (dist(c, s.player) > 3) return 'Acércate a alguien de la familia.';
+  if (c.needs.social > 5) addBond(c, 4);
   add(c, 'social', -22); add(c, 'fun', -8);
   c.memories.push('Momento cariñoso con Otoosan'); c.memories = c.memories.slice(-MAX_MEMORIES);
   return { tsuki: 'Tsuki se queda a tu lado, algo más relajada.', yami: 'Yami te abraza emocionada.' }[c.id] || `${c.name} sonríe contenta.`;
@@ -577,11 +865,7 @@ const canCraft = (s, id) => Object.entries(RECIPES[id].cost).every(([k, n]) => s
 
 function craft(s, id) {
   if (!canCraft(s, id)) return `Faltan materiales: ${costText(id)}.`;
-  if (SOLID[id]) {
-    const spot = freeSpot(s, s.player.x + 1, s.player.y + 1, SOLID[id] + 0.1, everyone(s));
-    if (!spot) return 'Aquí no hay espacio. Busca un claro.';
-    s.structures.push({ type: id, ...spot });
-  } else s.inventory[id]++;
+  s.inventory[id]++;
   for (const [k, n] of Object.entries(RECIPES[id].cost)) s.inventory[k] -= n;
   return RECIPES[id].done;
 }
@@ -597,18 +881,20 @@ function familyEvent(s, rng = Math.random) {
 
 // ---------- Autonomía ----------
 const LABEL = {
-  drink: 'Va al río a beber', eat: 'Busca bayas', rest: 'Descansando', otoosan: 'Buscando a Otoosan',
+  drink: 'Va a beber', eat: 'Busca bayas', rest: 'Descansando', otoosan: 'Buscando a Otoosan',
   sister: 'Buscando a su hermana', explore: 'Explorando', observe: 'Observando el bosque', play: 'Jugando',
+  meal: 'Va a comer al campamento', sip: 'Va por agua al campamento', sleep: 'Durmiendo', log: 'Va por un tronco', take: 'Va por materiales', pick: 'Recolecta bayas',
+  fetch: 'Va por agua', build: 'Construyendo', help: 'Ayuda a cargar',
 };
-const activity = c => (c.act ? (c.act.place ? `De paseo: ${c.act.place}` : c.act.kind === 'otoosan' && c.act.there ? 'Con Otoosan' : c.act.kind === 'sister' && c.act.there ? 'Con su hermana' : LABEL[c.act.kind]) : 'Pensando');
+const activity = c => (c.act ? (c.act.kind === 'haul' ? `Lleva ${c.carry?.type === 'log' ? (c.carry.n > 1 ? 'troncos' : 'un tronco') : ITEM_NAMES[c.carry?.type] || 'cosas'}` : c.act.kind === 'sleep' && !c.act.there ? 'Va a dormir' : c.act.place ? `De paseo: ${c.act.place}` : c.act.kind === 'otoosan' && c.act.there ? 'Con Otoosan' : c.act.kind === 'sister' && c.act.there ? 'Con su hermana' : LABEL[c.act.kind]) : 'Pensando');
 function mood(c) {
   const n = c.needs;
-  return n.thirst > 75 ? 'Sedienta' : n.hunger > 75 ? 'Hambrienta' : n.energy < 20 ? 'Cansada' : n.social > 75 ? 'Necesita compañía' : n.fun > 75 ? 'Aburrida' : 'Bien';
+  return !willHelp(c) ? 'Molesta contigo' : n.thirst > 75 ? 'Sedienta' : n.hunger > 75 ? 'Hambrienta' : n.energy < 20 ? 'Cansada' : n.social > 75 ? 'Necesita compañía' : n.fun > 75 ? 'Aburrida' : 'Bien';
 }
 
 function urgentAct(s, c, level) {
   const n = c.needs;
-  if (n.thirst > level && !(c.dry > 0)) { const w = nearestRiver(c.x, c.y); return { kind: 'drink', x: w.x, y: w.y, reach: w.w + 0.7, time: 2 }; }
+  if (n.thirst > level && !(c.dry > 0)) return drinkAct(s, c);
   if (n.hunger > level) {
     let best = null;
     for (const r of s.resources) if (r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && (!best || dist(r, c) < dist(best, c))) best = r;
@@ -619,21 +905,24 @@ function urgentAct(s, c, level) {
 
 function decide(s, c, rng) {
   const urgent = urgentAct(s, c, 60); if (urgent) return urgent;
-  const n = c.needs, p = c.personality, child = c.id.startsWith('child');
+  if (isBedtime(s)) return bedAct(s, c, rng);
+  const wish = orderAct(s, c); if (wish) return wish;
+  const n = c.needs, p = c.personality, child = isChild(c);
+  if (willHelp(c) && n.energy > 30 && rng() < (child ? 0.5 : 0.7)) { const job = jobFor(s, c); if (job) return job; }
   if (n.energy < 25) return { kind: 'rest', x: c.x, y: c.y, reach: 9, time: 999 };
   const options = [
     ['otoosan', 0.15 + p.social * n.social / 50 + (child ? 0.5 : 0)],
     ['sister', child ? 0 : 0.1 + p.social * n.social / 90],
     [child ? 'play' : 'explore', 0.2 + p.creativity * n.fun / 90],
     ['observe', p.independence * 0.5],
-    ['rest', n.energy < 50 ? 0.7 : 0],
+    ['rest', n.energy < 50 ? 0.7 : 0.1], // de día también echan una siesta: son gatas
   ];
   let k = rng() * options.reduce((a, o) => a + o[1], 0), kind = options[0][0];
   for (const o of options) { kind = o[0]; if ((k -= o[1]) <= 0) break; }
   const time = 6 + rng() * 8;
   if (kind === 'otoosan') return { kind, follow: 'player', reach: 1.6 + rng() * 0.8, time: time + 6 };
   if (kind === 'sister') return { kind, follow: 'sister', reach: 1.2, time };
-  if (kind === 'rest') return { kind, x: c.x, y: c.y, reach: 9, time: 999 };
+  if (kind === 'rest') return { kind, x: c.x, y: c.y, reach: 9, time: n.energy < 50 ? 999 : 12, nap: n.energy >= 50 };
   if (kind === 'observe') return { kind, x: c.x, y: c.y, reach: 9, time };
   if (kind === 'explore' && rng() < 0.3) { const v = SIGHTS[Math.floor(rng() * SIGHTS.length)]; return { kind, place: v.name, x: v.x, y: v.y, reach: 1.5, time: time + 4 }; }
   const home = child ? s.player : s.structures[0] || HOME, far = child ? 3 : 11;
@@ -643,31 +932,43 @@ function decide(s, c, rng) {
 
 function finish(s, c) {
   const a = c.act;
-  if (a.kind === 'drink') add(c, 'thirst', -100);
-  if (a.kind === 'eat') { const r = s.resources.find(o => o.id === a.id); if (r?.amount > 0) { r.amount--; add(c, 'hunger', -45); } }
+  if (a.kind === 'drink') { add(c, 'thirst', -100); satisfy(s, c, 'water'); }
+  if (a.kind === 'sip' && s.inventory.water > 0) { s.inventory.water--; add(c, 'thirst', -60); satisfy(s, c, 'water'); }
+  if (a.kind === 'meal' && s.inventory.berries > 0) { s.inventory.berries--; add(c, 'hunger', -45); add(c, 'fun', -5); satisfy(s, c, 'food'); }
+  if (['haul', 'log', 'take', 'pick', 'fetch'].includes(a.kind)) { c.act = nextStep(s, c); c.route = null; return; }
+  if (a.kind === 'eat') { const r = s.resources.find(o => o.id === a.id); if (r?.amount > 0) { r.amount--; add(c, 'hunger', -45); satisfy(s, c, 'food'); } }
   c.act = null;
 }
 
 let routeBudget = 0; // como mucho una ruta larga por cuadro, para no provocar tirones
 
-function giveUp(c) { // no hay camino o algo le estorba: cambia de plan un momento
-  if (c.act.kind === 'eat') c.avoid = c.act.id;
-  if (c.act.kind === 'drink') c.dry = 6;
+function giveUp(s, c) { // no hay camino o algo le estorba: cambia de plan un momento
+  if (c.act.kind === 'eat' || c.act.kind === 'pick') c.avoid = c.act.id;
+  if (['drink', 'sip', 'meal'].includes(c.act.kind)) c.dry = 6;
+  putDown(s, c);
   c.act = { kind: 'observe', x: c.x, y: c.y, reach: 9, time: 2 }; c.route = null;
 }
+
+const asleep = c => c.act?.kind === 'sleep' && c.act.there;
 
 // Se ejecuta unas 3 veces por segundo por personaje, no en cada cuadro.
 function think(s, c, dt, rng) {
   c.dry = Math.max(0, (c.dry || 0) - dt);
-  const calm = c.act && c.act.kind !== 'drink' && c.act.kind !== 'eat';
-  if (calm) { const u = urgentAct(s, c, c.act.kind === 'rest' ? 85 : 60); if (u) { c.act = u; c.route = null; } }
+  const kind = c.act?.kind, stop = () => { c.act = null; c.route = null; };
+  if (kind && !['drink', 'eat', 'meal', 'sip'].includes(kind)) { const u = urgentAct(s, c, kind === 'rest' || kind === 'sleep' || c.carry ? 85 : 60); if (u) { putDown(s, c); c.act = u; c.route = null; } }
+  if (kind === 'sleep' && c.act.kind === 'sleep' && (!isBedtime(s) || (c.act.bed ? !s.structures.includes(c.act.bed) : assignBeds(s).has(c.id)))) stop();
+  else if (isBedtime(s) && c.act && !c.carry && !['sleep', 'drink', 'eat'].includes(c.act.kind)) stop();
+  if (c.act?.kind === 'help' && !c.act.follow.carry) stop();
+  if (c.act?.kind === 'build' && !c.act.target.plan) stop();
   if (!c.act) { c.act = decide(s, c, rng); c.route = null; }
   const a = c.act;
-  if (a.follow) { const o = a.follow === 'player' ? s.player : s.twins.find(t => t !== c); a.x = o.x; a.y = o.y; }
+  if (a.follow) { const o = a.follow === 'player' ? s.player : a.follow === 'sister' ? s.twins.find(t => t !== c) : a.follow; a.x = o.x; a.y = o.y; }
   a.there = dist(a, c) <= a.reach + (a.there ? 0.8 : 0); // margen para no arrancar y parar sin cesar
   if (a.there) {
     c.route = null; a.time -= dt; a.stuck = 0;
-    if (a.kind === 'rest') { add(c, 'energy', RATES.rest * dt); if (c.needs.energy >= 90) a.time = 0; }
+    if (a.kind === 'rest') { add(c, 'energy', RATES.rest * dt); if (c.needs.energy >= 90 && !a.nap) a.time = 0; }
+    if (a.kind === 'sleep') add(c, 'energy', RATES.rest * dt);
+    if (a.kind === 'build') { workOn(s, a.target, dt * 0.5 * traits(c).strength); add(c, 'fun', -dt); c.face = { x: a.x - c.x, y: a.y - c.y }; }
     if (a.kind === 'otoosan' || a.kind === 'sister') add(c, 'social', -1.2 * dt);
     if (a.kind === 'explore' || a.kind === 'play' || a.kind === 'sister') add(c, 'fun', -2 * dt);
     if (a.time <= 0) finish(s, c);
@@ -675,14 +976,14 @@ function think(s, c, dt, rng) {
   }
   a.trip = (a.trip || 0) + dt;
   a.stuck = a.from && dist(a.from, c) < 0.12 ? (a.stuck || 0) + dt : 0; a.from = { x: c.x, y: c.y };
-  if (a.stuck > 2.5 || (a.trip > 90 && !a.follow)) return giveUp(c);
+  if (a.stuck > 2.5 || (a.trip > 90 && !a.follow)) return giveUp(s, c);
   if (!c.route || dist(c.route.to, a) > 1 || a.stuck > 1) {
     if (routeBudget <= 0) return;
     routeBudget--;
     let points = findRoute(s, c, a, a.reach);
     if (!points) { // sin camino: a la segunda prueba en línea recta, por si solo quedó rodeada por algo que construiste
       c.lost = (c.lost || 0) + 1;
-      if (c.lost % 2) return giveUp(c);
+      if (c.lost % 2) return giveUp(s, c);
       points = [{ x: a.x, y: a.y }];
     } else c.lost = 0;
     c.route = { to: { x: a.x, y: a.y }, points };
@@ -695,13 +996,15 @@ function updateFamily(s, c, dt, rng) {
   c.clock = (c.clock ?? rng() * 0.35) + dt; // desfase inicial: no piensan todas a la vez
   if (c.clock >= 0.35) { think(s, c, c.clock, rng); c.clock = 0; }
   const a = c.act; c.moving = false;
-  if (!a || a.there || !c.route) { if (a?.kind !== 'rest') add(c, 'energy', -RATES.energyIdle * dt); return; }
+  if (!a || a.there || !c.route) { if (a?.kind !== 'rest' && a?.kind !== 'sleep') add(c, 'energy', -RATES.energyIdle * dt); return; }
   const left = dist(a, c); if (left <= a.reach) return;
   const points = c.route.points;
   while (points.length > 1 && dist(points[0], c) < 0.3) points.shift();
   const dx = points[0].x - c.x, dy = points[0].y - c.y, d = Math.hypot(dx, dy); if (d < 0.02) return;
-  const run = (left > 5 || a.kind === 'drink' || a.kind === 'eat') && !a.place && n.energy > 10; // de paseo no corre
-  const step = Math.min(d, (run ? t.run : a.place ? t.walk * 1.6 : t.walk) * dt), done = walk(s, c, dx / d, dy / d, step);
+  const run = (left > 5 || c.carry || a.kind === 'drink' || a.kind === 'eat') && !a.place && n.energy > 10; // de paseo no corre
+  c.helper = c.carry?.type === 'log' && isChild(c) ? s.children.find(h => h.act?.kind === 'help' && h.act.follow === c && h.act.there) || null : null;
+  const load = !c.carry ? 1 : isChild(c) && c.carry.type === 'log' ? (c.helper ? 0.7 : 0.4) : 0.7; // entre dos hermanas pesa menos
+  const step = Math.min(d, (run ? t.run : a.place ? t.walk * 1.6 : t.walk) * load * dt), done = walk(s, c, dx / d, dy / d, step);
   c.moving = done > step * 0.2; c.face = { x: dx, y: dy };
   add(c, 'energy', -RATES.energyMove * t.tire * dt);
 }
@@ -715,9 +1018,10 @@ function tick(s, input, dt, rng = Math.random) {
   const p = s.player, dir = screenToWorldDir(input.x, input.y);
   routeBudget = 1;
   advanceClock(s, dt * MINUTES_PER_SECOND);
+  updateOrder(s); s.falls = s.falls.filter(f => (f.t += dt) < 0.9);
   p.moving = false;
   if (dir.m) {
-    const step = PLAYER_SPEED * dir.m * (isCritical(p) ? 0.6 : 1) * dt;
+    const step = PLAYER_SPEED * dir.m * (isCritical(p) ? 0.6 : 1) * (1 - 0.08 * (p.carry?.n || 0)) * dt;
     p.moving = walk(s, p, dir.x, dir.y, step) > step * 0.2; p.face = dir;
   }
   add(p, 'hunger', RATES.hunger * dt); add(p, 'thirst', RATES.thirst * dt);
@@ -728,7 +1032,7 @@ function tick(s, input, dt, rng = Math.random) {
   for (let i = 0; i < family.length; i++) { // espacio personal: que no se encimen
     const a = family[i];
     for (const b of [p, ...family.slice(i + 1)]) {
-      const d = dist(a, b), room = 1;
+      const d = dist(a, b), room = asleep(a) || asleep(b) ? 0.7 : 1;
       if (d >= room || d < 1e-3) continue;
       const k = Math.min(1.2 * dt, (room - d) / 2), x = (a.x - b.x) / d, y = (a.y - b.y) / d;
       walk(s, a, x, y, k); if (b !== p) walk(s, b, -x, -y, k); // a Otoosan nadie lo empuja
@@ -772,19 +1076,73 @@ function makeScenery(s) {
   return { flat, tall: [...tall, ...edge] };
 }
 
+// ===== props.js =====
+// Dibujos provisionales del campamento, en isométrico. Se cambian por la lámina de construcción cuando llegue.
+
+const WOOD = ['#c08a52', '#9a6a3a', '#7d5430'], STONE = ['#a9a79c', '#87867d', '#6d6c66'];
+const pt = (x, y, z = 0) => [(x - y) * HW, (x + y) * HH - z];
+const face = (g, color, ...p) => { g.fillStyle = color; g.beginPath(); for (const q of p) g.lineTo(...q); g.closePath(); g.fill(); g.strokeStyle = '#3a2718'; g.lineWidth = 1; g.stroke(); };
+function box(g, x0, y0, x1, y1, z0, z1, [top, left, right]) { // left mira abajo-izquierda; right, abajo-derecha
+  face(g, left, pt(x0, y1, z1), pt(x1, y1, z1), pt(x1, y1, z0), pt(x0, y1, z0));
+  face(g, right, pt(x1, y0, z1), pt(x1, y1, z1), pt(x1, y1, z0), pt(x1, y0, z0));
+  face(g, top, pt(x0, y0, z1), pt(x1, y0, z1), pt(x1, y1, z1), pt(x0, y1, z1));
+}
+const oval = (g, color, y, rx, ry) => { g.fillStyle = color; g.beginPath(); g.ellipse(0, y, rx, ry, 0, 0, 7); g.fill(); g.strokeStyle = '#3a3a36'; g.lineWidth = 1; g.stroke(); };
+
+// Cama: 'bed' es el fondo con almohadas; 'bedTop', la manta que tapa a quien duerme. h es media loseta por lado.
+const bedBack = (h, pillows) => g => {
+  box(g, -h, -h, h, h, 0, 9, WOOD); box(g, -h + 0.07, -h + 0.07, h - 0.07, h - 0.07, 9, 15, ['#f3ead8', '#d9ccb4', '#c9bba2']);
+  box(g, -h, -h, h, -h + 0.1, 9, 30, WOOD);
+  for (const x of pillows) box(g, x - 0.24, -h + 0.16, x + 0.24, -h + 0.52, 15, 19, ['#fffaf0', '#e5dccb', '#d8cdb9']);
+};
+const bedTop = (h, color) => g => { box(g, -h + 0.04, -h + 0.62, h - 0.04, h - 0.04, 10, 22, color); };
+
+// nombre: [ancho, alto, apoyo x, apoyo y, dibujo]
+const PROPS = {
+  floor: [64, 40, 32, 18, g => {
+    box(g, -0.5, -0.5, 0.5, 0.5, -4, 0, ['#b9824b', '#8a5c33', '#70492a']);
+    g.strokeStyle = '#8a5c3399'; g.lineWidth = 1; for (const y of [-0.25, 0, 0.25]) { g.beginPath(); g.moveTo(...pt(-0.5, y)); g.lineTo(...pt(0.5, y)); g.stroke(); }
+  }],
+  bed: [128, 104, 64, 66, bedBack(0.95, [-0.6, 0, 0.6])], bedTop: [128, 104, 64, 66, bedTop(0.95, ['#7a5fa8', '#5f4889', '#503b76'])],
+  cot: [64, 72, 32, 50, bedBack(0.46, [0])], cotTop: [64, 72, 32, 50, bedTop(0.46, ['#d98a63', '#b56c49', '#9b5a3b'])],
+  chest: [56, 60, 28, 42, g => { box(g, -0.4, -0.3, 0.4, 0.3, 0, 18, WOOD); box(g, -0.42, -0.32, 0.42, 0.32, 18, 25, ['#a8733f', '#85562f', '#6b4525']); const [x, y] = pt(0, 0.32, 17); g.fillStyle = '#e2c069'; g.fillRect(x - 3, y - 4, 6, 7); }],
+  well: [76, 96, 38, 78, g => {
+    g.fillStyle = STONE[1]; g.fillRect(-25, -18, 50, 20); oval(g, STONE[1], 2, 25, 12); g.fillStyle = STONE[1]; g.fillRect(-24.5, -18, 49, 20);
+    g.strokeStyle = STONE[2]; g.lineWidth = 1.5; for (const [x, y] of [[-14, -6], [2, -4], [15, -8], [-6, 4], [9, 5]]) { g.beginPath(); g.ellipse(x, y, 6, 4, 0, 0, 7); g.stroke(); }
+    oval(g, STONE[0], -18, 25, 12); oval(g, '#356b76', -17, 18, 8);
+    g.lineWidth = 4; g.strokeStyle = WOOD[2]; for (const x of [-22, 22]) { g.beginPath(); g.moveTo(x, -18); g.lineTo(x, -56); g.stroke(); }
+    face(g, '#a8733f', [-34, -52], [0, -74], [34, -52], [26, -48], [0, -64], [-26, -48]);
+  }],
+  trunk: [48, 28, 24, 20, g => {
+    g.lineCap = 'round'; g.strokeStyle = '#3a2718'; g.lineWidth = 15; g.beginPath(); g.moveTo(-14, -1); g.lineTo(13, -9); g.stroke();
+    g.strokeStyle = '#7d5a3a'; g.lineWidth = 13; g.stroke(); g.strokeStyle = '#94704b'; g.lineWidth = 3; g.beginPath(); g.moveTo(-12, -5); g.lineTo(11, -12); g.stroke();
+    g.fillStyle = '#d9b27c'; g.beginPath(); g.ellipse(-14, -1, 5.5, 6.5, 0.2, 0, 7); g.fill(); g.strokeStyle = '#a87f4d'; g.lineWidth = 1; g.beginPath(); g.ellipse(-14, -1, 2.8, 3.4, 0.2, 0, 7); g.stroke();
+  }],
+  plank: [48, 24, 24, 14, g => { box(g, -0.12, -0.42, 0.12, 0.42, 0, 4, ['#d3a066', '#a9763f', '#8c6034']); }],
+};
+// Dónde va la cabeza de quien duerme, según el lugar en la cama.
+const pillowAt = (type, slot) => { const [x, y] = type === 'bed' ? pt((slot - 1) * 0.6, -0.58, 24) : pt(0, -0.12, 24); return { x, y }; };
+
 // ===== render.js =====
 // Dibujo en Canvas. Todo se pinta una vez en lienzos ocultos y luego solo se copia: menos trabajo, menos calor.
 // El bosque sale de atlas.js y los personajes de cast.js; los dos se generan con los programas de arte/.
 
 const MARK = { tsuki: '#b9a2e2', yami: '#bb5a36' }; // color de cada una en el mapa
 const CAST_SCALE = 0.5; // cast.js se guarda al doble, para que en calidad alta se vea nítido
+// Luz del día: [minuto, rojo, verde, azul]. 255 = sin cambio.
+const LIGHT = [[0, 92, 104, 168], [320, 92, 104, 168], [410, 255, 214, 186], [520, 255, 255, 255], [1020, 255, 255, 255], [1110, 255, 196, 150], [1190, 170, 128, 158], [1270, 92, 104, 168], [1440, 92, 104, 168]];
+function lightAt(minute) {
+  const i = Math.max(1, LIGHT.findIndex(l => l[0] > minute)), a = LIGHT[i - 1], b = LIGHT[i], k = (minute - a[0]) / (b[0] - a[0]);
+  return [1, 2, 3].map(n => Math.round(a[n] + (b[n] - a[n]) * k));
+}
+const WISH = { water: '💧', food: '🍖', bed: '🛏️' }, HOLD = { stone: 'iconStone', fiber: 'grass2', berries: 'iconBerry', water: 'iconWater' };
 const CADENCE = { adult: 3.6, child: 4.4 }; // ritmo de los pasos
 const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
 
 function createRenderer(canvas, art, castArt) {
   const cx = canvas.getContext('2d', { alpha: false });
   let W = 0, H = 0, D = 1, sprites = new Map(), chunks = new Map(), scenery = null, buckets = null;
-  const cam = { x: null, y: null }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada personaje
+  const cam = { x: null, y: null, ox: 0, oy: 0 }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada personaje
 
   function resize(quality) {
     const d = Math.min(window.devicePixelRatio || 1, quality);
@@ -807,6 +1165,16 @@ function createRenderer(canvas, art, castArt) {
 
   const blob = (g, color, x, y, rx, ry = rx, a = 0) => { g.fillStyle = color; g.beginPath(); g.ellipse(x, y, rx, ry, a, 0, 7); g.fill(); };
   const poly = (g, color, ...p) => { g.fillStyle = color; g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.closePath(); g.fill(); };
+
+  // Cosas del campamento; blue = versión de plano, azul y transparente.
+  function prop(name, blue) {
+    const own = PROPS[name]; if (!own) return blue ? blueprint(name) : piece(name);
+    return blue ? blueprint(name) : sprite('o' + name, ...own);
+  }
+  function blueprint(name) {
+    const s = PROPS[name] ? prop(name) : piece(name);
+    return sprite('b' + name, s.w, s.h, s.ax, s.ay, g => { g.drawImage(s.c, -s.ax, -s.ay, s.w, s.h); g.globalCompositeOperation = 'source-atop'; g.fillStyle = '#3f6bffb0'; g.fillRect(-s.ax, -s.ay, s.w, s.h); });
+  }
 
   const TREES = { oak0: 17, oak1: 24, pine0: 22, pine1: 16, sapling: 9, dead: 12, giant: 50 }; // radio de la sombra
   function piece(name, size = 1) {
@@ -893,13 +1261,41 @@ function createRenderer(canvas, art, castArt) {
   function poseOf(c, child, time) {
     let g = gait.get(c.id); if (!g) { g = { x: c.x, y: c.y, time, step: 0, view: 'f', flip: false, seed: gait.size * 1.7 }; gait.set(c.id, g); }
     const d = Math.hypot(c.x - g.x, c.y - g.y), dt = Math.max(0, time - g.time); g.x = c.x; g.y = c.y; g.time = time;
-    if (c.act?.kind === 'rest' && c.act.there) { g.view = 'f'; g.flip = false; return [g, 'fz']; }
+    if ((c.act?.kind === 'rest' || c.act?.kind === 'sleep') && c.act.there) { g.view = 'f'; g.flip = false; return [g, 'fz']; }
     const f = c.face || { x: 1, y: 1 }, dx = (f.x - f.y) * HW, dy = (f.x + f.y) * HH, side = Math.abs(dx), up = Math.abs(dy) * (g.view === 's' ? 0.85 : 1.25); // margen: en diagonal no cambia de vista a cada rato
     g.view = side > up ? 's' : dy < 0 ? 'b' : 'f'; g.flip = g.view === 's' && dx < 0;
     if (!c.moving) { g.step = 0; return [g, g.view === 'f' && (time + g.seed) % 4.3 < 0.13 ? 'fz' : g.view + '0']; }
     if (d < 2) g.step += Math.sqrt(d * dt) * (child ? CADENCE.child : CADENCE.adult);
     return [g, g.view + (g.view === 's' ? '1023' : '1020')[Math.floor(g.step) % 4]];
   }
+
+  const bubble = icon => sprite('w' + icon, 30, 34, 15, 32, g => {
+    g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-4, -7); g.lineTo(0, -1); g.lineTo(4, -7); g.arc(0, -18, 12, 1.2, 1.94 + Math.PI * 2 - 0.001); g.closePath(); g.fill(); g.stroke();
+    g.font = '13px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(icon, 0, -17);
+  });
+  const glow = () => sprite('glow', 420, 300, 210, 150, g => { g.scale(1, 0.7); const f = g.createRadialGradient(0, 0, 8, 0, 0, 205); f.addColorStop(0, '#ffb45ccc'); f.addColorStop(0.4, '#e0803c66'); f.addColorStop(1, '#c0602000'); g.fillStyle = f; g.fillRect(-210, -214, 420, 428); });
+
+  // Lo que alguien lleva en brazos.
+  function carried(l, x, y) {
+    if (l.type === 'log') for (let i = 0; i < l.n; i++) put(prop('trunk'), x, y - i * 8);
+    else if (l.type === 'wood') for (let i = 0; i < Math.min(3, l.n); i++) put(prop('plank'), x, y - i * 4);
+    else put(piece(HOLD[l.type], 0.45), x, y + 8);
+  }
+
+  // Quien duerme en cama: solo se asoma la cabeza, y la manta va encima.
+  function sleeper(c, x, y) {
+    const [sx, sy, w, h, ax] = CAST[`${isChild(c) ? c.hair : c.id}_fz`], cut = Math.round(h * 0.47), k = CAST_SCALE * 0.82;
+    put(sprite(`h${isChild(c) ? c.hair : c.id}`, w * k + 4, cut * k + 4, ax * k + 2, cut * k + 2, g => g.drawImage(castArt, sx, sy, w, cut, -ax * k, -cut * k, w * k, cut * k)), x, y + 12);
+  }
+  function structure(b, q, s) {
+    const top = PROPS[b.type + 'Top'];
+    if (b.plan) { cx.globalAlpha = 0.75; put(prop(b.type, true), q.x, q.y); if (top) put(prop(b.type + 'Top', true), q.x, q.y); cx.globalAlpha = 1; return; }
+    put(prop(b.type), q.x, q.y);
+    if (!top) return;
+    for (const c of [...s.twins, ...s.children]) if (inBed(c) && c.act.bed === b) { const at = pillowAt(b.type, c.act.slot); sleeper(c, q.x + at.x, q.y + at.y); }
+    put(prop(b.type + 'Top'), q.x, q.y);
+  }
+  const inBed = c => c.act?.kind === 'sleep' && c.act.there && c.act.bed;
 
   const label = (text, size, bold) => sprite(`t${size}${bold}${text}`, text.length * size * 0.72 + 12, size + 8, (text.length * size * 0.72 + 12) / 2, size + 2, g => {
     g.font = `${bold ? 700 : 500} ${size}px system-ui,sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#17231e'; g.strokeText(text, 0, 0); g.fillStyle = '#fff'; g.fillText(text, 0, 0);
@@ -919,46 +1315,84 @@ function createRenderer(canvas, art, castArt) {
     cx.globalAlpha = 1;
   }
 
-  function draw(s, dt, time) {
+  function draw(s, dt, time, ghost) {
     const p = s.player, k = cam.x === null ? 1 : 1 - Math.exp(-dt * 9);
     cam.x = cam.x === null ? p.x : cam.x + (p.x - cam.x) * k; cam.y = cam.y === null ? p.y : cam.y + (p.y - cam.y) * k;
-    const c0 = toScreen(cam.x, cam.y), ox = W / 2 - c0.x, oy = H * 0.52 - c0.y;
+    const c0 = toScreen(cam.x, cam.y), ox = W / 2 - c0.x, oy = H * 0.52 - c0.y; cam.ox = ox; cam.oy = oy;
     const at = o => { const q = toScreen(o.x, o.y); return { x: q.x + ox, y: q.y + oy }; };
     if (!scenery) prepare(s);
     cx.setTransform(D, 0, 0, D, 0, 0);
     ground(ox, oy); ripples(ox, oy, time);
+    const floors = s.structures.filter(b => b.type === 'floor').map(b => ({ b, q: at(b), z: b.x + b.y })).filter(({ q }) => q.x > -40 && q.x < W + 40 && q.y > -30 && q.y < H + 30).sort((a, b) => a.z - b.z);
+    for (const { b, q } of floors) structure(b, q, s);
 
     const items = [], pp = at(p);
     const seen = q => q.x > -110 && q.x < W + 110 && q.y > -30 && q.y < H + 180;
     const add = (o, name, size) => { const q = at(o); if (seen(q)) items.push({ z: o.x + o.y, q, name, size }); };
     for (const b of buckets) {
       if (b.q.x + ox < -230 || b.q.x + ox > W + 230 || b.q.y + oy < -90 || b.q.y + oy > H + 240) continue;
-      for (const o of b.tall) add(o, o.name, o.size);
-      if (b.i >= 0 && b.j >= 0 && b.i < MAP / CELL && b.j < MAP / CELL) for (const r of resourcesNear(s, (b.i + 0.5) * CELL, (b.j + 0.5) * CELL, 0)) { const name = lookOf(r); if (name) add(r, name); }
+      for (const o of b.tall) if (!floors.length || !floorAt(s, o.x, o.y)) add(o, o.name, o.size);
+      if (b.i >= 0 && b.j >= 0 && b.i < MAP / CELL && b.j < MAP / CELL) for (const r of resourcesNear(s, (b.i + 0.5) * CELL, (b.j + 0.5) * CELL, 0)) { const name = lookOf(r); if (name && !(floors.length && floorAt(s, r.x, r.y))) add(r, name); }
     }
-    for (const b of [...s.structures, ...LANDMARKS]) add(b, b.type);
+    for (const b of LANDMARKS) add(b, b.type);
+    for (const b of s.structures) if (b.type !== 'floor') { const q = at(b); if (seen(q)) items.push({ z: b.x + b.y, q, b }); }
+    for (const o of s.items) { const q = at(o); if (seen(q)) items.push({ z: o.x + o.y, q, log: true }); }
+    for (const f of s.falls) { const q = at(f); items.push({ z: f.x + f.y, q, fall: f }); }
     const people = [p, ...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
-    for (const c of people) { const q = at(c); if (seen(q)) items.push({ z: c.x + c.y, q, c }); }
+    for (const c of people) { const q = at(c); if (seen(q) && !inBed(c)) items.push({ z: c.x + c.y, q, c }); }
     items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
 
     const pz = p.x + p.y;
-    for (const { z, q, name, size, c } of items) {
+    for (const { z, q, name, size, c, b, log, fall } of items) {
+      if (b) { structure(b, q, s); continue; }
+      if (log) { put(prop('trunk'), q.x, q.y + 4); continue; }
+      if (fall) { const k = Math.min(1, fall.t / 0.7); cx.save(); cx.translate(q.x, q.y); cx.rotate(k * k * 1.5); cx.globalAlpha = fall.t > 0.7 ? Math.max(0, 1 - (fall.t - 0.7) / 0.2) : 1; put(piece(fall.look), 0, 0); cx.restore(); continue; }
       if (name) {
         const sp = piece(name, size ? Math.round(size * 10) / 10 : 1), up = q.y - pp.y;
         const hides = z > pz && sp.h > 80 && name !== 'waterfall' && Math.abs(q.x - pp.x) < sp.w * 0.42 && up > 0 && up < sp.h * 0.92;
         if (hides) cx.globalAlpha = 0.4;
         put(sp, q.x, q.y); cx.globalAlpha = 1; continue;
       }
-      const child = c.id.startsWith('child'), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame);
+      const child = isChild(c), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame);
       const breath = c.moving ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
+      const hand = c.carry && { x: q.x + (g.view === 's' ? (g.flip ? -14 : 14) : 0), y: q.y - (child ? 18 : 30) };
+      if (c.helper) { const h = at(c.helper); hand.x = (q.x + h.x) / 2; hand.y = (q.y + h.y) / 2 - 30; } // cargan entre dos
+      if (hand && g.view === 'b') carried(c.carry, hand.x, hand.y);
       if (g.flip || breath !== 1) { cx.save(); cx.translate(q.x, q.y); cx.scale(g.flip ? -1 : 1, breath); put(sp, 0, 0); cx.restore(); } else put(sp, q.x, q.y);
-      if (frame === 'fz' && c.act?.kind === 'rest') for (let i = 0; i < 2; i++) { const t = (time * 0.45 + g.seed + i / 2) % 1; cx.globalAlpha = Math.sin(t * Math.PI); put(label('z', 10 + i * 3, true), q.x + 20 + t * 8, q.y - (child ? 44 : 66) - t * 16); cx.globalAlpha = 1; }
+      if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
+      if (frame === 'fz' && (c.act?.kind === 'rest' || c.act?.kind === 'sleep')) for (let i = 0; i < 2; i++) { const t = (time * 0.45 + g.seed + i / 2) % 1; cx.globalAlpha = Math.sin(t * Math.PI); put(label('z', 10 + i * 3, true), q.x + 20 + t * 8, q.y - (child ? 44 : 66) - t * 16); cx.globalAlpha = 1; }
+    }
+    // Luz del momento: un solo tinte sobre toda la escena, y encima el resplandor de las fogatas.
+    const light = lightAt(s.minute), dark = 1 - light[1] / 255;
+    if (dark > 0.02) {
+      cx.globalCompositeOperation = 'multiply'; cx.fillStyle = `rgb(${light})`; cx.fillRect(0, 0, W, H);
+      cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = Math.min(0.75, dark * 1.1) * (0.93 + Math.sin(time * 7) * 0.04);
+      for (const { b, q } of items) if (b?.type === 'fire' && !b.plan) put(glow(), q.x, q.y - 10);
+      cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
+    }
+    for (const { b, q } of items) if (b?.plan && Math.hypot(b.x - p.x, b.y - p.y) < 7) { // lo que falta para terminar un plano
+      const need = needsLeft(b.plan); need.forEach(([k, n], i) => put(label(`${n} ${ITEM_NAMES[k]}`, 10, true), q.x, q.y - 12 - (need.length - 1 - i) * 13));
+      if (!need.length) put(label('¡A martillar!', 10, true), q.x, q.y - 12);
+    }
+    if (ghost) {
+      const q = at(ghost); cx.globalAlpha = 0.6 + Math.sin(time * 5) * 0.15;
+      if (ghost.type === 'remove') { cx.strokeStyle = ghost.why ? '#ffffff80' : '#ff8a70'; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(q.x, q.y - HH); cx.lineTo(q.x + HW, q.y); cx.lineTo(q.x, q.y + HH); cx.lineTo(q.x - HW, q.y); cx.closePath(); cx.stroke(); }
+      else {
+        put(prop(ghost.type, true), q.x, q.y); if (PROPS[ghost.type + 'Top']) put(prop(ghost.type + 'Top', true), q.x, q.y);
+        const n = sizeOf(ghost.type); cx.fillStyle = ghost.why ? '#ff4a30' : '#7fa4ff60'; cx.beginPath(); cx.moveTo(q.x, q.y - HH * n); cx.lineTo(q.x + HW * n, q.y); cx.lineTo(q.x, q.y + HH * n); cx.lineTo(q.x - HW * n, q.y); cx.fill(); // rojo: ahí no se puede
+      }
+      cx.globalAlpha = 1;
+    }
+    for (const c of [...s.twins, ...s.children]) if (inBed(c)) { // "z" sobre las camas
+      const b = c.act.bed, q = at(b); if (!seen(q)) continue; const h = PROPS[b.type] ? pillowAt(b.type, c.act.slot) : { x: c.act.slot * 24 - 12, y: -50 }, t = (time * 0.4 + c.act.slot / 3) % 1;
+      cx.globalAlpha = Math.sin(t * Math.PI); put(label('z', 12, true), q.x + h.x + t * 8, q.y + h.y - 34 - t * 18); cx.globalAlpha = 1;
     }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const far = c => Math.hypot(c.x - p.x, c.y - p.y);
     const near = people.filter(c => c.id.startsWith('child') && far(c) < 3).sort((a, b) => far(a) - far(b))[0];
     for (const { q, c } of items) if (c) {
-      const child = c.id.startsWith('child');
+      if (s.order?.left.includes(c.id) && !(c.act?.kind === 'sleep' && c.act.there)) put(bubble(WISH[s.order.kind]), q.x + (isChild(c) ? 20 : 26), q.y - (isChild(c) ? 48 : 74) + Math.sin(time * 3 + q.x / 50) * 1.5);
+      const child = isChild(c);
       if (child && c !== near) continue;
       put(label(c.name, child ? 10 : 11, true), q.x, q.y - (child ? 62 : 92));
       if (c !== p && !child && !(c.act?.follow && c.act.there)) put(label(activity(c), 9, false), q.x, q.y + 16);
@@ -986,13 +1420,17 @@ function createRenderer(canvas, art, castArt) {
       taken.push(b); g.textAlign = 'left'; g.textBaseline = 'top'; g.lineWidth = 5; g.strokeStyle = '#17231e'; g.strokeText(text, b[0], b[1]); g.fillStyle = '#fff'; g.fillText(text, b[0], b[1]);
     };
     const marks = LANDMARKS.map(l => mark(l, l.name, '#e6d9a8', 5));
-    marks.push(mark({ x: 80, y: 77 }, 'El lago', '#8fc4bf', 5), mark(s.structures[0] || HOME, s.structures.length ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
+    marks.push(mark({ x: 80, y: 77 }, 'El lago', '#8fc4bf', 5), mark(campOf(s), s.structures.some(b => !b.plan) ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
     marks.reverse().forEach(name);
   }
 
   const icon = name => { const [x, y, w, h] = ATLAS[name], c = document.createElement('canvas'); c.width = c.height = 64; const k = 64 / Math.max(w, h); c.getContext('2d').drawImage(art, x, y, w, h, (64 - w * k) / 2, (64 - h * k) / 2, w * k, h * k); return c.toDataURL(); };
 
-  return { resize, draw, drawMap, icon, recenter: () => { cam.x = null; gait.clear(); } };
+  const pick = (x, y) => { const a = (x - cam.ox) / HW, b = (y - cam.oy) / HH; return { x: (a + b) / 2, y: (b - a) / 2 }; }; // punto de la pantalla -> mundo
+
+  const screen = (x, y) => { const q = toScreen(x, y); return { x: q.x + cam.ox, y: q.y + cam.oy }; };
+
+  return { pick, screen, resize, draw, drawMap, icon, recenter: () => { cam.x = null; gait.clear(); } };
 }
 
 // ===== main.js =====
@@ -1032,7 +1470,9 @@ function persist(manual) {
 
 // ---------- Panel superior ----------
 const ICONS = { wood: 'iconWood', stone: 'iconStone', fiber: 'grass2', berries: 'iconBerry', water: 'iconWater', rope: 'iconRope' }, img = {};
-const TARGET = { tree: ['🪓', 'Talar'], log: ['wood', 'Leña'], stone: ['stone', 'Piedra'], boulder: ['stone', 'Picar'], berry: ['berries', 'Bayas'], grass: ['fiber', 'Fibra'], water: ['water', 'Agua'] };
+const TARGET = { tree: ['🪓', 'Talar'], log: ['wood', 'Leña'], stone: ['stone', 'Piedra'], boulder: ['stone', 'Picar'], berry: ['berries', 'Bayas'], grass: ['fiber', 'Fibra'], water: ['water', 'Agua'],
+  pickup: ['wood', 'Cargar'], putdown: ['👇', 'Dejar'], store: ['wood', 'Guardar'], give: ['wood', 'Entregar'], supply: ['📦', 'Entregar'], hammer: ['🔨', 'Martillar'], missing: ['📐', 'Falta…'] };
+const WISHES = { water: ['💧', 'Agua'], food: ['🍖', 'Comida'], bed: ['🛏️', 'Camas'] };
 const last = {};
 const put = (id, html) => { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; } }; // solo textos propios, nunca datos guardados
 function bar(icon, name, v, high) { // high = 100 es bueno (energía)
@@ -1042,27 +1482,61 @@ function bar(icon, name, v, high) { // high = 100 es bueno (energía)
 function hud(force) {
   if (force) for (const k in last) delete last[k];
   const h = Math.floor(s.minute / 60), m = Math.floor(s.minute % 60 / 10) * 10;
-  put('clock', `🗺️ <b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  const left = s.order ? shownFamily(s).filter(c => s.order.left.includes(c.id)).length : 0, [wish, wishName] = WISHES[s.order?.kind || 'water'];
+  put('clock', `<span>🗺️ <b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</span><span class="wish ${left ? '' : 'done'}" role="img" aria-label="${wishName}: ${left ? `faltan ${left}` : 'listo'}">${phaseOf(s.minute).name} · ${wish} ${left || '✓'}</span>`);
   put('needs', [s.player, ...s.twins].map(c => `<b>${c.name}</b>${bar('🍖', 'Hambre', c.needs.hunger)}${bar('💧', 'Sed', c.needs.thirst)}${bar('⚡', 'Energía', c.needs.energy, true)}`).join(''));
   put('inventory', Object.keys(ICONS).map(k => `<span role="img" aria-label="${ITEM_NAMES[k]} ${s.inventory[k]}">${img[k]} ${s.inventory[k]}</span>`).join(''));
-  const t = nearbyTarget(s), [icon, name] = t ? TARGET[t.kind] : ['✋', 'Recoger'];
-  put('action', `<i>${img[icon] || icon}</i>${name}`); $('action').classList.toggle('ready', !!t);
+  const t = nearbyTarget(s), [icon, name] = placing ? (placing.type === 'remove' ? ['🧹', 'Quitar'] : ['📐', 'Colocar']) : t ? TARGET[t.kind] : ['✋', 'Recoger'];
+  put('action', `<i>${img[icon] || icon}</i>${name}`); $('action').classList.toggle('ready', placing ? !ghost()?.why : !!t);
+  put('craft', placing ? '<i>✔️</i>Terminar' : '<i>📐</i>Construir'); $('craft').classList.toggle('on', !!placing);
   const p = s.player.needs;
-  put('hint', !isCritical(s.player) ? '' : p.thirst >= 90 ? 'Tienes mucha sed: caminas más lento. Bebe en el río.' : p.hunger >= 90 ? 'Tienes mucha hambre: caminas más lento. Come bayas.' : 'Estás sin fuerzas: caminas más lento. Duerme un poco.');
+  put('hint', placing ? ghost().why || (placing.type === 'floor' ? 'Toca o arrastra en el suelo para poner piso.' : placing.type === 'remove' ? 'Toca lo que quieras quitar.' : 'Toca el suelo o camina para elegir el lugar.') : !isCritical(s.player) ? '' : p.thirst >= 90 ? 'Tienes mucha sed: caminas más lento. Bebe en el río.' : p.hunger >= 90 ? 'Tienes mucha hambre: caminas más lento. Come bayas.' : 'Estás sin fuerzas: caminas más lento. Duerme un poco.');
 }
 
 // ---------- Botones ----------
 const say = fn => () => { toast(fn()); hud(true); };
-$('action').onclick = say(() => gather(s));
+$('action').onclick = say(() => (placing ? confirmPlace() : gather(s)));
 $('eat').onclick = say(() => eat(s, s.player));
 $('drink').onclick = say(() => drink(s, s.player));
 $('care').onclick = say(() => care(s));
-$('craft').onclick = () => modal('Fabricar', 'Lo construido aparece en el espacio libre más cercano.', Object.keys(RECIPES).map(id => ({
-  label: `${RECIPES[id].name}\n${costText(id)}`, off: !canCraft(s, id), fn: () => { toast(craft(s, id)); persist(); },
-})));
+const costOf = o => Object.entries(o.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ');
+$('craft').onclick = () => {
+  if (placing) { placing = null; hud(true); persist(); return; }
+  modal('Construir', 'Elige un plano y colócalo. Tú y tu familia llevan los materiales y lo terminan.', [
+    ...Object.entries(BUILDS).map(([type, b]) => ({ label: `${b.name}${b.about ? ` · ${b.about}` : ''}\n${costOf(b)}`, fn: () => { placing = { type, at: null }; } })),
+    ...Object.entries(RECIPES).map(([id, o]) => ({ label: `${o.name} · Se hace al momento\n${costOf(o)}`, off: !canCraft(s, id), fn: () => { toast(craft(s, id)); persist(); } })),
+    { label: 'Quitar algo\nRecuperas los materiales', off: !s.structures.length, fn: () => { placing = { type: 'remove', at: null }; } },
+  ]);
+};
+
+// ---------- Colocar planos ----------
+let placing = null; // { type, at }: at es la loseta tocada; sin tocar, va delante de Otoosan
+function ghost() {
+  if (!placing) return null;
+  const p = s.player, f = p.face || { x: 1, y: 1 }, l = Math.hypot(f.x, f.y) || 1, reach = BUILDS[placing.type]?.size === 2 ? 2.2 : 1.6;
+  const at = snap(placing.type, ...(placing.at ? [placing.at.x, placing.at.y] : [p.x + f.x / l * reach, p.y + f.y / l * reach]));
+  if (placing.type === 'floor' && placing.at && floorAt(s, at.x, at.y)) return { type: 'floor', ...at, why: null, hide: true }; // la loseta que se acaba de pintar
+  return { type: placing.type, ...at, why: placing.type === 'remove' ? (buildAt(s, at.x, at.y) ? null : 'Toca lo que quieras quitar.') : cannotPlace(s, placing.type, at.x, at.y) };
+}
+function confirmPlace() {
+  const g = ghost(), type = placing.type;
+  if (type === 'remove') { const b = buildAt(s, g.x, g.y); return b ? removeBuild(s, b) : g.why; }
+  const why = placePlan(s, type, g.x, g.y); if (why) return why;
+  if (type !== 'floor') { placing = null; persist(); }
+  return `Plano listo: ${BUILDS[type].name}. Faltan ${costOf(BUILDS[type])}.`;
+}
+function touchGround(e) {
+  if (!placing || paused()) return;
+  const at = view.pick(e.clientX, e.clientY), tile = snap('floor', at.x, at.y), old = placing.at && snap('floor', placing.at.x, placing.at.y), same = old && old.x === tile.x && old.y === tile.y;
+  placing.at = at;
+  if (placing.type === 'floor' && !(same && e.type === 'pointermove')) placePlan(s, 'floor', at.x, at.y); // el piso se pinta arrastrando
+  hud();
+}
+$('world').onpointerdown = touchGround;
+$('world').onpointermove = e => { if (e.buttons) touchGround(e); };
 $('family').onclick = $('needs').onclick = () => {
   const all = [...s.twins, ...s.children];
-  modal('Familia', all.map(c => `${c.name}: ${mood(c)}. ${activity(c)}.\nHambre ${Math.round(c.needs.hunger)} · Sed ${Math.round(c.needs.thirst)} · Energía ${Math.round(c.needs.energy)} · Compañía ${Math.round(100 - c.needs.social)} · Diversión ${Math.round(100 - c.needs.fun)}`).join('\n\n'), [
+  modal('Familia', all.map(c => `${c.name}: ${mood(c)}. ${activity(c)}.\nHambre ${Math.round(c.needs.hunger)} · Sed ${Math.round(c.needs.thirst)} · Energía ${Math.round(c.needs.energy)} · Compañía ${Math.round(100 - c.needs.social)} · Diversión ${Math.round(100 - c.needs.fun)} · Cariño ${Math.round(c.bond)}`).join('\n\n'), [
     ...all.flatMap(c => [
       { label: `Dar bayas a ${c.name}`, off: s.inventory.berries < 1, fn: () => toast(eat(s, c)) },
       { label: `Dar agua a ${c.name}`, off: s.inventory.water < 1, fn: () => toast(drink(s, c)) },
@@ -1077,7 +1551,7 @@ $('clock').onclick = () => {
   $('mb').append(c); view.drawMap(c, s);
 };
 $('sleep').onclick = () => modal('Dormir', 'La familia descansa hasta las 08:00. Recuperan energía, pero despiertan con algo de hambre y sed.', [
-  { label: 'Dormir', fn: () => { sleep(s); persist(); toast(`Día ${s.day}. La familia descansó.`); } }]);
+  { label: 'Dormir', fn: () => { sleep(s); persist(); toast(`Día ${s.day}. ${s.news.join(' ')}`); s.news.length = 0; } }]);
 function settings() {
   const o = s.settings, pick = (key, value, label) => ({ label, on: o[key] === value, fn: () => { o[key] = value; resize(); persist(); settings(); } });
   modal('Ajustes', canSave ? 'Si el teléfono se calienta, usa 30 FPS y calidad baja.' : 'Este navegador no permite guardar: la partida se perderá al cerrar.', [
@@ -1087,7 +1561,7 @@ function settings() {
     pick('meter', !o.meter, o.meter ? 'Ocultar medidor' : 'Mostrar medidor'),
     { label: 'Guardar ahora', fn: () => persist(true) },
     { label: 'Nueva partida', fn: () => modal('¿Empezar de cero?', 'Se borrará la partida actual. No se puede deshacer.', [{ label: 'Borrar y empezar', fn: () => {
-      const keep = s.settings; s = newState(); s.settings = keep; navOf(s); view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
+      const keep = s.settings; s = newState(); s.settings = keep; placing = null; navOf(s); view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
     } }]) },
   ]);
 }
@@ -1109,7 +1583,7 @@ function stopJoy() { finger = null; joy.x = joy.y = 0; $('knob').style.transform
 stick.onpointerdown = e => { if (finger !== null) return; finger = e.pointerId; stick.setPointerCapture(finger); moveJoy(e); };
 stick.onpointermove = e => { if (e.pointerId === finger) moveJoy(e); };
 stick.onpointerup = stick.onpointercancel = stick.onlostpointercapture = e => { if (e.pointerId === finger) stopJoy(); };
-addEventListener('keydown', e => { if (e.key === 'Escape') close(); keys.add(e.key.toLowerCase()); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { placing = null; close(); } keys.add(e.key.toLowerCase()); });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => { keys.clear(); stopJoy(); });
 addEventListener('contextmenu', e => e.preventDefault());
@@ -1125,7 +1599,8 @@ function loop(now) {
   before = now;
   if (paused()) return;
   const t0 = performance.now(), dt = Math.min(0.1, gap / 1000);
-  time += dt; tick(s, input(), dt); view.draw(s, dt, time);
+  time += dt; tick(s, input(), dt); if (placing?.at && s.player.moving) placing.at = null; const g = ghost(); view.draw(s, dt, time, g?.hide ? null : g);
+  if (s.news.length) { toast(s.news.join(' ')); s.news.length = 0; hudAt = 0; }
   if (time > hudAt) { hudAt = time + 0.4; hud(); }
   if (time > saveAt) { saveAt = time + 30; persist(); }
   cost += performance.now() - t0; count++;
@@ -1150,11 +1625,11 @@ async function boot() {
   $('eat').firstChild.innerHTML = img.berries; $('drink').firstChild.innerHTML = img.water;
   navOf(s); // prepara las rutas antes de empezar, no a mitad del juego
   ready = true; resize(); hud(); start();
-  toast({ new: 'Explora, reúne recursos y cuida a tu familia.', ok: 'Bienvenido de vuelta.', migrated: 'Partida de la versión 0.2 recuperada.', backup: 'La partida estaba dañada. Se recuperó la copia anterior.',
+  toast({ new: 'Tala, construye y cuida a tu familia.', ok: 'Bienvenido de vuelta.', migrated: 'Partida de la versión 0.2 recuperada.', backup: 'La partida estaba dañada. Se recuperó la copia anterior.',
     lost: 'La partida guardada estaba dañada. Empiezas una nueva.', nostorage: 'Este navegador no permite guardar la partida.' }[status]);
 }
 boot();
-window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize }; // para pruebas
+window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, screen: view.screen }; // para pruebas
 }));
 </script>
 </body></html>

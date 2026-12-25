@@ -24,6 +24,8 @@ function curve(points, steps) {
   return out;
 }
 
+export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
 // Punto más cercano de una línea quebrada; w es el ancho ahí.
 function nearestOn(line, x, y) {
   let best = { x: 0, y: 0, d: Infinity, w: 0, i: 0 };
@@ -122,7 +124,7 @@ const COLS = Math.ceil(MAP / CELL), INDEX = new WeakMap();
 function indexOf(s) {
   let ix = INDEX.get(s.resources);
   if (!ix) {
-    ix = { cells: Array.from({ length: COLS * COLS }, () => []), nav: null, built: 0 };
+    ix = { cells: Array.from({ length: COLS * COLS }, () => []), nav: null, built: new Set() };
     for (const r of s.resources) ix.cells[Math.floor(r.y / CELL) * COLS + Math.floor(r.x / CELL)].push(r);
     INDEX.set(s.resources, ix);
   }
@@ -132,11 +134,12 @@ export function* resourcesNear(s, x, y, reach) {
   const { cells } = indexOf(s), lo = v => Math.max(0, Math.floor((v - reach) / CELL)), hi = v => Math.min(COLS - 1, Math.floor((v + reach) / CELL));
   for (let j = lo(y); j <= hi(y); j++) for (let i = lo(x); i <= hi(x); i++) yield* cells[j * COLS + i];
 }
-export const radiusOf = o => (o.amount === 0 && o.type !== 'berry' ? 0 : SOLID[o.type] || 0);
+export const radiusOf = o => (o.plan || (o.amount === 0 && o.type !== 'berry') ? 0 : SOLID[o.type] || 0); // los planos se pueden atravesar
 
 function* solidsNear(s, x, y, reach) {
   for (const r of resourcesNear(s, x, y, reach + 1)) if (radiusOf(r)) yield r;
-  yield* s.structures; yield* LANDMARKS;
+  for (const b of s.structures) if (radiusOf(b)) yield b;
+  yield* LANDMARKS;
 }
 
 export function isFree(s, x, y, r = BODY) {
@@ -199,12 +202,14 @@ export function navOf(s) {
     }
     for (const l of LANDMARKS) stamp(waterGrid, l, SOLID[l.type], 1);
   }
-  if (!ix.nav) { ix.nav = waterGrid.slice(); ix.built = 0; for (const r of s.resources) if (radiusOf(r)) stamp(ix.nav, r, radiusOf(r), 1); }
-  for (; ix.built < s.structures.length; ix.built++) { const b = s.structures[ix.built]; stamp(ix.nav, b, SOLID[b.type], 1); }
+  if (!ix.nav) { ix.nav = waterGrid.slice(); ix.built.clear(); for (const r of s.resources) if (radiusOf(r)) stamp(ix.nav, r, radiusOf(r), 1); }
+  for (const b of s.structures) if (radiusOf(b) && !ix.built.has(b)) { ix.built.add(b); stamp(ix.nav, b, radiusOf(b), 1); }
   return ix.nav;
 }
 // Un árbol talado o una piedra agotada dejan el paso libre.
 export function clearSolid(s, r) { const ix = indexOf(s); if (ix.nav && r.type !== 'berry' && SOLID[r.type]) stamp(ix.nav, r, SOLID[r.type], -1); }
+
+export function unstamp(s, b) { const ix = indexOf(s); if (ix.nav && ix.built.delete(b)) stamp(ix.nav, b, SOLID[b.type], -1); }
 
 // ¿Se puede ir en línea recta? Mira la misma cuadrícula, que es mucho más rápido que medir cada obstáculo.
 export function clearLine(nav, a, b, stop = 0) {

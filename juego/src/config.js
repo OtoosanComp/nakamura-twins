@@ -30,13 +30,31 @@ export const NEKO = {
 
 export const AMOUNT = { tree: 3, log: 2, stone: 2, boulder: 5, berry: 3, grass: 3 };
 export const YIELD = { tree: 'wood', log: 'wood', stone: 'stone', boulder: 'stone', berry: 'berries', grass: 'fiber' };
-export const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, giant: 1.1, waterfall: 2 };
+export const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, bed: 0.95, cot: 0.45, well: 0.6, chest: 0.42, giant: 1.1, waterfall: 2 };
 export const BODY = 0.25;        // radio de un personaje
 export const FORD_HALF = 0.75;   // medio ancho de los pasos de piedras
 
+// Planos. size: losetas por lado. work: martillazos para terminarlo. floor: va encima del piso de madera.
+export const BUILDS = {
+  floor: { name: 'Piso de madera', cost: { wood: 1 }, work: 0, size: 1 },
+  bed: { name: 'Cama grande', cost: { wood: 6, fiber: 4 }, work: 5, size: 2, floor: true, about: 'Para los adultos' },
+  cot: { name: 'Camita', cost: { wood: 2, fiber: 2 }, work: 3, size: 1, floor: true, about: 'Para una hija' },
+  shelter: { name: 'Refugio', cost: { wood: 8, fiber: 4 }, work: 5, size: 2, about: 'Duermen dos' },
+  fire: { name: 'Fogata', cost: { wood: 4, stone: 2 }, work: 2, size: 1, about: 'Da luz de noche' },
+  chest: { name: 'Almacén', cost: { wood: 4 }, work: 3, size: 1, about: 'Aquí llevan todo' },
+  well: { name: 'Pozo', cost: { stone: 8, wood: 2 }, work: 6, size: 1, about: 'Agua en el campamento' },
+};
+export const LOG_WOOD = 2;       // madera que da cada tronco
+export const MAX_LOGS = 3;       // troncos que carga Otoosan
+export const HELP_BOND = 35;     // con menos cariño que esto, dejan de ayudar
+// Momentos del día y lo que pide la familia en cada uno.
+export const PHASES = [
+  { id: 'morning', name: 'Mañana', from: 360, wants: 'water' },
+  { id: 'afternoon', name: 'Tarde', from: 780, wants: 'food' },
+  { id: 'night', name: 'Noche', from: 1140, wants: 'bed' },
+];
+
 export const RECIPES = {
-  fire: { name: 'Fogata', cost: { wood: 4, stone: 2 }, done: 'Construiste una fogata.' },
-  shelter: { name: 'Refugio', cost: { wood: 8, fiber: 4 }, done: 'Construiste un refugio.' },
   rope: { name: 'Cuerda', cost: { fiber: 3 }, done: 'Fabricaste una cuerda.' },
 };
 export const ITEM_NAMES = { wood: 'madera', stone: 'piedra', fiber: 'fibra', berries: 'bayas', water: 'agua', fish: 'peces', rope: 'cuerda' };
