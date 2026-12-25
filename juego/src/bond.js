@@ -1,5 +1,5 @@
 // Cariño: la atención de cada día, el pescado fresco, jugar con una pluma y los mimos en la cama grande. Sin nada de pantalla.
-import { CARE, CARE_BONUS, EFFORT, CHILD_BOND, MAX_CHILDREN, MAX_MEMORIES, SOLID } from './config.js';
+import { CARE, CARE_BONUS, EFFORT, CHILD_BOND, MAX_CHILDREN, MAX_MEMORIES, SOLID, RAW_FISH } from './config.js';
 import { dist, isFree, freeSpot, walk, walled } from './world.js';
 import { isChild, traits, natureOf, add, addBond, willHelp, satisfy, putDown, cue, pop } from './camp.js';
 import { speak } from './talk.js';
@@ -42,7 +42,7 @@ export function gift(s, c) {
 export function treat(s, c) { // pescado fresco: lo que más les gusta
   if (s.inventory.fish < 1) return nope(s, 'No tienes pescado fresco. Pesca en el río o en el lago.');
   if (asleepNow(c)) return nope(s, `${c.name} está dormida. Guárdaselo para cuando despierte.`);
-  s.inventory.fish--; add(c, 'hunger', -25); satisfy(s, c, 'food'); const gain = attend(s, c, 'fish'); remember(c, 'Otoosan le dio pescado fresco');
+  s.inventory.fish--; add(c, 'hunger', -RAW_FISH); satisfy(s, c, 'food'); const gain = attend(s, c, 'fish'); remember(c, 'Otoosan le dio pescado fresco');
   return gain ? { tsuki: 'Tsuki mueve la cola: ¡pescado fresco!', yami: '¡Yami se lo come de un bocado!' }[c.id] || `¡A ${c.name} le brillan los ojos!` : `${c.name} ya comió mucho pescado hoy, pero no dice que no.`;
 }
 

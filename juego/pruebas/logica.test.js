@@ -59,7 +59,7 @@ test('las nekomimis son más ágiles y fuertes que Otoosan', () => {
 
 test('Otoosan puede comer y beber', () => {
   const s = newState(); s.player.needs.hunger = s.player.needs.thirst = 80;
-  eat(s, s.player); assert.equal(s.player.needs.hunger, 55); assert.equal(s.inventory.berries, 1);
+  eat(s, s.player); assert.equal(s.player.needs.hunger, 70); assert.equal(s.inventory.berries, 1);
   assert.match(drink(s, s.player), /No tienes agua/);
   const bank = nearestRiver(HOME.x, HOME.y); Object.assign(s.player, { x: bank.x, y: bank.y - bank.w - 0.5 });
   drink(s, s.player); assert.equal(s.player.needs.thirst, 20);

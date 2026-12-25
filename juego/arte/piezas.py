@@ -186,6 +186,14 @@ end = straight[:160].copy(); end[..., 3] *= np.clip((Y - .5 - np.abs(X - 2.5) **
 crop = slice(56, SPAN * P - 56)
 for name, a in [('trail', loop[:, crop]), ('trailEnd', fade(end, 's')[:, crop]), ('trailTurn', fade(turn, 'o', 's')), ('trailTee', fade(tee, 'n', 's', 'o')), ('trailCross', fade(cross, 'n', 's', 'o', 'e'))]: pieces[name] = (pic(a), 0, 0)
 
+# ---------- Orilla de pasto para los caminos que se construyen: el hombro izquierdo del camino, sin el camino. Se repite cada LOOP losetas ----------
+def fringe(reach=.62, over=.36):
+    b = ground(0); a = b[lap:].copy(); a[-lap:] = a[-lap:] * (1 - ramp) + b[:lap] * ramp; r, g = a[..., 0], a[..., 1]; grass = ndimage.binary_opening(np.pad((g > r * 1.03) & (a[..., 3] > 30), 8, mode='edge'), iterations=3)[8:-8, 8:-8]
+    lab, _ = ndimage.label(grass); left = np.isin(lab, np.setdiff1d(lab[:, int(.9 * P):int(1.05 * P)], [0])); left |= np.mgrid[0:left.shape[0], 0:left.shape[1]][1] < 1.05 * P; left = ndimage.binary_closing(np.pad(left, 12, mode='edge'), iterations=4)[12:-12, 12:-12]; left = np.logical_and.accumulate(left, axis=1); x = int(np.median([np.nonzero(~row)[0][0] for row in left[:, int(1.05 * P):]])) + int(1.05 * P)
+    left[:, x + int(.17 * P):] = False; left = ndimage.binary_opening(np.pad(left, 12, mode='edge'), np.ones((11, 3)))[12:-12, 12:-12]  # sin mechones sueltos
+    a[..., 3] *= np.clip(ndimage.gaussian_filter(left.astype(np.float32), 1.1) * 1.6 - .3, 0, 1); return a[:, x - int(reach * P):x + int(over * P)]
+pieces['fringe'] = (pic(fringe()), 0, 0)
+
 # ---------- Matas de pasto: se recortan de la loseta grande y el juego las reparte por el suelo ----------
 def tuft(name, cx, cy, box):
     k = 1.152; x0, y0 = int((cx - 55) * k) + box[0], int((cy - 38) * k) + box[1]; a = lawn[y0:y0 + box[3] - box[1], x0:x0 + box[2] - box[0]].copy(); far = np.abs(a[..., :3] - GREEN).max(-1)

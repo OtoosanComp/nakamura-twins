@@ -14,6 +14,7 @@ export function noise(x, y, k) {
   return top * (1 - v) + low * v;
 }
 
+export const tileKey = (x, y) => Math.floor(x) * 1000 + Math.floor(y); // una loseta, como número
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---------- El terreno en uso ----------

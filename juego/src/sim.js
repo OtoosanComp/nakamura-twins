@@ -11,7 +11,7 @@ import { updateDoors } from './doors.js';
 import { speak, updateTalk } from './talk.js';
 import { cue, isChild, isSmall, traits, natureOf, add, addBond, willHelp, isBedtime, startOrder, closeOrder, updateOrder, satisfy, assignBeds, girth, halfOf, layerOf, pathAt, phaseOf, inCamp, campOf, storeOf, needsLeft, missingFor, workOn, putDown, deliver, supplyNear, fellTree,
   jobFor, haulAct, nextStep, drinkAct, bedAct } from './camp.js';
-import { CHORES, choreFor, endChore, orderAct, bestFood, serve, plotNeeds, tendPlot, growPlots, castLine, reel, updateFishing, beastDay, feed, lead, collect, strike, updateAnimals, maybeFox, foxVisit, checkGoals } from './farm.js';
+import { CHORES, choreFor, endChore, orderAct, bestFood, foodLeft, mealSpot, fills, dine, serve, plotNeeds, tendPlot, growPlots, castLine, reel, updateFishing, beastDay, feed, lead, collect, strike, updateAnimals, maybeFox, foxVisit, checkGoals } from './farm.js';
 
 export const everyone = s => [s.player, ...s.twins, ...s.children];
 export const isCritical = c => c.needs.hunger >= 90 || c.needs.thirst >= 90 || c.needs.energy <= 10;
@@ -153,7 +153,7 @@ export function eat(s, c) {
   if (!k) return ['fish', 'meat', 'egg'].some(k => s.inventory[k]) ? 'Lo que tienes está crudo. Cocínalo en la fogata.' : 'No tienes comida. Busca bayas en los arbustos.';
   if (c.needs.hunger < 3 && !wants) return `${c.name} no tiene hambre.`;
   serve(s, c, k); satisfy(s, c, 'food'); cue(s, 'eat', c); if (c !== s.player) speak(s, c, 'thanks');
-  return c === s.player ? `Comiste ${FOOD[k].name}.` : `Le diste ${FOOD[k].name} a ${c.name}.${k === 'grill' ? ' ¡Le encanta!' : ''}`;
+  return c === s.player ? `Comiste ${FOOD[k].name}. ${fills(k)}.` : `Le diste ${FOOD[k].name} a ${c.name}.${k === 'grill' ? ' ¡Le encanta!' : ''}`;
 }
 export function drink(s, c) {
   if (c.needs.thirst < 3 && !asked(s, c, 'water')) return `${c.name} no tiene sed.`;
@@ -207,6 +207,7 @@ function urgentAct(s, c, level) {
   if (n.hunger > level) {
     let best = null;
     for (const r of s.resources) if (r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && (!best || dist(r, c) < dist(best, c))) best = r;
+    if (foodLeft(s) > 0 && !(c.dry > 0) && (!best || dist(campOf(s), c) < dist(best, c) * 2)) return { kind: 'meal', ...mealSpot(s, c), time: 1.4 }; // si hay en el almacén, mejor que ir de arbusto en arbusto
     if (best) return { kind: 'eat', id: best.id, x: best.x, y: best.y, reach: 1.2, time: 2 };
   }
   return null;
@@ -244,11 +245,11 @@ function finish(s, c, rng) {
   const a = c.act;
   if (a.kind === 'drink') { add(c, 'thirst', -100); satisfy(s, c, 'water'); }
   if (a.kind === 'sip' && s.inventory.water > 0) { s.inventory.water--; add(c, 'thirst', -60); satisfy(s, c, 'water'); }
-  if (a.kind === 'meal') { const k = bestFood(s, c, true); if (k) { serve(s, c, k, 45); add(c, 'fun', a.table ? -12 : -5); if (a.table) addBond(c, 1); satisfy(s, c, 'food'); } }
+  if (a.kind === 'meal') { if (foodLeft(s) > 0) { dine(s, c); add(c, 'fun', a.table ? -12 : -5); if (a.table) addBond(c, 1); satisfy(s, c, 'food'); } }
   if (['haul', 'log', 'take'].includes(a.kind)) { c.act = nextStep(s, c); c.route = null; return; }
   if (CHORES.includes(a.kind)) { endChore(s, c, a, rng); c.act = c.carry ? haulAct(s, c) : null; c.route = null; return; }
   if (a.place && !isChild(c) && alone(s, c, rng)) { c.act = swimAct(s, c, rng); c.route = null; return; }
-  if (a.kind === 'eat') { const r = s.resources.find(o => o.id === a.id); if (r?.amount > 0) { r.amount--; add(c, 'hunger', -45); satisfy(s, c, 'food'); } }
+  if (a.kind === 'eat') { const r = s.resources.find(o => o.id === a.id); if (r?.amount > 0) { add(c, 'hunger', -FOOD.berries.hunger * r.amount); r.amount = 0; satisfy(s, c, 'food'); } }
   c.act = null;
 }
 

@@ -19,7 +19,7 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
 node juego/construir.mjs                              # genera index.html
 node --test juego/pruebas/*.test.js                   # reglas: unos 10 segundos
 node juego/pruebas/navegador.cjs [capturas] [nombre]  # pantalla: necesita Playwright
-ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.12 12   # el APK, después de construir.mjs
+ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.13 13   # el APK, después de construir.mjs
 ```
 
 ## Decisiones aprobadas
@@ -40,7 +40,7 @@ ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.12
 - Mecánicas al estilo Family Time y Stardew Valley con la vista 2.5D. Cada momento del día la familia pide algo: agua, comida o camas.
 - Consecuencias suaves: si las descuidas baja el cariño y dejan de ayudar (`HELP_BOND`), pero nadie muere.
 - Terreno: a menos de 6 cuadros de una construcción no quedan tocones ni rebrotan árboles (`CAMP_REACH`); más lejos rebrotan en unos días (`REGROW`). Construir limpia un cuadro alrededor.
-- Casas por piezas: piso en las losetas; paredes, ventanas, entradas y cercas en las orillas; techo encima. Al entrar se quitan el techo y las paredes de enfrente. Nada se alcanza a través de una pared (`walled` en `world.js`).
+- Casas por piezas: piso en las losetas; paredes, ventanas, entradas y cercas en las orillas; techo encima. Al entrar se abre toda la casa: se quitan los techos y se bajan las paredes de enfrente de todos los cuartos pegados (`house.js`); si otra casa tapa a Otoosan, se aclara. Nada se alcanza a través de una pared (`walled` en `world.js`).
 - Modo construir visto desde arriba, con la cuadrícula derecha y el mundo en pausa: un cuarto o corral completo de un trazo, piezas que se acomodan solas, quitar tocando o arrastrando, mover y deshacer. Todo debe acertar a la primera con el dedo.
 - Terreno nuevo al azar (`randomLand`): 240 × 240, 2,5 veces más ancho que el clásico, con dos lagos grandes sobre el río, una laguna, una poza, al menos tres vados y el campamento en una zona distinta cada vez. Todo lugar con nombre se puede alcanzar caminando. Las partidas de la 0.11 o antes siguen en el terreno clásico (`CLASSIC`), idéntico.
 - Cambiar de terreno nunca borra: la partida de antes queda aparte (`ftn_save_past`, una sola) y se puede volver. Al mudarse van la familia, la mochila, los animales mansos, los días y las metas; lo construido vuelve como materiales.
@@ -50,7 +50,9 @@ ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.12
 - Sonido: empieza con el primer toque y se detiene al salir. Las reglas dejan avisos en `s.cues` (`cue()` en `camp.js`); si el navegador no puede sonar, el juego sigue igual.
 - Voces: casi siempre onomatopeyas y palabras sueltas, a veces una frase (se apagan en Ajustes). Hablan de una en una. Solo las hijas dicen «papá» y «mamá»; las gemelas no. Con las voces apagadas vuelven los maullidos de antes.
 - Una canción por momento del día: mañana, mediodía, tarde y noche (`songAt` en `sound.js`). Baja cuando alguien habla.
-- Abrazo y baile con cualquiera; beso solo con Tsuki o Yami, con 60 de cariño (`KISS_BOND`) y si ella quiere. Al caminar se sueltan.
+- Abrazo y baile con cualquiera; beso solo con Tsuki o Yami, con 60 de cariño (`KISS_BOND`) y si ella quiere. El beso tiene sus tiempos (`KISS` en `duo.js`): mano en la mejilla, se acercan, ojos cerrados, corazón y se separan. Al caminar se sueltan.
+- Comida (`FOOD`): cada cosa llena distinto. Bayas 10, verduras 18, leche 30, sopa 45, pescado asado 65, carne asada 85. Con poca hambre se elige lo sencillo, y en la comida del día, lo más rico.
+- Caminos construidos: la orilla de pasto es la de los senderos (pieza `fringe`), con piedras sueltas y tierra donde topan con uno.
 - A veces llegan gemelas (`TWIN_ODDS`), sin pasar de siete.
 - Las puertas se abren solas para la familia y detienen a los animales sueltos.
 - Familia sin menús: se toca a cada quien y sale su tarjeta, con el juego andando. Solo las hijas cambian de nombre.

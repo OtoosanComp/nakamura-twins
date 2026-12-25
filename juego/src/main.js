@@ -1,5 +1,5 @@
 // Arranque, controles, interfaz y bucle principal.
-import { GAME, RECIPES, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT } from './config.js';
+import { GAME, RECIPES, FOOD, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT } from './config.js';
 import { newWorld } from './land.js';
 import { phone, phoneStore, phoneEdges, packSave, unpackSave, createProbe } from './phone.js';
 import { PAST, load, save, newState, normalize, serialize, moveAway, peek, past } from './state.js';
@@ -13,7 +13,7 @@ import { CAST_URL } from './cast.js';
 import { KIT_URL } from './kit.js';
 import { navOf, dist } from './world.js';
 import { isChild, natureOf, phaseOf, shownFamily } from './camp.js';
-import { GOALS, foodLeft, bestFood, canCook, cook, biting, stockAnimals } from './farm.js';
+import { GOALS, foodLeft, bestFood, fills, canCook, cook, biting, stockAnimals } from './farm.js';
 import { createRenderer, ZOOM } from './render.js';
 import { createBuilder } from './builder.js';
 import { createSound, VOLUMES } from './sound.js';
@@ -66,8 +66,8 @@ function persist(manual) {
 
 // ---------- Panel superior ----------
 const ICONS = { wood: 'plank', stone: 'rock', fiber: 'grass2', berries: 'basket', water: 'bucket', fish: 'fish', rope: 'iconRope', rod: 'rodIcon', seeds: 'seeds', veg: 'veg', egg: 'egg', milk: 'milk', wool: 'wool', scarf: '🧣', meat: 'rawMeat', grill: 'grill', roast: 'roast', soup: 'soup' };
-const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para construir y hacer cuerda', berries: 'Se comen al momento', water: 'Para beber, regar y cocinar', fish: 'Ásalo en la fogata', rope: 'Para la caña y el tendedero', rod: 'Pesca en el río o el lago', seeds: 'Siémbralas en un huerto', veg: 'Se comen o se hacen sopa', egg: 'Para la sopa de huevo',
-  milk: 'Quita hambre y sed', wool: 'Teje una bufanda', scarf: 'Regálasela a alguien', meat: 'Ásala en la fogata', grill: 'A las nekomimis les encanta', roast: 'Llena mucho', soup: 'Quita hambre y algo de sed' };
+const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para construir y hacer cuerda', berries: 'Un bocado; también para los animales', water: 'Para beber, regar y cocinar', fish: 'Ásalo en la fogata', rope: 'Para la caña y el tendedero', rod: 'Pesca en el río o el lago', seeds: 'Siémbralas en un huerto', veg: 'Se comen o se hacen sopa', egg: 'Para la sopa de huevo',
+  milk: 'Quita hambre y sed', wool: 'Teje una bufanda', scarf: 'Regálasela a alguien', meat: 'Ásala en la fogata: es lo que más llena', grill: 'A las nekomimis les encanta', roast: 'Una comida completa', soup: 'Quita hambre y algo de sed' };
 const pics = {}, pic = name => (pics[name] ||= /^[a-z]/i.test(name) ? `<img src="${view.icon(name)}" alt="">` : name), item = k => pic(ICONS[k]);
 const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['pick', 'Piedra'], boulder: ['pick', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
   pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'],
@@ -125,7 +125,7 @@ function card() {
   const c = selected(); $('card').classList.toggle('show', !!c); if (!c) return;
   $('gkiss').hidden = isChild(c); write('cname', c.name); write('cinfo', `${isChild(c) ? `${c.grown ? 'Joven' : 'Niña'} ${natureOf(c).name} · ` : ''}${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
   put('cbars', bars(c) + bar(pic('heart'), 'Cariño', c.bond));
-  const did = givenToday(c), daily = Object.keys(CARE).filter(k => CARE[k].daily), food = bestFood(s, c, true), fresh = s.inventory.fish;
+  const did = givenToday(c), daily = Object.keys(CARE).filter(k => CARE[k].daily), food = bestFood(s, c, s.order?.kind === 'food' && s.order.left.includes(c.id)), fresh = s.inventory.fish;
   const love = natureOf(c)?.loves, nice = k => CARE[k].name + (k === love ? ' 💗' : ''); // lo que más disfruta cada hija
   put('ctoday', did.length === daily.length ? '<b>⭐ Hoy tuvo toda tu atención</b>' : `Hoy: ${daily.map(k => (did.includes(k) ? `<b>✓ ${nice(k)}</b>` : nice(k))).join(' · ')}${love === 'dance' ? ' · bailar 💗' : ''}`);
   for (const [id, icon, label, off, kind] of [['gcare', '🤗', 'Abrazar', !!s.duo, 'hug'], ['gkiss', 'heart', 'Besar', !!s.duo || !!duoWhyNot(s, c, 'kiss')], ['gdance', '💃', 'Bailar', !!s.duo], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', '🧣', `Bufanda (${s.inventory.scarf})`, !s.inventory.scarf]]) {
@@ -191,13 +191,13 @@ $('drink').onclick = say(() => drink(s, s.player));
 $('zoom').onclick = () => { zoomTo(s.settings.zoom > 1.3 ? 1 : ZOOM.near); hud(true); };
 $('craft').onclick = () => { if (dreaming) return; chosen = null; $('hint').textContent = ''; builder.open(); };
 function cookMenu() {
-  modal('Cocinar', 'Lo que está crudo se cocina aquí. Tsuki y Yami también cocinan solas cuando hay con qué.', Object.entries(DISHES).map(([id, d]) => ({ pic: d.gives || id, label: d.name, note: `${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]} (hay ${s.inventory[k]})`).join(' + ')}\n${d.makes > 1 ? `Rinde ${d.makes} · ` : ''}Listos: ${s.inventory[d.gives || id]}`, off: !canCook(s, id), stay: true, fn: () => { toast(cook(s, id)); cookMenu(); persist(); } })), true);
+  modal('Cocinar', 'Lo que está crudo se cocina aquí. Tsuki y Yami también cocinan solas cuando hay con qué.', Object.entries(DISHES).map(([id, d]) => ({ pic: d.gives || id, label: d.name, note: `${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]} (hay ${s.inventory[k]})`).join(' + ')}\n${d.makes > 1 ? `Rinde ${d.makes} · ` : ''}${fills(d.gives || id)} (${FOOD[d.gives || id].hunger}) · Listos: ${s.inventory[d.gives || id]}`, off: !canCook(s, id), stay: true, fn: () => { toast(cook(s, id)); cookMenu(); persist(); } })), true);
 }
 function bagMenu(tab = 'have') { // lo que hay y lo que se puede hacer con ello
   const have = Object.keys(ICONS).filter(k => s.inventory[k] > 0), craftable = tab === 'make';
   modal('Mochila', craftable ? 'Se hace al momento.' : have.length ? 'Lo que hay entre lo tuyo y el almacén.' : 'Todavía no tienes nada. Tala, recoge y pesca.', craftable
     ? Object.entries(RECIPES).map(([id, o]) => ({ pic: ICONS[id], label: o.name, note: `${costText(id)}\nTienes: ${s.inventory[id]}`, off: !canCraft(s, id) || (o.once && s.inventory[id] > 0), stay: true, fn: () => { toast(craft(s, id)); persist(); bagMenu('make'); } }))
-    : have.map(k => ({ pic: ICONS[k], label: `${ITEM_NAMES[k][0].toUpperCase()}${ITEM_NAMES[k].slice(1)}: ${s.inventory[k]}`, note: USES[k], stay: true })), true);
+    : have.map(k => ({ pic: ICONS[k], label: `${ITEM_NAMES[k][0].toUpperCase()}${ITEM_NAMES[k].slice(1)}: ${s.inventory[k]}`, note: FOOD[k] ? `${USES[k]}\n${fills(k)} (${FOOD[k].hunger})` : USES[k], stay: true })), true);
   $('tabs').replaceChildren(...[['have', '🎒 Lo que tengo'], ['make', '🧵 Hacer cosas']].map(([id, label]) => button({ label, on: id === tab, stay: true, fn: () => bagMenu(id) })));
 }
 $('bag').onclick = $('inventory').onclick = () => bagMenu();

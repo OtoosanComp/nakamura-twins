@@ -4,14 +4,15 @@ import { MAP, HOME, HW, HH, CLEARING, ITEM_NAMES, BUILDS, BEASTS } from './confi
 import { ATLAS } from './atlas.js';
 import { CAST, CAST_DENSITY } from './cast.js';
 import { KIT, WALL_TALL } from './kit.js';
-import { WORLD, RIVERS, FORDS, TRAIL_MAP, LANDMARKS, LAKES, CELL, hash, woods, noise, resourcesNear, toScreen, digest, alongX, nearestRiver } from './world.js';
+import { WORLD, RIVERS, FORDS, TRAIL_MAP, trailDistance, LANDMARKS, LAKES, CELL, hash, woods, noise, resourcesNear, toScreen, digest, alongX, nearestRiver, tileKey } from './world.js';
+import { roomsOf, openRooms, roomBehind, roomBefore, roomsUnder } from './house.js';
 import { makeScenery } from './scenery.js';
 import { createPlan } from './plan.js';
 import { activity, FLOAT } from './sim.js';
 import { isChild, nearBuild, inCamp, needsLeft, campOf, halfOf } from './camp.js';
 import { biting, plotNeeds } from './farm.js';
 import { doorsOf, doorState } from './doors.js';
-import { DUO } from './duo.js';
+import { DUO, KISS } from './duo.js';
 
 const MARK = { tsuki: '#b9a2e2', yami: '#bb5a36' }; // color de cada una en el mapa
 // Luz del día: [minuto, rojo, verde, azul]. 255 = sin cambio.
@@ -38,7 +39,6 @@ const LEAF = 0.92, WIDE = 1.45; // largo de la hoja de una puerta, en cuadros, y
 const CAST_SCALE = 1 / CAST_DENSITY;
 const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
 const LOW = 13;    // alto de las paredes recortadas cuando estás dentro
-export const tileKey = (x, y) => Math.floor(x) * 1000 + Math.floor(y);
 export const ZOOM = { min: 0.8, near: 1.7, max: 2 };
 
 export function createRenderer(canvas, art, castArt, kitArt) {
@@ -151,7 +151,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     if (RIVERS.some(river => river.some(p => near(toScreen(p.x, p.y), 130 + p.w * 62)))) for (const [p, color] of water) { g.fillStyle = color; g.fill(p); }
     px();
     for (const f of FORDS) { const [a, b] = f.line, n = Math.round(Math.hypot(a.x - b.x, a.y - b.y) / 0.62); for (let i = 0; i <= n; i++) { const q = toScreen(a.x + (b.x - a.x) * i / n + (hash(i, 4, 64) - 0.5) * 0.3, a.y + (b.y - a.y) * i / n + (hash(i, 5, 64) - 0.5) * 0.3); if (near(q, 60)) { blob(g, '#2b4d4c66', q.x, q.y + 4, 22, 9); stampAt(g, piece('step' + (i % 3), 1.1), q); } } }
-    if (!plain) for (const o of scenery.flat) { const q = o.q; if (near(q, 50)) { g.globalAlpha = o.alpha || 1; stampAt(g, piece(o.name, Math.round((o.size || 1) * 10) / 10), q); } }
+    const beside = o => laidAt.size && [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].some(([x, y]) => laidAt.has(tileKey(o.x + x, o.y + y))); // las flores no asoman a medias por la orilla
+    if (!plain) for (const o of scenery.flat) { const q = o.q; if (near(q, 50) && !beside(o)) { g.globalAlpha = o.alpha || 1; stampAt(g, piece(o.name, Math.round((o.size || 1) * 10) / 10), q); } }
     g.globalAlpha = 1; laid(g, px, world, list, plain);
   }
   // Matas de pasto, tréboles y florecitas sobre el suelo. Van debajo de senderos, agua y pisos.
@@ -192,7 +193,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       if (!BUILDS[b.type].ground || b.plan) continue;
       laidAt.set(tileKey(b.x, b.y), b.type);
       const q = toScreen(b.x, b.y), span = (v, m, n) => { const a = Math.floor((v - m) / CHUNK), z = Math.floor((v + n) / CHUNK); return a === z ? [a] : [a, z]; };
-      for (const i of span(q.x, 64, 64)) for (const j of span(q.y, 36, 42)) { const key = i + ',' + j; if (!next.has(key)) next.set(key, []); next.get(key).push(b); }
+      for (const i of span(q.x, 76, 76)) for (const j of span(q.y, 46, 46)) { const key = i + ',' + j; if (!next.has(key)) next.set(key, []); next.get(key).push(b); }
     }
     for (const l of next.values()) l.sort((a, b) => a.x + a.y - b.x - b.y);
     const sig = l => (l || []).map(b => b.type + b.x + ',' + b.y).join(';');
@@ -201,22 +202,52 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   }
   // Una loseta de camino vista desde arriba, ya a su tamaño: reducir la lámina entera en cada trozo de suelo daba tirones.
   const texture = type => sprite('t' + type, 36, 72, 0, 0, g => { const [x, y, w, h] = KIT[type]; g.drawImage(kitArt, x, y, w, h, 0, 0, 36, 72); }).c;
+  // Lo que une un camino con el suelo: la orilla de pasto de los senderos, tierra corrida donde topa con uno de ellos y piedras sueltas.
+  let shoulder = null; const REACH = 0.55, ROUND_END = 0.26; // losetas de la orilla que quedan fuera del camino, y radio de las esquinas
+  const meets = (x, y, side) => trailDistance(x + [0, 0.8, 0, -0.8][side], y + [-0.8, 0, 0.8, 0][side]) < 0.8; // ese lado da a un sendero
+  function seams(g, world, ways, type, rim) {
+    const { c, w } = (shoulder ||= trailArt('fringe')), grass = g.createPattern(c, 'repeat'), k = 1 / PX, stones = [];
+    for (const b of ways) for (let side = 0; side < 4; side++) {
+      const i = Math.floor(b.x), j = Math.floor(b.y), [ox, oy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][side]; if (type(i + ox, j + oy)) continue;
+      const dirt = meets(b.x, b.y, side), u = side % 2 ? j : i, seed = i * 7 + side;
+      if (dirt) { if (b.type !== 'way_planks') { world(); for (let n = 0; n < 9; n++) { const h1 = hash(seed + n * 31, j, 82), h2 = hash(seed + n * 31, j, 83), [x, y] = rim(b, side, (n + h1) / 9), deep = 0.02 + h2 * 0.2; g.globalAlpha = 0.35 + h1 * 0.35; g.fillStyle = h2 < 0.5 ? '#ab8f56' : '#b99c62'; g.beginPath(); g.ellipse(x - ox * deep, y - oy * deep, 0.05 + h1 * 0.09, 0.05 + h2 * 0.09, 0, 0, 7); g.fill(); } g.globalAlpha = 1; } }
+      else {
+        // En los rincones cada tramo termina en diagonal, para empalmar con el otro; en las esquinas de afuera, la orilla da la vuelta en abanico.
+        const [tx, ty] = side % 2 ? [0, 1] : [1, 0], end = d => (type(i + tx * d, j + ty * d) ? (type(i + tx * d + ox, j + ty * d + oy) ? -1 : 0) : 1), e0 = end(-1), e1 = end(1), over = w - REACH, trimmed = e => (e > 0 ? ROUND_END : 0);
+        const strip = path => { g.beginPath(); for (const [x, y] of path) g.lineTo(x, y); g.closePath(); g.translate(-REACH, side * 1.37); g.scale(k, k); g.fillStyle = grass; g.fill(); };
+        const frame = () => { world(); if (side === 0) g.transform(0, 1, 1, 0, 0, j); else if (side === 1) g.transform(-1, 0, 0, 1, i + 1, 0); else if (side === 2) g.transform(0, -1, 1, 0, 0, j + 1); else g.transform(1, 0, 0, 1, i, 0); }; // x va hacia adentro del camino, e y a lo largo
+        frame(); strip([[-REACH, u + trimmed(e0) - Math.min(0, e0) * REACH], [over, u + trimmed(e0) + Math.min(0, e0) * over], [over, u + 1 - trimmed(e1) - Math.min(0, e1) * over], [-REACH, u + 1 - trimmed(e1) + Math.min(0, e1) * REACH]]);
+        if (side % 2 === 0) for (const [e, y, dir] of [[e0, u + ROUND_END, -1], [e1, u + 1 - ROUND_END, 1]]) if (e > 0) for (const turn of [0.262, 0.785, 1.309]) { frame(); g.translate(ROUND_END, y); g.rotate(-dir * turn); g.translate(-ROUND_END, -y); const far = (REACH + ROUND_END) * 0.275; strip([[ROUND_END, y], [-REACH, y - far], [-REACH, y + far]]); }
+      }
+      if (b.type === 'way_stone') for (let n = 0; n < (dirt ? 5 : 1); n++) { const h1 = hash(seed + n * 17, j, 85), h2 = hash(seed + n * 17, j, 86), [x, y] = rim(b, side, (n + 0.2 + h1 * 0.6) / (dirt ? 5 : 1)), far = dirt ? 0.02 + h2 * 0.42 : 0.18 + h2 * 0.3; if (h1 < (dirt ? 0.9 : 0.45)) stones.push([x + ox * far, y + oy * far, 0.06 + h2 * 0.06, h1]); }
+    }
+    world(); for (const [x, y, r, v] of stones) { // losas que se soltaron
+      const shape = grow => { g.beginPath(); for (let n = 0; n < 7; n++) { const a = n * 0.898 + v * 6, d = (r + grow) * (0.8 + 0.4 * hash(n, Math.round(v * 999), 84)); g.lineTo(x + Math.cos(a) * d * (v < 0.4 ? 1.5 : 1), y + Math.sin(a) * d * (v < 0.4 ? 1 : 1.4)); } g.closePath(); };
+      shape(0.025); g.fillStyle = '#4a452daa'; g.fill(); shape(0); g.fillStyle = ['#8f8a78', '#a19c89', '#7f7b6b'][Math.floor(hash(Math.round(v * 999), 3, 87) * 2.99)]; g.fill();
+    }
+  }
   function laid(g, px, world, list, plain) {
     if (!list.length) return;
-    const type = (i, j) => laidAt.get(i * 1000 + j);
-    for (const b of list) if (b.type !== 'floor') {
-      const i = Math.floor(b.x), j = Math.floor(b.y), rough = b.type === 'way_planks' ? 0 : 1, n = [type(i, j - 1), type(i + 1, j), type(i, j + 1), type(i - 1, j)].map(Boolean); // arriba, derecha, abajo, izquierda
-      const across = (n[1] || n[3]) && !(n[0] || n[2]), tex = texture(b.type), w = tex.width;
-      world(); g.save(); g.beginPath();
-      const inset = (side, m) => (n[side] ? -0.02 : 0.05 + rough * hash(i * 7 + m, j * 5 + side, 80) * 0.11), corner = (a, z) => (n[a] || n[z] ? 0 : rough * 0.1);
-      for (let m = 0; m <= 4; m++) g.lineTo(i + Math.max(corner(3, 0), Math.min(1 - corner(1, 0), m / 4)), j + inset(0, m));
-      for (let m = 0; m <= 4; m++) g.lineTo(i + 1 - inset(1, m), j + Math.max(corner(0, 1), Math.min(1 - corner(2, 1), m / 4)));
-      for (let m = 4; m >= 0; m--) g.lineTo(i + Math.max(corner(3, 2), Math.min(1 - corner(1, 2), m / 4)), j + 1 - inset(2, m));
-      for (let m = 4; m >= 0; m--) g.lineTo(i + inset(3, m), j + Math.max(corner(0, 3), Math.min(1 - corner(2, 3), m / 4)));
-      g.closePath(); g.strokeStyle = '#3b43223a'; g.lineWidth = 0.1; g.stroke(); g.clip();
+    const type = (i, j) => laidAt.get(i * 1000 + j), ways = list.filter(b => b.type !== 'floor');
+    // Orillas: siguen la posición en el mundo, así el borde continúa de una loseta a otra sin escalones. wear: cuánto se come el pasto al camino en ese punto.
+    const wear = (b, u, line, side) => (b.type === 'way_planks' ? 0.03 : 0.03 + 0.12 * noise(u * 2.3, line * 3.1, 80) + (meets(b.x, b.y, side) ? 0.34 : 0.05) * hash(Math.floor(u * 5), line, 81)), sides = b => { const i = Math.floor(b.x), j = Math.floor(b.y); return [type(i, j - 1), type(i + 1, j), type(i, j + 1), type(i - 1, j)].map(Boolean); }; // arriba, derecha, abajo, izquierda
+    const rim = (b, side, m, out = 0) => { const i = Math.floor(b.x), j = Math.floor(b.y), along = side % 2 ? j + m : i + m, d = wear(b, along, side % 2 ? i + (side === 1) + 0.5 : j + (side === 2), side) - out; return side === 0 ? [i + m, j + d] : side === 1 ? [i + 1 - d, j + m] : side === 2 ? [i + m, j + 1 - d] : [i + d, j + m]; };
+    const outline = (b, n, out) => { // contorno de una loseta, con las esquinas de afuera redondeadas
+      const round = b.type === 'way_planks' ? 0.12 : ROUND_END, i = Math.floor(b.x), j = Math.floor(b.y), cut = (a, z) => (n[a] || n[z] ? 0 : round), at = [];
+      for (const [side, back, next, dir] of [[0, 3, 1, 1], [1, 0, 2, 1], [2, 1, 3, -1], [3, 2, 0, -1]]) for (let k = 0; k <= 8; k++) {
+        const lo = cut(side, dir > 0 ? back : next), hi = 1 - cut(side, dir > 0 ? next : back), m = lo + (hi - lo) * (dir > 0 ? k : 8 - k) / 8;
+        at.push(n[side] ? [[i + m, j - 0.02], [i + 1.02, j + m], [i + m, j + 1.02], [i - 0.02, j + m]][side] : rim(b, side, m, out)); }
+      g.beginPath(); for (const [x, y] of at) g.lineTo(x, y); g.closePath();
+    };
+    world(); for (const [out, a] of [[0.2, 0.2], [0.09, 0.4]]) for (const b of ways) if (b.type !== 'way_planks') { outline(b, sides(b), out); g.globalAlpha = a; g.fillStyle = b.type === 'way_stone' ? '#6b6238' : b.type === 'way_sand' ? '#a08a4e' : '#80643a'; g.fill(); } g.globalAlpha = 1; // tierra que asoma alrededor
+    g.strokeStyle = '#3b432266'; g.lineWidth = 0.07; for (const b of ways) { outline(b, sides(b), 0); g.stroke(); } // antes que las losetas, para que no se vea la unión
+    for (const b of ways) {
+      const i = Math.floor(b.x), j = Math.floor(b.y), n = sides(b), across = (n[1] || n[3]) && !(n[0] || n[2]), tex = texture(b.type), w = tex.width;
+      world(); g.save(); outline(b, n, 0); g.clip();
       const [u, v, before, after] = across ? [j, i, n[0], n[2]] : [i, j, n[3], n[1]]; if (across) g.transform(0, 1, 1, 0, 0, 0);
       const a = before ? 0.12 : 0, z = after ? 0.12 : 0; g.drawImage(tex, 0, (v & 1) * w, w, w, u - a, v - 0.01, 1 + a + z, 1.02); g.restore();
     }
+    if (ways.length) seams(g, world, ways, type, rim);
     const floors = list.filter(b => b.type === 'floor'); if (!floors.length) { px(); return; }
     px(); const face = (color, x0, y0, x1, y1) => { const a = toScreen(x0, y0), b = toScreen(x1, y1); g.fillStyle = color; g.beginPath(); g.moveTo(a.x, a.y - 1); g.lineTo(b.x, b.y - 1); g.lineTo(b.x, b.y + 5); g.lineTo(a.x, a.y + 5); g.closePath(); g.fill(); g.strokeStyle = '#2b1a0e'; g.lineWidth = 0.8; g.stroke(); };
     if (!plain) for (const b of floors) { const i = Math.floor(b.x), j = Math.floor(b.y); if (type(i, j + 1) !== 'floor') face('#6d4426', i, j + 1, i + 1, j + 1); if (type(i + 1, j) !== 'floor') face('#573519', i + 1, j, i + 1, j + 1); }
@@ -260,19 +291,6 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   }
 
   // ---------- Casas ----------
-  // Cuartos: losetas de piso unidas sin pared ni entrada de por medio. Al entrar en uno se quitan su techo y sus paredes de enfrente.
-  function rooms(s) {
-    const d = digest(s); if (d.rooms) return d.rooms;
-    const floor = new Set(), wall = new Set(), room = new Map(); let id = 0;
-    for (const b of s.structures) if (!b.plan) { if (b.type === 'floor') floor.add(tileKey(b.x, b.y)); else if (['wall', 'window', 'door'].includes(b.type)) wall.add(b.x + ',' + b.y); }
-    for (const t of floor) if (!room.has(t)) {
-      id++; const stack = [t]; room.set(t, id);
-      while (stack.length) { const k = stack.pop(), i = Math.floor(k / 1000), j = k % 1000; for (const [n, e] of [[k + 1000, `${i + 1},${j + 0.5}`], [k - 1000, `${i},${j + 0.5}`], [k + 1, `${i + 0.5},${j + 1}`], [k - 1, `${i + 0.5},${j}`]]) if (floor.has(n) && !room.has(n) && !wall.has(e)) { room.set(n, id); stack.push(n); } }
-    }
-    d.rooms = room; return room;
-  }
-  const behind = (room, b) => (alongX(b) ? room.get(tileKey(b.x, b.y - 0.5)) : room.get(tileKey(b.x - 0.5, b.y))); // cuarto que una pared tapa
-  const before = (room, b) => room.get(tileKey(b.x, b.y));
   // Postes donde se juntan o terminan paredes y cercas.
   function postsOf(s) {
     const d = digest(s); if (d.posts) return d.posts;
@@ -304,12 +322,16 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   }
 
   function person(look, frame, size = 1) {
-    const [sx, sy, w, h, ax, ay] = CAST[`${look}_${frame}`], k = CAST_SCALE * size, pad = 8;
+    const shut = SHUT[frame], [sx, sy, w, h, ax, ay] = CAST[`${look}_${shut || frame}`], k = CAST_SCALE * size, pad = 8;
     return sprite(`c${look}${frame}${size === 1 ? '' : 'j'}`, w * k + pad * 2, h * k + pad * 2, ax * k + pad, ay * k + pad, g => {
       const tall = CAST[`${look}_f0`][3] * k, flat = frame === 'z0' || frame[0] === 't' ? 1.6 : 1; blob(g, '#0004', 0, -1, tall * 0.21 * flat, tall * 0.085); // acostada o sentada, la sombra es más ancha
       g.drawImage(castArt, sx, sy, w, h, -ax * k, -ay * k, w * k, h * k);
+      if (shut && EYES[look]) { // el mismo cuadro con los ojos cerrados y las mejillas rojas
+        const [x, y, skin, lash] = EYES[look]; g.scale(k, k); g.fillStyle = skin; g.beginPath(); g.roundRect(x, y, 17, 18, 5); g.fill(); g.strokeStyle = lash; g.lineWidth = 2.6; g.beginPath(); g.moveTo(x + 1, y + 10); g.quadraticCurveTo(x + 8, y + 16, x + 16, y + 10); g.stroke(); blob(g, '#f0757a66', x + 5, y + 22, 6, 3.4);
+      }
     });
   }
+  const SHUT = { sz: 's0', uz: 'u0' }, EYES = { otoosan: [8.5, -176, '#f7cca4', '#17120f'], tsuki: [5.5, -161, '#fbd8bc', '#241533'], yami: [6.5, -161, '#fbd3b0', '#3a1414'] }; // dónde está el ojo de perfil, el color de la piel y el de las pestañas
 
   // Nadando solo se ve de los hombros para arriba; lo demás queda bajo el agua.
   function bather(look, frame) {
@@ -429,8 +451,12 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     if (d.kind === 'dance') { // giran uno alrededor del otro, primero para un lado y luego para el otro
       const a = Math.atan2(c.y - p.y, c.x - p.x) + Math.sin(d.t / DUO.dance.time * Math.PI) * 9.4, r = 0.34 + Math.sin(time * 1.7) * 0.05; for (const [o, k] of [[c, 1], [p, -1]]) pair.set(o, { x: mid.x + Math.cos(a) * r * k, y: mid.y + Math.sin(a) * r * k, face: { x: -Math.cos(a) * k, y: -Math.sin(a) * k }, moving: true, up: Math.abs(Math.sin(time * 4.4)) * 3 * ease, lean: Math.sin(time * 4.4) * 0.05 * ease }); return pair;
     }
-    const kiss = d.kind === 'kiss', pat = d.kind === 'pat', far = DUO[d.kind].gap * HW / Math.SQRT2, near = pat ? (kid && !c.grown ? 14 : 15) : kiss ? 11.2 : kid ? 8 : 9.4, sway = Math.sin(time * 2) * 0.025, half = (far + (near - far) * ease) / (HW * 2); // medio cuerpo entre los dos
-    for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: -k, y: k }, moving: false, arms: !pat, frame: !pat ? null : o === c ? 'tz' : (kid && !c.grown ? 'u' : 'y') + (Math.sin(time * 6.5) > 0 ? 1 : 0), front: o === p, up: 0, lean: (-k * (kiss ? 0.09 : 0.05) + sway) * ease });
+    if (d.kind === 'kiss') { // le toca la mejilla, se inclinan, cierran los ojos y se besan; ella, de puntitas
+      const glide = (a, b) => { const v = Math.max(0, Math.min(1, (d.t - a) / (b - a))); return v * v * (3 - 2 * v); }, near = glide(KISS.near, KISS.meet) * (1 - glide(KISS.part, KISS.part + 0.6)), shut = near > 0.55, half = (15.6 + near) / (HW * 2), soft = shut ? Math.sin(time * 3.2) * 0.008 : 0;
+      for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: -k, y: k }, moving: false, frame: o === c ? (shut ? 'sz' : 's0') : shut ? 'uz' : d.t < KISS.meet && d.t > 0.2 ? 'y0' : 's0', front: o === p, up: o === c ? near * 4.5 : 0, lean: -k * (near * 0.1 + soft) }); return pair;
+    }
+    const pat = d.kind === 'pat', far = DUO[d.kind].gap * HW / Math.SQRT2, near = pat ? (kid && !c.grown ? 14 : 15) : kid ? 8 : 9.4, sway = Math.sin(time * 2) * 0.025, half = (far + (near - far) * ease) / (HW * 2); // medio cuerpo entre los dos
+    for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: -k, y: k }, moving: false, arms: !pat, frame: !pat ? null : o === c ? 'tz' : (kid && !c.grown ? 'u' : 'y') + (Math.sin(time * 6.5) > 0 ? 1 : 0), front: o === p, pat, up: 0, lean: (-k * 0.05 + sway) * ease });
     return pair;
   }
 
@@ -497,7 +523,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     cx.setTransform(scale, 0, 0, scale, 0, 0);
     ground(ox, oy); ripples(ox, oy, time);
 
-    const items = [], solids = [], pp = at(p), pz = p.x + p.y, room = rooms(s);
+    const items = [], solids = [], pp = at(p), pz = p.x + p.y, room = roomsOf(s);
     const seen = q => q.x > -110 && q.x < vw + 110 && q.y > -30 && q.y < vh + 180;
     const add = (o, name, size) => { const q = at(o); if (seen(q)) items.push({ z: o.x + o.y, q, name, size }); };
     for (const b of buckets) {
@@ -507,14 +533,14 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     }
     for (const b of LANDMARKS) add(b, b.type);
 
-    // Construcciones. Adentro de un cuarto se quitan su techo y sus paredes de enfrente; si la casa te tapa por fuera, se aclara.
-    const here = room.get(tileKey(p.x, p.y)), veiled = new Set(), house = [], open = id => id !== undefined && id === here;
+    // Construcciones. Adentro se quitan todos los techos de la casa y sus paredes de enfrente; lo demás que te tape se aclara.
+    const inside = openRooms(s, p), veiled = new Set(), house = [], open = id => inside.has(id);
     for (const b of s.structures) {
       const q = at(b); if (!seen(q)) continue; const { ground: flat, edge, roof } = BUILDS[b.type];
       if (flat) { if (b.plan) { rhomb(q, 0.47, 0.47); cx.fillStyle = '#3f6bff99'; cx.fill(); cx.strokeStyle = '#b9ccff'; cx.lineWidth = 1; cx.stroke(); } continue; }
       const [hx, hy] = halfOf(b), it = { z: b.x + b.y + (roof ? 1.56 : 0), q, b };
-      if (!b.plan && roof) { const ids = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([i, j]) => room.get(tileKey(b.x + i, b.y + j))); if (ids.some(open)) continue; it.ids = ids; }
-      else if (!b.plan && edge && b.type !== 'fence' && b.type !== 'gate') { const id = behind(room, b); if (open(id)) it.state = 'low'; else it.ids = [id ?? before(room, b) ?? b]; }
+      if (!b.plan && roof) { const ids = roomsUnder(room, b); if (ids.some(open)) continue; it.ids = ids; }
+      else if (!b.plan && edge && b.type !== 'fence' && b.type !== 'gate') { const id = roomBehind(room, b); if (open(id)) it.state = 'low'; else it.ids = [id ?? roomBefore(room, b) ?? b]; }
       if (edge && !b.plan && (b.type === 'door' || b.type === 'gate')) it.door = true;
       items.push(it); if (!b.plan) solids.push({ x: b.x, y: b.y, hx: Math.max(0, hx - 0.05), hy: Math.max(0, hy - 0.05), z: it.z, over: roof });
       if (it.ids) house.push(it);
@@ -523,10 +549,10 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (const o of doorsOf(s)) { const it = frames.get(o.b); if (it) { const h = hang(s, o); items.push({ z: Math.max(o.b.x + o.b.y + h.from[0] + h.from[1] + (h.x + h.y) / 2, 0) + 0.002, q: it.q, leaf: o.b, hung: h, ids: it.ids, state: it.state }); } }
     for (const v of postsOf(s)) {
       const q = at(v); if (!seen(q)) continue; const wall = v.post === 'wallPost', it = { z: v.x + v.y + 0.51, q, v };
-      if (wall) { const ids = v.edges.map(b => behind(room, b)); if (ids.every(open)) it.state = 'low'; else { it.ids = v.edges.map(b => behind(room, b) ?? before(room, b) ?? b); house.push(it); } }
+      if (wall) { const ids = v.edges.map(b => roomBehind(room, b)); if (ids.every(open)) it.state = 'low'; else { it.ids = v.edges.map(b => roomBehind(room, b) ?? roomBefore(room, b) ?? b); house.push(it); } }
       items.push(it); solids.push({ x: v.x, y: v.y, hx: 0, hy: 0, z: it.z });
     }
-    if (here === undefined) for (const { z, q, b, ids } of house) { // ¿algo de la casa tapa a Otoosan?
+    for (const { z, q, b, ids } of house) { // ¿algo de una casa tapa a Otoosan?
       if (z <= pz) continue; const dx = Math.abs(q.x - pp.x), up = q.y - pp.y;
       if (b?.type === 'roof' ? dx < 66 && up > -46 && up < 140 : dx < 24 && up > 0 && up < WALL_TALL + 8) for (const id of ids) veiled.add(id ?? b);
     }
@@ -545,9 +571,9 @@ export function createRenderer(canvas, art, castArt, kitArt) {
 
     const lights = [];
     for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff, leaf, hung, o, fly, left } of items) {
-      if (leaf) { if (ids?.some(id => veiled.has(id ?? leaf)) && z > pz) cx.globalAlpha = 0.3; doorLeaf(q, leaf, hung, state); cx.globalAlpha = 1; continue; }
+      if (leaf) { if (ids?.some(id => veiled.has(id ?? leaf)) && z > pz) cx.globalAlpha = 0.17; doorLeaf(q, leaf, hung, state); cx.globalAlpha = 1; continue; }
       if (b || v) {
-        const faint = ids?.some(id => veiled.has(id ?? b)); if (faint && z > pz) cx.globalAlpha = 0.3;
+        const faint = ids?.some(id => veiled.has(id ?? b)); if (faint && z > pz) cx.globalAlpha = b?.type === 'roof' ? 0.1 : 0.17; // el techo casi desaparece: varias capas juntas volverían a taparlo
         if (v) { const post = v.post; put(state === 'low' ? low(post) : kit(post), q.x, q.y); } else structure(b, q, s, state);
         cx.globalAlpha = 1; if (!b || b.plan) continue;
         if (b.type === 'fire') { lights.push([q.x, q.y - 10, 1]); for (let i = 0; i < 3; i++) { const t = (time * 0.22 + i / 3) % 1; cx.globalAlpha = Math.sin(t * Math.PI) * 0.16; blob(cx, '#e8e6df', q.x + Math.sin(time + i * 2) * 5 * t, q.y - 78 - t * 44, 5 + t * 10); } cx.globalAlpha = 1; }
@@ -573,9 +599,9 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const [hx, hy] = HAND[child ? 'child' : c === p ? 'otoosan' : 'twin'], hand = c.carry && { x: q.x + (frame[0] === 'c' ? (g.flip ? -hx : hx) * grow : 0), y: q.y - hy * grow + 2 };
       if (hand && c.helper) { const h = at(c.helper); hand.x = (q.x + h.x) / 2; hand.y = (q.y + h.y) / 2 - 30; } // cargan entre dos
       if (hand && g.view === 'b') carried(c.carry, hand.x, hand.y);
-      const flip = o?.frame ? (c === p ? o.face.x - o.face.y < 0 : false) : g.flip;
+      const flip = o?.frame ? (c === p || !o.pat) && o.face.x - o.face.y < 0 : g.flip;
       if (o) turned(sp, q.x, q.y - o.up, flip, flip ? -o.lean : o.lean, breath); else if (flip || breath !== 1) turned(sp, q.x, q.y, flip, 0, breath); else put(sp, q.x, q.y);
-      if (o?.frame && c === p) { const k = Math.sin(time * 6.5), x = q.x + (flip ? -1 : 1) * (27 + k * 2), y = q.y - (frame[0] === 'u' ? 58 : 76); cx.strokeStyle = '#fffbe9cc'; cx.lineWidth = 1.4; for (const n of [-1, 1]) { cx.beginPath(); cx.arc(x, y + 9, 13 + n, n < 0 ? 3.5 : 5.4, n < 0 ? 4 : 5.9); cx.stroke(); } } // rayitas de la caricia
+      if (o?.pat && c === p) { const k = Math.sin(time * 6.5), x = q.x + (flip ? -1 : 1) * (27 + k * 2), y = q.y - (frame[0] === 'u' ? 58 : 76); cx.strokeStyle = '#fffbe9cc'; cx.lineWidth = 1.4; for (const n of [-1, 1]) { cx.beginPath(); cx.arc(x, y + 9, 13 + n, n < 0 ? 3.5 : 5.4, n < 0 ? 4 : 5.9); cx.stroke(); } } // rayitas de la caricia
       if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
       const job = c.act?.there && c.act.kind, tool = !c.carry && !/^[hged]/.test(frame) && TOOL[job], side = g.flip ? -1 : 1;
       if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 * grow : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
@@ -601,6 +627,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       if (a?.ready) tag(bubble(BEASTS[a.kind].gives), q.x, q.y - KIT[a.kind + '1'][3] * 0.36 - 6 + bob(q)); else if (a?.charge) tag(label('!', 18, true), q.x, q.y - 50);
       if (b?.type === 'garden' && !b.plan && far(b) < 6 && plotNeeds(b)) tag(bubble({ sow: 'seeds', wet: 'drop', harvest: 'veg' }[plotNeeds(b)]), q.x, q.y - 26 + bob(q));
     }
+    if (s.duo?.kind === 'kiss' && s.duo.step === 'on') { const t = s.duo.t - KISS.meet, k = Math.min(1, t * 3) * Math.min(1, (KISS.part + 0.7 - KISS.meet - t) * 2.5) * (1 + Math.sin(time * 6) * 0.06), h = sign('kiss', 46, 46, 23, 23, g => picture(g, 'heart', 0, 0, 42)), q = at({ x: (p.x + s.duo.who.x) / 2, y: (p.y + s.duo.who.y) / 2 }); if (k > 0) cx.drawImage(h.c, q.x * Z - 23 * k, (q.y - 104) * Z - 23 * k - t * 5, 46 * k, 46 * k); } // un corazón grande sobre los dos
     if (p.fishing && biting(p)) tag(label('¡Pica! Toca ya', 14, true), pp.x, pp.y - 100);
     const doze = (x, y, t) => { cx.globalAlpha = Math.sin(t * Math.PI); tag(label('z', 12, true), x + t * 8, y - t * 18); cx.globalAlpha = 1; };
     for (const c of people) if (inBed(c) && bedOf(c) !== s.scene?.bed && hopping(c) === 1) { const b = bedOf(c), q = at(b); if (seen(q)) { const h = pillow(b, c); doze(q.x + h.x + 6, q.y + h.y - 18, (time * 0.4 + h.x / 57 + 1) % 1); } }

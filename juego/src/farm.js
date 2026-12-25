@@ -5,15 +5,20 @@ import { cue, add, addBond, near, isChild, isSmall, natureOf, shownFamily, worke
 
 // ---------- Comida ----------
 export const foodLeft = s => Object.keys(FOOD).reduce((n, k) => n + s.inventory[k], 0);
+export const pantry = s => Object.keys(FOOD).reduce((n, k) => n + s.inventory[k] * FOOD[k].hunger, 0); // lo que llena todo junto: diez bayas valen menos que dos asados
 const worth = k => FOOD[k].hunger + (FOOD[k].bond || 0) * 5;
-// A la hora de comer, lo más rico; entre comidas, lo más sencillo.
+// A la hora de comer, lo más rico; entre comidas, lo que quita justo el hambre que hay, sin desperdiciar un asado.
 export function bestFood(s, c, meal) {
-  const have = Object.keys(FOOD).filter(k => s.inventory[k] > 0), best = meal || c.needs.hunger > 45;
-  return have.sort((a, b) => (best ? worth(b) - worth(a) : worth(a) - worth(b)))[0] || null;
+  const have = Object.keys(FOOD).filter(k => s.inventory[k] > 0).sort((a, b) => worth(b) - worth(a));
+  return (meal ? have[0] : have.find(k => FOOD[k].hunger <= c.needs.hunger + 10) || have[have.length - 1]) || null;
 }
-export function serve(s, c, k, atLeast = 0) {
-  const f = FOOD[k]; s.inventory[k]--; add(c, 'hunger', -Math.max(atLeast, f.hunger)); add(c, 'thirst', -(f.thirst || 0)); addBond(c, f.bond || 0);
+export function serve(s, c, k) {
+  const f = FOOD[k]; s.inventory[k]--; add(c, 'hunger', -f.hunger); add(c, 'thirst', -(f.thirst || 0)); addBond(c, f.bond || 0);
 }
+export function dine(s, c) { // una comida completa: de bayas hacen falta varias; de carne o pescado, una
+  let k = bestFood(s, c, true); for (let n = 0; k && n < 5; n++) { serve(s, c, k); if (c.needs.hunger <= 20) return; k = bestFood(s, c); }
+}
+export const fills = k => { const n = FOOD[k].hunger; return n >= 80 ? 'Llena muchísimo' : n >= 60 ? 'Llena mucho' : n >= 40 ? 'Llena bastante' : n > 10 ? 'Llena un poco' : 'Apenas llena'; };
 // Dónde se come: en la mesa más cercana o, si no hay, junto al almacén.
 export function mealSpot(s, c) { const b = near(readyBuilds(s, 'table'), c); return b ? { x: b.x, y: b.y, reach: SOLID.table + 1.1, table: true } : { ...campOf(s) }; }
 
@@ -173,7 +178,7 @@ export function choreFor(s, c, rng) {
     },
     collect: () => { const pet = near(s.animals.filter(a => a.tame && a.ready && !a.follow && dist(a, camp) < 30 && (!small || a.kind === 'chicken' || likes.includes('collect')) && !busy(s, c, o => o.act?.animal === a)), c); return pet && { kind: 'collect', animal: pet, follow: pet, reach: 1.2, time: 1.2 }; },
     pick: () => {
-      if (foodLeft(s) >= mouths * 2 || doing('pick', 'berries')) return null;
+      if (pantry(s) >= mouths * 50 || doing('pick', 'berries')) return null;
       const bush = near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && dist(r, camp) < reach), c); return bush && { kind: 'pick', id: bush.id, x: bush.x, y: bush.y, reach: 1.2, time: 1.5 };
     },
     fetch: () => !small && inv.water < mouths + plots.filter(b => plotNeeds(b) === 'wet').length * 2 && !doing('fetch', 'water') && shore('fetch', 1.5),

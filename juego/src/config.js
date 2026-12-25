@@ -1,6 +1,6 @@
 // Valores de equilibrio y rendimiento. Todo lo ajustable vive aquí.
 export const VERSION = 4;       // del guardado
-export const GAME = '0.12';     // del juego
+export const GAME = '0.13';     // del juego
 export let MAP = 96;             // tamaño del mapa en losetas. Cada partida tiene el suyo: lo cambia useWorld, en world.js
 export const CLEARING = 8;       // radio del claro inicial
 export let HOME = { x: 48, y: 48 }; // el claro donde empieza la familia
@@ -118,11 +118,12 @@ export const RECIPES = {
 export const ITEM_NAMES = { wood: 'madera', stone: 'piedra', fiber: 'fibra', berries: 'bayas', water: 'agua', fish: 'pescado crudo', rope: 'cuerda', rod: 'caña', seeds: 'semillas', veg: 'verduras', egg: 'huevos', milk: 'leche', wool: 'lana', scarf: 'bufandas', meat: 'carne cruda',
   grill: 'pescado asado', roast: 'carne asada', soup: 'sopa' };
 
-// Comida: cuánta hambre y sed quita, y cuánto cariño da. Lo crudo se cocina en la fogata.
+// Comida: cuánta hambre y sed quita, y cuánto cariño da. Lo crudo se cocina en la fogata. Una baya es un bocado; el pescado y la carne, una comida entera.
 export const FOOD = {
-  berries: { hunger: 25, name: 'bayas' }, veg: { hunger: 25, name: 'verduras' }, milk: { hunger: 25, thirst: 25, bond: 1, name: 'leche' },
-  soup: { hunger: 50, thirst: 15, bond: 2, name: 'sopa' }, grill: { hunger: 50, bond: 4, name: 'pescado asado' }, roast: { hunger: 60, bond: 2, name: 'carne asada' }, // a las nekomimis les encanta el pescado
+  berries: { hunger: 10, name: 'bayas' }, veg: { hunger: 18, name: 'verduras' }, milk: { hunger: 30, thirst: 25, bond: 1, name: 'leche' },
+  soup: { hunger: 45, thirst: 15, bond: 2, name: 'sopa' }, grill: { hunger: 65, bond: 4, name: 'pescado asado' }, roast: { hunger: 85, bond: 2, name: 'carne asada' }, // a las nekomimis les encanta el pescado
 };
+export const RAW_FISH = 35; // lo que llena un pescado fresco dado en la mano
 export const DISHES = {
   grill: { name: 'Pescado asado', cost: { fish: 1 }, makes: 1 }, roast: { name: 'Carne asada', cost: { meat: 1 }, makes: 1 },
   soup: { name: 'Sopa de verduras', cost: { veg: 2, water: 1 }, makes: 2 }, eggsoup: { name: 'Sopa de huevo', cost: { egg: 2, water: 1 }, makes: 2, gives: 'soup' },
@@ -138,7 +139,7 @@ export const BEASTS = {
   pig: { name: 'Cerdo', farm: true, wild: 1, walk: 0.9, gives: 'seeds', every: 1, take: 'Ver qué halló' },
   rabbit: { name: 'Conejo', wild: 4, walk: 1.3, sight: 4, flee: 5.4, hits: 1, meat: 1 },
   deer: { name: 'Venado', wild: 2, walk: 1.1, sight: 5.5, flee: 6, hits: 2, meat: 3 },
-  boar: { name: 'Jabalí', wild: 1, walk: 1, sight: 2.8, flee: 5.6, hits: 3, meat: 4, charge: true },
+  boar: { name: 'Jabalí', wild: 1, walk: 1, sight: 2.8, flee: 5.6, hits: 3, meat: 5, charge: true },
   fox: { name: 'Zorro', wild: 0, walk: 2.4, sight: 3.2, flee: 6.5 },
 };
 export const TRUST = 3;          // veces que hay que darle de comer para que se quede contigo

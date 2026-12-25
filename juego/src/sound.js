@@ -3,9 +3,9 @@
 import { SOUNDS, LOOPS } from './sonidos.js';
 import { VOICES } from './voces.js';
 import { SONGS } from './musica.js';
-import { LANDMARKS, digest, nearestRiver, waterAt, fordAt, onTrail, dist } from './world.js';
+import { LANDMARKS, digest, nearestRiver, waterAt, fordAt, onTrail, dist, tileKey } from './world.js';
 import { readyBuilds } from './camp.js';
-import { lightAt, tileKey } from './render.js';
+import { lightAt } from './render.js';
 
 export const VOLUMES = [['apagado', 0], ['bajo', 0.3], ['medio', 0.6], ['alto', 1]];
 // Qué tan fuerte va cada sonido; las grabaciones están todas parejas.

@@ -6,7 +6,7 @@ import { tick, sleep, advanceClock, fallsAsleep, familyEvent, nearbyTargets } fr
 import * as bond from '../src/bond.js';
 import { NAMES, NAME_KEYS, NAME_MAX, randomName, typeKey, cleanName } from '../src/names.js';
 import { isFree } from '../src/world.js';
-import { HOME, MAX_CHILDREN, CHILD_BOND, CARE, CARE_BONUS } from '../src/config.js';
+import { HOME, MAX_CHILDREN, CHILD_BOND, CARE, CARE_BONUS, RAW_FISH } from '../src/config.js';
 
 const STILL = { x: 0, y: 0 };
 function rng(seed = 7) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
@@ -46,7 +46,7 @@ test('la atención sube el cariño, cada vez menos en el mismo día, y se renuev
 
 test('pescado fresco: gasta uno, quita hambre, da más cariño y completa el día', () => {
   const s = clear(), [t, y] = s.twins; t.bond = y.bond = 40; t.needs.hunger = 60; s.inventory.fish = 0; assert.match(bond.treat(s, t), /No tienes pescado/); assert.equal(t.bond, 40);
-  s.inventory.fish = 3; assert.match(bond.treat(s, t), /Tsuki/); assert.equal(s.inventory.fish, 2); assert.equal(t.needs.hunger, 35); assert.equal(t.bond, 40 + CARE.fish.gain[0]); assert.ok(CARE.fish.gain[0] > CARE.hug.gain[0]);
+  s.inventory.fish = 3; assert.match(bond.treat(s, t), /Tsuki/); assert.equal(s.inventory.fish, 2); assert.equal(t.needs.hunger, 60 - RAW_FISH); assert.equal(t.bond, 40 + CARE.fish.gain[0]); assert.ok(CARE.fish.gain[0] > CARE.hug.gain[0]);
   t.act = { kind: 'sleep', there: true }; assert.match(bond.treat(s, t), /dormida/); assert.equal(s.inventory.fish, 2); t.act = null;
   bond.attend(s, t, 'hug'); assert.ok(!s.done.attention); const b = t.bond; bond.attend(s, t, 'play'); assert.equal(t.bond, b + CARE.play.gain[0] + CARE_BONUS, 'premio por el día completo'); assert.ok(s.done.attention); assert.match(s.news.join(' '), /toda tu atención/);
   s.order = { phase: 'afternoon', kind: 'food', left: ['yami'] }; bond.treat(s, y); assert.deepEqual(s.order.left, [], 'cuenta como comida');

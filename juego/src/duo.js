@@ -5,7 +5,8 @@ import { isChild, traits, add, willHelp, putDown, cue, pop } from './camp.js';
 import { attend, care, remember, whyNot, spend, tooTired } from './bond.js';
 import { speak } from './talk.js';
 
-export const DUO = { hug: { time: 3.2, gap: 0.5 }, kiss: { time: 3.4, gap: 0.62 }, dance: { time: 10, gap: 0.8 }, pat: { time: 3.6, gap: 0.5 } }; // segundos y separación, en cuadros
+export const DUO = { hug: { time: 3.2, gap: 0.5 }, kiss: { time: 4.8, gap: 0.8 }, dance: { time: 10, gap: 0.8 }, pat: { time: 3.6, gap: 0.5 } }; // segundos y separación, en cuadros
+export const KISS = { near: 1, meet: 1.8, part: 3.6 }; // el beso: una mano en la mejilla, se acercan, se besan y se separan
 const refuse = (s, text) => { cue(s, 'no'); return text; };
 // El beso es solo entre adultos; el abrazo y el baile, con toda la familia.
 export const duoWhyNot = (s, c, kind) => (kind !== 'kiss' ? null : isChild(c) ? 'Un abrazo es mejor.' : whyNot(s, c) || (c.bond < KISS_BOND ? `Todavía no. Con ${KISS_BOND} de cariño (tiene ${Math.round(c.bond)}).` : null));
@@ -26,8 +27,9 @@ export function updateDuo(s, dt, moving, rng = Math.random) {
   const to = { x: p.x + d.side * o.gap / Math.SQRT2, y: p.y - d.side * o.gap / Math.SQRT2 }, l = dist(c, to), face = { x: p.x - c.x, y: p.y - c.y }; c.moving = false; c.face = face; p.face = { x: -face.x, y: -face.y }; p.idle = 0;
   if (d.step === 'come') { // se acerca a tu lado; si algo estorba, basta con que esté cerca
     if (l > 0.08 && d.t < 1.6) { const step = Math.min(l, traits(c).run * 0.8 * dt); c.moving = walk(s, c, (to.x - c.x) / l, (to.y - c.y) / l, step) > step * 0.2; if (c.moving) c.face = { x: to.x - c.x, y: to.y - c.y }; if (c.moving || l > 1.2) return; }
-    if (l > 1.2) return endDuo(s); if (isFree(s, to.x, to.y, BODY * 0.6)) { c.x = to.x; c.y = to.y; } d.step = 'on'; d.t = 0; speak(s, c, !willHelp(c) ? 'angry' : d.kind, { phrase: d.kind === 'hug' ? 0.35 : 0.5 }); return;
+    if (l > 1.2) return endDuo(s); if (isFree(s, to.x, to.y, BODY * 0.6)) { c.x = to.x; c.y = to.y; } d.step = 'on'; d.t = 0; if (d.kind !== 'kiss') speak(s, c, !willHelp(c) ? 'angry' : d.kind, { phrase: d.kind === 'hug' ? 0.35 : 0.5 }); return;
   }
+  if (d.kind === 'kiss') { if (!d.told && d.t >= KISS.part) { d.told = true; speak(s, c, 'kiss', { phrase: 0.5 }); } if (d.t < KISS.meet) return; } // primero el beso y luego lo que dice
   const n = Math.floor(d.t / (d.kind === 'dance' ? 0.7 : 0.8)); if (n > d.beat) { d.beat = n; pop(s, n % 2 ? p : c, d.kind === 'dance' ? 'note' : 'heart'); if (d.kind === 'dance' && n === 7) speak(s, c, 'nya'); }
   if (d.t < o.time) return;
   if (d.kind === 'hug' && rng() < PAT_ODDS) { Object.assign(d, { kind: 'pat', t: 0, beat: 0 }); speak(s, c, 'pat', { phrase: 0 }); return; } // a veces, después del abrazo, una caricia en la cabeza
