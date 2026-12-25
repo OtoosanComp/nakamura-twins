@@ -1,10 +1,10 @@
 // Dibujo en Canvas. Todo se pinta una vez en lienzos ocultos y luego solo se copia: menos trabajo, menos calor.
 // El bosque sale de atlas.js, los personajes de cast.js y las construcciones, objetos y animales de kit.js; los tres se generan con los programas de arte/.
-import { MAP, HOME, HW, HH, CLEARING, ITEM_NAMES, BUILDS, BEASTS } from './config.js';
+import { MAP, HOME, HW, HH, CLEARING, ITEM_NAMES, BUILDS, BEASTS, TRADER } from './config.js';
 import { ATLAS } from './atlas.js';
 import { CAST, CAST_DENSITY } from './cast.js';
 import { KIT, WALL_TALL } from './kit.js';
-import { WORLD, RIVERS, FORDS, TRAIL_MAP, trailDistance, LANDMARKS, LAKES, CELL, hash, woods, noise, resourcesNear, toScreen, digest, alongX, nearestRiver, tileKey } from './world.js';
+import { WORLD, RIVERS, FORDS, DOCK, RAFT, TRAIL_MAP, trailDistance, LANDMARKS, LAKES, CELL, hash, woods, noise, resourcesNear, toScreen, digest, alongX, nearestRiver, tileKey } from './world.js';
 import { roomsOf, openRooms, roomBehind, roomBefore, roomsUnder } from './house.js';
 import { makeScenery } from './scenery.js';
 import { createPlan } from './plan.js';
@@ -13,6 +13,8 @@ import { isChild, nearBuild, inCamp, needsLeft, campOf, halfOf } from './camp.js
 import { biting, plotNeeds } from './farm.js';
 import { doorsOf, doorState } from './doors.js';
 import { DUO, KISS } from './duo.js';
+import { raftAt, shopOpen } from './trader.js';
+import { festivalOn, fullMoon } from './calendar.js';
 
 const MARK = { tsuki: '#b9a2e2', yami: '#bb5a36' }; // color de cada una en el mapa
 // Luz del día: [minuto, rojo, verde, azul]. 255 = sin cambio.
@@ -36,6 +38,7 @@ const HEADS = { tsuki: [-34, -40], otoosan: [-16, -52], yami: [4, -57], cot: [15
 const HOP_TIME = 0.5, BOUNCE = 0.45; // segundos que dura el brinco a la cama y lo que rebota el colchón
 const FLAMES = 8, FIRE_AT = { fire: ['hearthFire', 0, -6.6], torch: ['torchFire', 18.2, -30.7] }; // cuadros de la llama y dónde va, según lo que arde
 const COMBING = [['y1', 31, 60], ['y0', 33, 57], ['u1', 34, 45], ['u0', 35, 42]]; // el cepillo baja con la mano: cuadro de Otoosan y dónde queda su mano
+const BERTH = 0.93, WINDOW = [[-20, -112], [4, -88], [24, -90], [60, -108], [102, -128], [102, -80], [-20, -22]].map(p => p.map(v => v / 2.6)); // medio ancho del muelle, y el hueco del mostrador de la balsa: por ahí se asoma Niji
 const LEAF = 0.92, WIDE = 1.45; // largo de la hoja de una puerta, en cuadros, y cuánto se abre (radianes)
 const CAST_SCALE = 1 / CAST_DENSITY;
 const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
@@ -349,6 +352,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     const d = Math.hypot(c.x - g.x, c.y - g.y), dt = Math.max(0, time - g.time); g.x = c.x; g.y = c.y; g.time = time;
     const job = c.act?.there ? c.act.kind : null, turn = (frames, speed) => frames + Math.floor(time * speed + g.seed) % 2;
     if (job === 'sleep') { g.view = 'f'; g.flip = g.seed % 3.4 > 1.7; return [g, 'z0']; } if (job === 'rest') { g.view = 'f'; g.flip = false; return [g, (time + g.seed) % 7 < 5.6 ? 'tz' : 't0']; }
+    if (job === 'sit') { g.view = 'f'; g.flip = false; return [g, turn('t', 0.35)]; } if (job === 'wave') { g.view = 'f'; g.flip = false; return [g, turn('w', 2.4)]; } // Niji
     const f = c.face || { x: 1, y: 1 }, dx = (f.x - f.y) * HW, dy = (f.x + f.y) * HH, side = Math.abs(dx), up = Math.abs(dy) * (g.view === 's' ? 0.85 : 1.25); // margen: en diagonal no cambia de vista a cada rato
     const blink = (time + g.seed) % 4.3 < 0.13;
     const aim = frame => { if (side > 2) g.flip = dx < 0; g.view = 's'; return [g, frame]; };
@@ -359,7 +363,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     if (!c.moving && !c.carry && c.cheer > 0) { g.view = 'f'; g.flip = false; return [g, turn(child ? 'j' : 'w', 5)]; }
     if (c.idle > 14) { g.view = 'f'; g.flip = false; return [g, blink || (time + g.seed) % 9 < 1.2 ? 'tz' : 't0']; }
     g.view = side > up ? 's' : dy < 0 ? 'b' : 'f'; g.flip = g.view === 's' && dx < 0; const twin = !child && c.id !== 'otoosan', hands = c.carry && (g.view === 's' || (twin && g.view === 'f')) ? 'c' : g.view; if (hands === 'c') g.flip = dx < 0;
-    if (!c.moving) { g.step = 0; return [g, g.view === 'f' && blink ? 'fz' : hands + '0']; }
+    if (!c.moving) { g.step = 0; return [g, g.view === 'f' && blink && c.id !== 'niji' ? 'fz' : hands + '0']; }
     if (d < 2) g.step += Math.sqrt(d * dt) * (child ? CADENCE.child : CADENCE.adult);
     return [g, hands + (g.view === 's' && !(twin && hands === 'c') ? '1023' : '1020')[Math.floor(g.step) % 4]];
   }
@@ -382,10 +386,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       g.font = '600 13px system-ui,sans-serif'; const w = Math.max(...rows.map(r => g.measureText(r).width)) + 18; g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-w / 2, -tall - 6, w, tall, 9); g.fill(); g.stroke(); g.beginPath(); g.moveTo(-5, -7); g.lineTo(0, 0); g.lineTo(5, -7); g.fill(); g.beginPath(); g.moveTo(-5, -6.5); g.lineTo(0, 0); g.lineTo(5, -6.5); g.stroke();
       g.fillStyle = '#17231e'; g.textAlign = 'center'; rows.forEach((r, i) => g.fillText(r, 0, -tall + 10 + i * 16)); });
   };
-  const comb = () => sprite('comb', 30, 22, 9, 11, g => { // un cepillo de madera; provisional hasta que llegue su dibujo
-    g.lineCap = 'round'; g.strokeStyle = '#3a2412'; g.lineWidth = 5.4; g.beginPath(); g.moveTo(-5, 0); g.lineTo(3, 0); g.stroke(); g.strokeStyle = '#b07a43'; g.lineWidth = 3.4; g.stroke();
-    g.strokeStyle = '#efe3c4'; g.lineWidth = 1; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(5 + i * 2, 1); g.lineTo(5 + i * 2, 6.5); g.stroke(); } g.fillStyle = '#b07a43'; g.strokeStyle = '#3a2412'; g.lineWidth = 1; g.beginPath(); g.roundRect(2.5, -3.6, 15, 6.2, 3); g.fill(); g.stroke(); g.fillStyle = '#d9a566'; g.fillRect(5, -2.4, 9, 1.3);
-  });
+  const brushArt = () => sprite('brushArt', 34, 30, 7, 23, g => { const [x, y, w, h] = KIT.brush, k = 0.36; g.drawImage(kitArt, x, y, w, h, -3, -h * k + 3, w * k, h * k); }); // apoyado en la punta del mango
+  const twinkle = (x, y, r) => { cx.fillStyle = '#fff6c8'; cx.beginPath(); cx.moveTo(x, y - r); cx.quadraticCurveTo(x, y, x + r, y); cx.quadraticCurveTo(x, y, x, y + r); cx.quadraticCurveTo(x, y, x - r, y); cx.quadraticCurveTo(x, y, x, y - r); cx.fill(); };
   const love = () => sign('love', 24, 24, 12, 12, g => picture(g, 'heart', 0, 0, 21));
   const bubble = name => sign('w' + name, 34, 38, 17, 36, g => {
     g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-4, -7); g.lineTo(0, -1); g.lineTo(4, -7); g.arc(0, -20, 13.5, 1.2, 1.94 + Math.PI * 2 - 0.001); g.closePath(); g.fill(); g.stroke(); picture(g, name, 0, -20, 19);
@@ -395,7 +397,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     g.imageSmoothingQuality = 'high'; g.drawImage(img, sx, sy, w, h, x - w * k / 2, y - h * k / 2, w * k, h * k);
   }
   const head = who => { const [x, y, w, h] = CAST[who + '_f0']; return [x, y, w, Math.round(h * 0.5)]; };
-  const glow = () => sprite('glow', 420, 300, 210, 150, g => { g.scale(1, 0.7); const f = g.createRadialGradient(0, 0, 8, 0, 0, 205); f.addColorStop(0, '#ffb45ccc'); f.addColorStop(0.4, '#e0803c66'); f.addColorStop(1, '#c0602000'); g.fillStyle = f; g.fillRect(-210, -214, 420, 428); });
+  const glow = (color = '') => sprite('glow' + color, 420, 300, 210, 150, g => { g.scale(1, 0.7); const f = g.createRadialGradient(0, 0, 8, 0, 0, 205); const [a, b, c] = color ? ['#b7a8ffb8', '#6f74e05c', '#4a50c000'] : ['#ffb45ccc', '#e0803c66', '#c0602000']; f.addColorStop(0, a); f.addColorStop(0.4, b); f.addColorStop(1, c); g.fillStyle = f; g.fillRect(-210, -214, 420, 428); });
 
   // Lo que alguien lleva en brazos.
   function carried(l, x, y) {
@@ -445,21 +447,17 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     cx.fillStyle = '#3d2614'; cx.beginPath(); for (const [px, py] of [[x, y], [x, y - tall], [x + tx, y + ty - tall], [x + tx + u.x, y + ty + u.y - tall], [x + tx + u.x, y + ty + u.y], [x + u.x, y + u.y]]) cx.lineTo(px, py); cx.closePath(); cx.fill();
     const was = cx.globalAlpha, dim = (o.x * o.x) / (LEAF * LEAF); cx.save(); cx.translate(x, y); cx.transform(u.x / w, u.y / w, 0, 1, 0, 0); put(sp, 0, 0); if (dim > 0.05) { cx.globalAlpha = was * dim; put(dyed(state === 'low' ? 'leafCut' : name, sp, '#1c0f0636'), 0, 0); } cx.restore(); // de este lado le da menos luz
   }
-  // El puesto del mercader: mostrador, toldo de rayas y él atrás. Es provisional: se cambia cuando llegue su arte.
-  const stallArt = () => sprite('stall', 170, 192, 85, 160, g => {
-    const at = (x, y, z = 0) => { const q = toScreen(x, y); return [q.x, q.y - z]; }, face = (color, ...pts) => { g.beginPath(); for (const p of pts) g.lineTo(...at(...p)); g.closePath(); g.fillStyle = color; g.fill(); g.strokeStyle = '#3a2412'; g.lineWidth = 1.2; g.lineJoin = 'round'; g.stroke(); };
-    const post = (x, y, z) => { const [a, b] = at(x, y), [, c] = at(x, y, z); g.lineCap = 'round'; for (const [w, k] of [[5, '#3a2412'], [3, '#96683a']]) { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); g.moveTo(a, b); g.lineTo(a, c); g.stroke(); } };
-    blob(g, '#1d2a1848', 0, 2, 62, 30); post(-0.95, -0.55, 130); post(0.95, -0.55, 130);
-    const [mx, my] = at(-0.36, -0.12), [sx, sy, w, h, ax, ay] = CAST.otoosan_f0, k = CAST_SCALE; g.save(); g.translate(mx, my); g.drawImage(castArt, sx, sy, w, h, -ax * k, -ay * k, w * k, h * k); // el cuerpo es el de Otoosan, con jorongo, sombrero y bigote
-    g.lineWidth = 1.2; g.strokeStyle = '#3a1d12'; g.fillStyle = '#a8482f'; g.beginPath(); g.moveTo(-9, -52); g.quadraticCurveTo(0, -47, 9, -52); g.lineTo(18, -26); g.quadraticCurveTo(0, -17, -18, -26); g.closePath(); g.fill(); g.stroke(); g.strokeStyle = '#efc36a'; g.lineWidth = 2; g.beginPath(); g.moveTo(-15.6, -32); g.quadraticCurveTo(0, -23, 15.6, -32); g.stroke();
-    g.fillStyle = '#8d8478'; g.strokeStyle = '#4b433b'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(0, -58); g.quadraticCurveTo(-7, -60, -9, -54); g.quadraticCurveTo(-4, -53, 0, -55.6); g.quadraticCurveTo(4, -53, 9, -54); g.quadraticCurveTo(7, -60, 0, -58); g.fill(); g.stroke();
-    g.fillStyle = '#d9b365'; g.strokeStyle = '#5f431c'; g.lineWidth = 1.3; g.beginPath(); g.ellipse(0, -77, 27, 8, 0, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.moveTo(-14, -79); g.quadraticCurveTo(-12, -97, 0, -98); g.quadraticCurveTo(12, -97, 14, -79); g.quadraticCurveTo(0, -73, -14, -79); g.fill(); g.stroke(); g.strokeStyle = '#a8482f'; g.lineWidth = 3; g.beginPath(); g.moveTo(-13.4, -81.5); g.quadraticCurveTo(0, -76, 13.4, -81.5); g.stroke(); g.restore();
-    face('#8a5d33', [-0.95, 0.62], [0.95, 0.62], [0.95, 0.62, 21], [-0.95, 0.62, 21]); face('#6f4826', [0.95, 0.62], [0.95, 0.12], [0.95, 0.12, 21], [0.95, 0.62, 21]); face('#b98550', [-1, 0.68, 23], [1, 0.68, 23], [1, 0.06, 23], [-1, 0.06, 23]);
-    g.strokeStyle = '#5a3a1e'; g.lineWidth = 1; for (const x of [-0.5, 0, 0.5]) { g.beginPath(); g.moveTo(...at(x, 0.62)); g.lineTo(...at(x, 0.62, 20)); g.stroke(); }
-    for (const [name, x, size] of [['basket', -0.74, 21], ['milk', -0.3, 16], ['veg', 0.1, 17], ['wool', 0.5, 17], ['seeds', 0.84, 14]]) { const [a, b] = at(x, 0.36, 23); picture(g, name, a, b - size * 0.4, size); }
-    post(-0.95, 0.62, 116); post(0.95, 0.62, 116);
-    for (let i = 0; i < 8; i++) { const a = -1.08 + i * 0.27, b = a + 0.27, color = i % 2 ? '#f3e6c8' : '#b4453a'; face(color, [a, -0.7, 134], [b, -0.7, 134], [b, 0.78, 116], [a, 0.78, 116]); const [x0, y0] = at(a, 0.78, 116), [x1, y1] = at(b, 0.78, 116); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y0 + 6); g.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + 15, x1, y1 + 6); g.lineTo(x1, y1); g.closePath(); g.fillStyle = i % 2 ? '#dccba4' : '#94342b'; g.fill(); g.lineWidth = 1; g.strokeStyle = '#3a2412'; g.stroke(); }
-  });
+  // ---------- El puerto y la balsa de Niji ----------
+  const SIDES = [['raftE', 1, 0], ['raftS', 0, 1], ['raftN', 0, -1], ['raftW', -1, 0]]; let bow = 'raftE';
+  function heading(f) { const l = Math.hypot(f.x, f.y) || 1, near = ([name, x, y]) => (f.x * x + f.y * y) / l + (name === bow ? 0.16 : 0); bow = SIDES.reduce((a, b) => (near(b) > near(a) ? b : a))[0]; return bow; } // margen: en las curvas no cambia de lado a cada rato
+  function wake(at, r, time) { // estela, o el agua que mece a la balsa amarrada
+    cx.lineWidth = 1.6; cx.strokeStyle = '#dcefe8'; const l = Math.hypot(r.face.x, r.face.y) || 1, sail = r.step !== 'docked', q = at(r);
+    for (let i = 0; i < 4; i++) { const t = (time * (sail ? 0.5 : 0.22) + i / 4) % 1, back = sail ? 1.4 + t * 2.6 : 0, p = sail ? at({ x: r.x - r.face.x / l * back, y: r.y - r.face.y / l * back }) : q; cx.globalAlpha = (1 - t) * (sail ? 0.6 : 0.3); cx.beginPath(); cx.ellipse(p.x, p.y, (sail ? 26 : 84) + t * 22, (sail ? 12 : 42) + t * 11, 0, 0, 7); cx.stroke(); } cx.globalAlpha = 1;
+  }
+  function vendor(q, s, name, time) { // asomada al mostrador: saluda si estás cerca
+    const near = Math.hypot(s.player.x - DOCK.head.x, s.player.y - DOCK.head.y) < 5, side = name === 'raftS' ? -1 : 1, blink = time % 4.1 < 0.14; cx.save(); cx.translate(q.x, q.y); if (side < 0) cx.scale(-1, 1); cx.beginPath(); for (const [x, y] of WINDOW) cx.lineTo(x, y); cx.closePath(); cx.clip();
+    put(person('niji', near ? (blink || time % 5 > 3.6 ? 'w1' : 'w0') : 'f0', 0.8), 46 / 2.6, 42 / 2.6 + Math.sin(time * 2.2) * 0.4); cx.restore();
+  }
   // Llama que se mueve, con chispas que suben.
   function flame(b, q, time) {
     const [name, dx, dy] = FIRE_AT[b.type], seed = b.x * 3.7 + b.y * 1.3, x = q.x + (b.type === 'torch' && b.flip ? -dx : dx), y = q.y + dy; put(kit(name + Math.floor(time * 10 + seed) % FLAMES), x, y);
@@ -522,6 +520,21 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (let i = 0; i < 2; i++) { const t = (time * (c.moving ? 0.9 : 0.45) + i / 2 + g.seed) % 1; cx.globalAlpha = (1 - t) * 0.75; cx.beginPath(); cx.ellipse(q.x + back * t * 2, q.y + 1, 14 + t * 17, 5 + t * 6.5, 0, i ? 0.2 : 0, i ? 6 : 7); cx.stroke(); } cx.globalAlpha = 1;
   }
 
+  // Lo que flota en el aire los días de fiesta: pétalos, luciérnagas, hojas o faroles. Sale de una cuenta, sin guardar nada, y acompaña al paisaje al caminar.
+  function festival(kind, s, time, ox, oy, dark) {
+    const lit = kind === 'fireflies' || kind === 'lanterns'; if (lit && dark < 0.25) return; const many = kind === 'lanterns' ? 9 : kind === 'fireflies' ? 26 : 34, w = vw + 80, h = vh + 120, wrap = (v, m) => ((v % m) + m) % m;
+    for (let i = 0; i < many; i++) {
+      const a = hash(i, 1, 90), b = hash(i, 2, 91), c = hash(i, 3, 92), t = time + a * 40;
+      if (kind === 'lanterns') { const x = wrap(a * w + ox * 0.6 + Math.sin(t * 0.4) * 14, w) - 40, y = h - wrap(b * h - oy * 0.6 + t * (7 + c * 7), h) - 30; cx.globalAlpha = Math.min(1, dark * 1.8); put(lantern(), x, y); continue; }
+      if (lit) { const x = wrap(a * w + ox + Math.sin(t * 0.7 + i) * 26, w) - 40, y = wrap(b * h + oy + Math.cos(t * 0.9 + i * 2) * 16, h) - 60, k = Math.max(0, Math.sin(t * 1.7 + i)); cx.globalAlpha = k * Math.min(1, dark * 1.7); put(spark(), x, y); continue; }
+      const x = wrap(a * w + ox + t * (12 + b * 14) + Math.sin(t * 1.3 + i) * 12, w) - 40, y = wrap(b * h + oy + t * (18 + c * 16), h) - 60, turn = t * (0.8 + c) + i; cx.globalAlpha = 0.85; blob(cx, kind === 'flowers' ? ['#f7bcd3', '#fbe0ea', '#d9c2f2'][i % 3] : ['#d98a33', '#b8512c', '#e3b04a'][i % 3], x, y, 5, 1.6 + Math.abs(Math.sin(turn)) * 2, turn * 0.6);
+    }
+    cx.globalAlpha = 1;
+  }
+  const spark = () => sprite('spark', 26, 26, 13, 13, g => { const f = g.createRadialGradient(0, 0, 0, 0, 0, 13); f.addColorStop(0, '#fbffd0'); f.addColorStop(0.18, '#e9ff8acc'); f.addColorStop(1, '#c8f04a00'); g.fillStyle = f; g.fillRect(-13, -13, 26, 26); });
+  const lantern = () => sprite('lantern', 70, 70, 35, 35, g => { // farol de papel que sube al cielo
+    const f = g.createRadialGradient(0, 0, 3, 0, 0, 34); f.addColorStop(0, '#ffc26ab0'); f.addColorStop(1, '#ff9a3c00'); g.fillStyle = f; g.fillRect(-35, -35, 70, 70); g.fillStyle = '#ffce7d'; g.strokeStyle = '#8f4a1c'; g.lineWidth = 1; g.beginPath(); g.moveTo(-8, -11); g.quadraticCurveTo(0, -15, 8, -11); g.lineTo(6, 9); g.lineTo(-6, 9); g.closePath(); g.fill(); g.stroke(); blob(g, '#fff3cf', 0, 4, 3.6, 4.4); g.beginPath(); g.moveTo(-3, -13); g.lineTo(-2.4, 9); g.moveTo(3, -13); g.lineTo(2.4, 9); g.globalAlpha = 0.4; g.stroke(); });
+
   // Quién tapa a quién: comparar solo los centros falla junto a paredes y muebles largos.
   function depth(c, solids) {
     const z = c.x + c.y; let lo = -Infinity, hi = Infinity;
@@ -546,6 +559,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     survey(s); touchable = [];
     cx.setTransform(scale, 0, 0, scale, 0, 0);
     ground(ox, oy); ripples(ox, oy, time);
+    const raft = raftAt(s), rq = raft && at(raft), afloat = raft && rq.x > -190 && rq.x < vw + 190 && rq.y > -90 && rq.y < vh + 190; if (afloat) wake(at, raft, time);
+    const dq = DOCK && at(DOCK.center), port = DOCK && dq.x > -230 && dq.x < vw + 230 && dq.y > -130 && dq.y < vh + 160; if (port) put(kit('pier', 1, !DOCK.dx), dq.x, dq.y);
 
     const items = [], solids = [], pp = at(p), pz = p.x + p.y, room = roomsOf(s);
     const seen = q => q.x > -110 && q.x < vw + 110 && q.y > -30 && q.y < vh + 180;
@@ -580,7 +595,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       if (z <= pz) continue; const dx = Math.abs(q.x - pp.x), up = q.y - pp.y;
       if (b?.type === 'roof' ? dx < 66 && up > -46 && up < 140 : dx < 24 && up > 0 && up < WALL_TALL + 8) for (const id of ids) veiled.add(id ?? b);
     }
-    const shop = s.trader.here; if (shop) { const q = at(shop); if (seen(q)) { items.push({ z: shop.x + shop.y, q, shop }); solids.push({ x: shop.x, y: shop.y, hx: 0.75, hy: 0.45, z: shop.x + shop.y }); } }
+    if (port) for (const name of ['pierPost0', 'pierPost1', 'pierPost2']) { const [, , w, , ax, , k] = KIT[name], off = (w / 2 - ax) * k / HW + BERTH; items.push({ z: DOCK.center.x + DOCK.center.y + off + BERTH, q: dq, post: name }); } // los postes de enfrente tapan a quien está en el muelle
+    if (afloat) { const long = Math.abs(raft.face.x) > Math.abs(raft.face.y), o = { x: raft.x, y: raft.y, hx: (long ? RAFT.long : RAFT.wide) / 2 - 0.15, hy: (long ? RAFT.wide : RAFT.long) / 2 - 0.15, z: raft.x + raft.y }; items.push({ z: o.z, q: { x: rq.x, y: rq.y + Math.sin(time * 1.5) * 1.3 }, raft }); solids.push(o); }
     for (const o of s.items) { const q = at(o); if (seen(q)) items.push({ z: o.x + o.y, q, log: true }); }
     for (const f of s.falls) items.push({ z: f.x + f.y, q: at(f), fall: f });
     for (const f of s.puffs) items.push({ z: f.x + f.y, q: at(f), puff: f });
@@ -592,17 +608,21 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const o = pair?.get(c), q = at(o || c), b = bedOf(c); if (!b) { if (seen(q)) items.push({ z: c.swim ? c.x + c.y : depth(o || c, solids) + (o?.front ? 0.01 : 0), q, c, o }); continue; }
       const t = hopping(c); if (t < 1) { const h = hops.get(c.id), a = at(h), e = at(b), k = pillow(b, c); items.push({ z: b.x + b.y + 0.7, q: { x: a.x + (e.x + k.x * 0.6 - a.x) * t, y: a.y + (e.y - 14 - a.y) * t - Math.sin(t * Math.PI) * 34 }, c, fly: t, left: e.x < a.x }); }
     }
+    const n = s.niji; if (n && n.where !== 'in') { const q = at(n); if (seen(q)) items.push({ z: n.where === 'out' ? depth(n, solids) : raft.x + raft.y + 1.4, q: n.where === 'hop' ? { x: q.x, y: q.y - Math.sin(n.t * Math.PI) * 20 } : n.where === 'deck' ? { x: q.x, y: q.y - 5 + Math.sin(time * 1.5) * 1.3 } : q, c: n }); }
     items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
 
-    const lights = [];
-    for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff, leaf, hung, o, fly, left, shop } of items) {
-      if (shop) { const up = q.y - pp.y; if (z > pz && Math.abs(q.x - pp.x) < 62 && up > 0 && up < 135) cx.globalAlpha = 0.4; put(stallArt(), q.x, q.y); cx.globalAlpha = 1; continue; }
+    const lights = port ? [[dq.x + (DOCK.dx ? 28 : -28), dq.y - 40, 0.5]] : []; // el farol del muelle
+    for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff, leaf, hung, o, fly, left, post, raft: boat } of items) {
+      if (post) { put(kit(post, 1, !DOCK.dx), q.x, q.y); continue; }
+      if (boat) { const up = q.y - pp.y, look = heading(boat.face); if (z > pz && Math.abs(q.x - pp.x) < 80 && up > 0 && up < 95) cx.globalAlpha = 0.45; put(kit(look), q.x, q.y); if (n?.where === 'in' && shopOpen(s)) vendor(q, s, look, time); cx.globalAlpha = 1; lights.push([q.x, q.y - 34, 0.6]); continue; }
       if (leaf) { if (ids?.some(id => veiled.has(id ?? leaf)) && z > pz) cx.globalAlpha = 0.17; doorLeaf(q, leaf, hung, state); cx.globalAlpha = 1; continue; }
       if (b || v) {
         const faint = ids?.some(id => veiled.has(id ?? b)); if (faint && z > pz) cx.globalAlpha = b?.type === 'roof' ? 0.1 : 0.17; // el techo casi desaparece: varias capas juntas volverían a taparlo
+        if (b?.type === 'startree' && z > pz && Math.abs(q.x - pp.x) < 60 && q.y > pp.y && q.y - pp.y < 145) cx.globalAlpha = 0.4;
         if (v) { const post = v.post; put(state === 'low' ? low(post) : kit(post), q.x, q.y); } else structure(b, q, s, state);
         cx.globalAlpha = 1; if (!b || b.plan) continue;
         if (b.type === 'fire') { lights.push([q.x, q.y - 10, 1]); for (let i = 0; i < 3; i++) { const t = (time * 0.22 + i / 3) % 1; cx.globalAlpha = Math.sin(t * Math.PI) * 0.16; blob(cx, '#e8e6df', q.x + Math.sin(time + i * 2) * 5 * t, q.y - 78 - t * 44, 5 + t * 10); } cx.globalAlpha = 1; }
+        if (b.type === 'startree') { lights.push([q.x, q.y - 86, 0.75, 'star']); for (let i = 0; i < 9; i++) { const t = (time * 0.16 + hash(i, 3, 80)) % 1; cx.globalAlpha = Math.sin(t * Math.PI) * 0.9; twinkle(q.x + (hash(i, 1, 81) - 0.5) * 120, q.y - 120 + hash(i, 2, 82) * 50 + t * 62, 2 + hash(i, 4, 83) * 2.2); } cx.globalAlpha = 1; }
         if (b.type === 'torch') lights.push([q.x + 21, q.y - 55, 0.62]); if (b.type === 'lamp') lights.push([q.x + (b.flip ? -21 : 21), q.y - 40, 0.62]);
         continue;
       }
@@ -628,7 +648,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const flip = o?.frame ? (c === p || !o.pat) && o.face.x - o.face.y < 0 : g.flip;
       if (o) turned(sp, q.x, q.y - o.up, flip, flip ? -o.lean : o.lean, breath); else if (flip || breath !== 1) turned(sp, q.x, q.y, flip, 0, breath); else put(sp, q.x, q.y);
       if (o?.pat && c === p) { const k = Math.sin(time * 6.5), x = q.x + (flip ? -1 : 1) * (27 + k * 2), y = q.y - (frame[0] === 'u' ? 58 : 76); cx.strokeStyle = '#fffbe9cc'; cx.lineWidth = 1.4; for (const n of [-1, 1]) { cx.beginPath(); cx.arc(x, y + 9, 13 + n, n < 0 ? 3.5 : 5.4, n < 0 ? 4 : 5.9); cx.stroke(); } } // rayitas de la caricia
-      if (o?.brush) turned(comb(), q.x + (flip ? -1 : 1) * o.brush[1], q.y - o.brush[2], flip, o.brush[0][0] === 'y' ? -1.15 : -1.35);
+      if (o?.brush) turned(brushArt(), q.x + (flip ? -1 : 1) * o.brush[1], q.y - o.brush[2], flip, o.brush[0][0] === 'y' ? 0.1 : -0.1); if (c.moon) lights.push([q.x, q.y - 47, 0.1, 'star']);
       if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
       const job = c.act?.there && c.act.kind, tool = !c.carry && !/^[hged]/.test(frame) && TOOL[job], side = g.flip ? -1 : 1;
       if (tool === 'axe' || tool === 'pick') { const n = (time * 1.5) % 1; turned(kit(tool, 1), q.x + side * 33, q.y - 31, g.flip, n < 0.6 ? -1 * Math.sin(n / 0.6 * 1.57) : n < 0.72 ? -1 + (n - 0.6) / 0.12 * 1.7 : 0.7 * (1 - (n - 0.72) / 0.28)); }
@@ -637,13 +657,15 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       if (c.fishing) { if (ROD_TIP[frame]) fishing(q, at(c.fishing), time, biting(c), ROD_TIP[frame]); } else if (job === 'fish') { const w = nearestRiver(c.x, c.y), l = Math.max(0.1, w.d), far = Math.min(l, w.edge + 0.8); fishing(q, at({ x: c.x + (w.x - c.x) / l * far, y: c.y + (w.y - c.y) / l * far }), time, c.act.time < 0.8); }
     }
     // Luz del momento: un solo tinte sobre toda la escena, y encima el resplandor de fogatas, antorchas y faroles.
-    const light = lightAt(s.minute), dark = 1 - light[1] / 255;
+    const eve = s.minute < 300 ? s.day - 1 : s.day, feast = festivalOn(eve)?.id, moon = eve > 0 && fullMoon(eve) && (s.minute > 1110 || s.minute < 360) ? 0.3 : 0; // de madrugada sigue siendo la noche del día anterior
+    const light = lightAt(s.minute).map(v => Math.round(v + (255 - v) * moon)), dark = 1 - light[1] / 255;
     if (dark > 0.02) {
       cx.globalCompositeOperation = 'multiply'; cx.fillStyle = `rgb(${light})`; cx.fillRect(0, 0, vw, vh);
-      cx.globalCompositeOperation = 'lighter'; const glare = Math.min(0.75, dark * 1.1), l = glow();
-      for (const [x, y, k] of lights.sort((a, b) => Math.hypot(a[0] - pp.x, a[1] - pp.y) - Math.hypot(b[0] - pp.x, b[1] - pp.y)).slice(0, 9)) { cx.globalAlpha = glare * (0.9 + Math.sin(time * 7 + x) * 0.05 + Math.sin(time * 17 + y) * 0.04); cx.drawImage(l.c, x - l.ax * k, y - l.ay * k, l.w * k, l.h * k); }
+      cx.globalCompositeOperation = 'lighter'; const glare = Math.min(0.75, dark * 1.1);
+      for (const [x, y, k, kind] of lights.sort((a, b) => Math.hypot(a[0] - pp.x, a[1] - pp.y) - Math.hypot(b[0] - pp.x, b[1] - pp.y)).slice(0, 9)) { const l = glow(kind); cx.globalAlpha = glare * (0.9 + Math.sin(time * 7 + x) * 0.05 + Math.sin(time * 17 + y) * 0.04); cx.drawImage(l.c, x - l.ax * k, y - l.ay * k, l.w * k, l.h * k); }
       cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     }
+    if (feast) festival(feast, s, time, ox, oy, dark);
     // Letreros y globitos: encima de todo y siempre del mismo tamaño.
     cx.setTransform(D, 0, 0, D, 0, 0);
     const tag = (sg, x, y) => cx.drawImage(sg.c, x * Z - sg.ax, y * Z - sg.ay, sg.w, sg.h), far = c => Math.hypot(c.x - p.x, c.y - p.y), bob = q => Math.sin(time * 3 + q.x / 50) * 1.5;
@@ -651,14 +673,14 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const need = needsLeft(b.plan); need.forEach(([k, n], i) => tag(label(`${n} ${ITEM_NAMES[k]}`, 10, true), q.x, q.y - (12 + (need.length - 1 - i) * 13) / Z));
       if (!need.length) tag(label('¡A martillar!', 10, true), q.x, q.y - 12 / Z);
     }
-    for (const { a, b, q, shop } of items) {
-      if (shop && far(shop) < 9) tag(label('Mercader', 12, true), q.x, q.y - 154);
+    const doze = (x, y, t) => { cx.globalAlpha = Math.sin(t * Math.PI); tag(label('z', 12, true), x + t * 8, y - t * 18); cx.globalAlpha = 1; };
+    if (afloat && n?.where === 'in') { if (shopOpen(s)) tag(label('Tienda de Niji', 12, true), rq.x, rq.y - 104); else if (s.minute > 1200 || s.minute < TRADER.out[0][0]) doze(rq.x + 14, rq.y - 60, (time * 0.4) % 1); }
+    for (const { a, b, q } of items) {
       if (a?.ready) tag(bubble(BEASTS[a.kind].gives), q.x, q.y - KIT[a.kind + '1'][3] * 0.36 - 6 + bob(q)); else if (a?.charge) tag(label('!', 18, true), q.x, q.y - 50);
-      if (b?.type === 'garden' && !b.plan && far(b) < 6 && plotNeeds(b)) tag(bubble({ sow: 'seeds', wet: 'drop', harvest: 'veg' }[plotNeeds(b)]), q.x, q.y - 26 + bob(q));
+      if (b?.type === 'garden' && !b.plan && far(b) < 6 && plotNeeds(b)) tag(bubble({ sow: 'seeds', wet: 'drop', harvest: b.crop?.k || 'veg' }[plotNeeds(b)]), q.x, q.y - 26 + bob(q));
     }
     if (s.duo?.kind === 'kiss' && s.duo.step === 'on') { const t = s.duo.t - KISS.meet, k = Math.min(1, t * 3) * Math.min(1, (KISS.part + 0.7 - KISS.meet - t) * 2.5) * (1 + Math.sin(time * 6) * 0.06), h = sign('kiss', 46, 46, 23, 23, g => picture(g, 'heart', 0, 0, 42)), q = at({ x: (p.x + s.duo.who.x) / 2, y: (p.y + s.duo.who.y) / 2 }); if (k > 0) cx.drawImage(h.c, q.x * Z - 23 * k, (q.y - 104) * Z - 23 * k - t * 5, 46 * k, 46 * k); } // un corazón grande sobre los dos
     if (p.fishing && biting(p)) tag(label('¡Pica! Toca ya', 14, true), pp.x, pp.y - 100);
-    const doze = (x, y, t) => { cx.globalAlpha = Math.sin(t * Math.PI); tag(label('z', 12, true), x + t * 8, y - t * 18); cx.globalAlpha = 1; };
     for (const c of people) if (inBed(c) && bedOf(c) !== s.scene?.bed && hopping(c) === 1) { const b = bedOf(c), q = at(b); if (seen(q)) { const h = pillow(b, c); doze(q.x + h.x + 6, q.y + h.y - 18, (time * 0.4 + h.x / 57 + 1) % 1); } }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const near = people.filter(c => isChild(c) && far(c) < 3).sort((a, b) => far(a) - far(b))[0];
@@ -701,7 +723,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     };
     for (const a of s.animals) if (BEASTS[a.kind].farm) { const q = at(a); blob(g, a.tame ? '#5d4c86' : '#17231ecc', q.x, q.y, 15); picture(g, a.kind + '1', q.x, q.y, 24); } // dónde andan los que puedes hacer tuyos
     const marks = LANDMARKS.map(l => mark(l, l.name, '#e6d9a8', 5));
-    marks.push(...LAKES.map(l => mark(l, l.name, '#8fc4bf', 5)), mark(campOf(s), s.structures.some(b => !b.plan) ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), ...(s.trader.here ? [mark(s.trader.here, 'Mercader', '#e8c04f', 8)] : []), mark(s.player, 'Tú', '#6f8fd0', 9));
+    marks.push(...LAKES.map(l => mark(l, l.name, '#8fc4bf', 5)), mark(campOf(s), s.structures.some(b => !b.plan) ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), ...(raftAt(s) ? [mark(raftAt(s), 'Niji', '#e8c04f', 8)] : DOCK ? [mark(DOCK.shore, 'Puerto', '#c9a06a', 5)] : []), mark(s.player, 'Tú', '#6f8fd0', 9));
     marks.reverse().forEach(name);
   }
 

@@ -18,7 +18,7 @@ const store = () => { const m = new Map(); return { getItem: k => m.get(k) ?? nu
 
 test('el terreno de las partidas anteriores no cambió', () => {
   W.useWorld(land(5)); const s = newState(0); // aunque antes se haya abierto otro
-  assert.deepEqual([MAP, HOME.x, HOME.y, s.resources.length, print(s.resources), print(W.FORDS), print(W.TRAIL_MAP), print(makeScenery(s).flat)], [96, 48, 48, 1470, '40fa95b79ebc', '850a4c3127c2', 'e6e46e41504c', '432cdbf8d03f']);
+  assert.deepEqual([MAP, HOME.x, HOME.y, s.resources.length, print(s.resources), print(W.FORDS), print(W.TRAIL_MAP), print(makeScenery(s).flat)], [96, 48, 48, 1465, 'db151dd352b4', '850a4c3127c2', 'e6e46e41504c', '6c2d4dbd180a']); // desde la 0.15 faltan los 5 árboles que estaban junto al puerto
   const old = JSON.parse(serialize(s)); delete old.world; assert.deepEqual(normalize(old).world, CLASSIC); assert.equal(MAP, 96);
 });
 
@@ -46,7 +46,7 @@ test('la misma semilla da el mismo terreno y se guarda con la partida', () => {
 test('la orilla del agua es pareja: se camina junto a ella sin atorarse', () => {
   const s = newState(0, land(77)), l = W.LAKES[0]; s.resources = []; let round = 0;
   for (let a = 0; a < 6.28; a += 0.1) { let d = l.wide * 0.4; while (W.waterAt(l.x + Math.cos(a) * d, l.y + Math.sin(a) * d).edge < 0.3) d += 0.05; if (d < l.wide * 2.5) round++;
-    const c = { x: l.x + Math.cos(a) * (d + 0.2), y: l.y + Math.sin(a) * (d + 0.2) }, was = { ...c }; W.walk(s, c, -Math.cos(a), -Math.sin(a), 1.5); assert.ok(W.isFree(s, c.x, c.y)); assert.ok(W.dist(c, was) < 1.6); assert.ok(W.nearestRiver(c.x, c.y).edge > 0.2, 'no entra al agua caminando'); }
+    const c = { x: l.x + Math.cos(a) * (d + 0.2), y: l.y + Math.sin(a) * (d + 0.2) }, was = { ...c }; W.walk(s, c, -Math.cos(a), -Math.sin(a), 1.5); assert.ok(W.isFree(s, c.x, c.y)); assert.ok(W.dist(c, was) < 1.6); assert.ok(W.nearestRiver(c.x, c.y).edge > 0.2 || W.onDock(c.x, c.y), 'no entra al agua caminando'); }
   assert.ok(round > 40);
   for (let i = 0; i < 3000; i++) { const x = 5 + (i * 7.919) % 230, y = 5 + (i * 3.331) % 230, near = W.waterAt(x, y), full = W.nearestRiver(x, y); if (full.edge < 2) assert.ok(Math.abs(near.edge - full.edge) < 1e-6, 'medir de cerca da lo mismo que contra todo'); }
 });

@@ -2,6 +2,7 @@
 import { CARE, CARE_BONUS, GIFTS, EFFORT, CHILD_BOND, MAX_CHILDREN, MAX_MEMORIES, SOLID, RAW_FISH } from './config.js';
 import { dist, isFree, freeSpot, walk, walled } from './world.js';
 import { isChild, traits, natureOf, add, addBond, willHelp, satisfy, putDown, cue, pop } from './camp.js';
+import { loveTimes } from './calendar.js';
 import { speak } from './talk.js';
 
 const asleepNow = c => c.act?.kind === 'sleep' && c.act.there;
@@ -21,7 +22,7 @@ export const givenToday = c => DAILY.filter(k => c.today[k]);
 export const missingToday = c => DAILY.filter(k => !c.today[k]).map(k => CARE[k].name);
 // Cada atención da cariño; la primera del día es la que más. Con las tres en un mismo día hay premio. Si está molesta, todas cuentan completas: así siempre se puede arreglar.
 export function attend(s, c, kind) {
-  const n = c.today[kind] = (c.today[kind] || 0) + 1, base = CARE[kind].gain[willHelp(c) ? n - 1 : 0] || 0, gain = base && natureOf(c)?.loves === kind ? base + 2 : base; addBond(c, gain); c.cheer = 1.1; delight(s, c, true, kind === 'fish' ? 'fish' : kind === 'play' ? 'got' : 'nya');
+  const n = c.today[kind] = (c.today[kind] || 0) + 1, base = CARE[kind].gain[willHelp(c) ? n - 1 : 0] || 0, gain = (base && natureOf(c)?.loves === kind ? base + 2 : base) * loveTimes(s, c); addBond(c, gain); c.cheer = 1.1; delight(s, c, true, kind === 'fish' ? 'fish' : kind === 'play' ? 'got' : 'nya');
   if (n === 1 && CARE[kind].daily && !missingToday(c).length) { addBond(c, CARE_BONUS); s.done.attention = true; s.news.push(`${c.name} tuvo hoy toda tu atención: está feliz.`); for (let i = 0; i < 3; i++) delight(s, c, false); }
   return gain;
 }
@@ -35,10 +36,10 @@ export function care(s, chosen) { // un abrazo
   if (!gain) return `${c.name} ya tuvo muchos abrazos hoy, pero no se queja.`;
   return { tsuki: 'Tsuki se queda a tu lado, algo más relajada.', yami: 'Yami te abraza emocionada.' }[c.id] || `${c.name} sonríe contenta.`;
 }
-export const giftsLeft = s => Object.keys(GIFTS).filter(k => s.inventory[k] > 0);
-export function gift(s, c, k = giftsLeft(s)[0]) {
-  if (!k || s.inventory[k] < 1) return nope(s, 'No tienes nada que regalar. Teje una bufanda con lana o búscale algo al mercader.');
-  const g = GIFTS[k]; s.inventory[k]--; addBond(c, g.bond); add(c, 'fun', -g.fun); delight(s, c, true, 'thanks'); remember(c, `Otoosan le regaló: ${g.name.toLowerCase()}`); return `${c.name} ${g.text}`;
+export const giftsLeft = (s, c) => Object.keys(GIFTS).filter(k => s.inventory[k] > 0 && (!GIFTS[k].twins || (c && !isChild(c) && !c.moon))); // las lágrimas de luna son solo para Tsuki y Yami, una para cada una
+export function gift(s, c, k = giftsLeft(s, c)[0]) {
+  if (!k || s.inventory[k] < 1) return nope(s, 'No tienes nada que regalar. Haz algo en la Mochila o búscale algo a Niji cuando venga.');
+  const g = GIFTS[k]; s.inventory[k]--; if (g.twins) c.moon = true; addBond(c, g.bond * loveTimes(s, c)); add(c, 'fun', -g.fun); delight(s, c, true, 'thanks'); remember(c, `Otoosan le regaló: ${g.name.toLowerCase()}`); return `${c.name} ${g.text}`;
 }
 export function treat(s, c) { // pescado fresco: lo que más les gusta
   if (s.inventory.fish < 1) return nope(s, 'No tienes pescado fresco. Pesca en el río o en el lago.');

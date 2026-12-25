@@ -1,12 +1,13 @@
 """Recorta construcción, objetos, animales y caminos, y genera src/kit.js (una sola imagen WebP + coordenadas).
 
-Uso: python3 juego/arte/piezas.py construccion.png objetos.png animales.png caminos.png cama.webp hijas_poses.png otoosan_herramientas.png pasto.png [vista_previa.png]
+Uso: python3 juego/arte/piezas.py construccion.png objetos.png animales.png caminos.png cama.webp hijas_poses.png otoosan_herramientas.png pasto.png recetas.webp balsa.png [vista_previa.png]
 Necesita Pillow, numpy y scipy. Las hojas son de 4 columnas x 6 filas, con celdas de 432x384; la de la cama, de 4x4 con celdas de 512, y la del pasto es una sola loseta grande.
+La de recetas no tiene celdas parejas: cada dibujo se busca por su recuadro. La de la balsa es de 2x2 con celdas de 1024: proa hacia +x, hacia +y, hacia -y y hacia -x.
 Una pieza de la hoja equivale a 2x2 losetas del juego: por eso paredes y cercas se cortan en tramos de una loseta.
 """
-import base64, io, json, pathlib, sys
+import base64, io, json, math, pathlib, re, sys
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage
 
 D = 2.6                    # píxeles guardados por cada píxel de pantalla: nítido también con la cámara cercana
@@ -147,6 +148,26 @@ seeds = Image.new('RGBA', (120, 100)); ds = ImageDraw.Draw(seeds)
 for x, y in [(30, 60), (58, 74), (88, 58), (48, 34), (76, 30)]: ds.ellipse((x - 13, y - 18, x + 13, y + 18), fill=(72, 46, 30, 255)); ds.ellipse((x - 9, y - 14, x + 9, y + 14), fill=(206, 160, 98, 255)); ds.ellipse((x - 5, y - 10, x + 1, y - 2), fill=(240, 212, 160, 255))
 thing('seeds', np.array(seeds).astype(np.float32), 24)
 
+# ---------- Recetas, cosechas y regalos: cada dibujo por su recuadro, sin los pedazos de los vecinos ----------
+food = load(sys.argv[9]); blobs, _ = ndimage.label(ndimage.binary_dilation(food[..., 3] > 60, iterations=2)); middle = [(o[0].start + o[0].stop, o[1].start + o[1].stop) for o in ndimage.find_objects(blobs)]
+def picked(x0, y0, x1, y1):
+    mine = [i + 1 for i, (y, x) in enumerate(middle) if x0 * 2 < x < x1 * 2 and y0 * 2 < y < y1 * 2]; a = food.copy(); a[~np.isin(blobs, mine), 3] = 0; return a
+for name, box, size in [('skewer', (60, 40, 380, 340), 28), ('stew', (480, 40, 830, 340), 29), ('fishsoup', (920, 30, 1240, 340), 29), ('omelet', (1330, 80, 1700, 330), 29),
+                        ('bread', (60, 380, 380, 630), 27), ('pie', (470, 380, 830, 630), 29), ('jam', (970, 370, 1200, 632), 27), ('cheese', (1350, 380, 1680, 640), 28), ('yogurt', (1360, 660, 1660, 895), 27),
+                        ('salad', (50, 905, 380, 1150), 28), ('tea', (520, 905, 800, 1155), 28), ('honeymilk', (960, 900, 1250, 1160), 28), ('squash', (1330, 905, 1690, 1150), 29),
+                        ('wheat', (80, 1146, 360, 1372), 28), ('pumpkin', (510, 1146, 780, 1370), 27), ('carrot', (940, 1150, 1215, 1375), 28), ('corn', (1380, 1146, 1640, 1370), 28), ('yarn', (950, 1340, 1200, 1550), 28),
+                        ('tomato', (100, 1550, 330, 1750), 26), ('potato', (520, 1555, 770, 1745), 26), ('mushroom', (970, 1535, 1200, 1756), 27), ('honey', (1410, 1545, 1640, 1770), 28),
+                        ('bouquet', (90, 1744, 345, 1990), 29), ('brush', (520, 1745, 775, 1960), 28), ('necklace', (960, 1754, 1195, 1960), 28), ('toyfish', (1320, 1760, 1518, 1930), 27), ('wand', (1484, 1750, 1712, 1960), 30)]: thing(name, picked(*box), size)
+
+# ---------- El puerto: muelle de 5 losetas de largo hacia el agua (-x) y la balsa-tienda en sus cuatro rumbos ----------
+PIER = .4545; pier = picked(1180, 1930, 1720, 2300); on = lambda pts: [(1180 + x / 2, 1930 + y / 2) for x, y in pts]
+cut = only(pier, on([(20, 380), (84, 380), (176, 300), (180, 345), (100, 470), (20, 470)])); pier[cut[..., 3] > 0, 3] = 0  # el postecito suelto y su cuerda: el juego amarra la balsa cuando llega
+keep('pier', pier, PIER, PIER, 1472.5, 2135)
+for i, pts in enumerate([[(172, 250), (244, 250), (244, 480), (172, 480)], [(418, 376), (492, 376), (492, 600), (418, 600)], [(696, 496), (770, 496), (770, 720), (696, 720)]]): keep(f'pierPost{i}', only(pier, on(pts)), PIER, PIER, 1472.5, 2135)  # los de enfrente, para tapar a quien pasa por detrás
+raft = load(sys.argv[10]); RAFT = .2178
+for name, row, col in [('raftE', 0, 0), ('raftS', 0, 1), ('raftN', 1, 0), ('raftW', 1, 1)]:
+    a = raft[row * 1024:(row + 1) * 1024, col * 1024:(col + 1) * 1024].copy(); keep(name, a, RAFT, RAFT, 512, [636, 636, 636, 636][row * 2 + col] - (0 if row == 0 else 0))
+
 # ---------- Animales: siempre de perfil hacia la derecha. El primer cuadro de la gallina y del cerdo tiene otro color, así que no se usa ----------
 for name, sheet, row, k in [('pig', ani, 0, .175), ('sheep', ani, 1, .19), ('cow', ani, 2, .245), ('deer', ani, 3, .235), ('boar', ani, 4, .2), ('fox', ani, 5, .172), ('chicken', obj, 0, .105), ('rabbit', obj, 1, .11)]:
     for f in range(4):
@@ -201,6 +222,25 @@ def tuft(name, cx, cy, box):
 for i, (cx, cy, *box) in enumerate([(857, 590, 38, 25, 105, 58), (625, 640, 34, 24, 112, 68), (735, 690, 38, 20, 108, 58), (680, 735, 36, 18, 90, 68), (1025, 560, 30, 22, 96, 66), (1350, 745, 36, 24, 100, 62), (1360, 640, 20, 38, 104, 78),
                                        (1200, 725, 32, 20, 100, 60), (1015, 510, 36, 30, 88, 58), (1035, 842, 30, 22, 90, 58), (1095, 525, 8, 20, 98, 52), (1110, 828, 40, 34, 84, 62), (885, 532, 8, 18, 124, 82), (590, 695, 0, 14, 98, 87), (1080, 897, 18, 14, 110, 72), (1430, 740, 0, 26, 108, 66)]): tuft(f'tuft{i}', cx, cy, box)
 
+# ---------- Árbol de estrellas y su semilla: el roble del bosque con hojas moradas y luces ----------
+src = (pathlib.Path(__file__).parent.parent / 'src' / 'atlas.js').read_text(); oak = json.loads(re.search(r'"oak1": (\[[^]]*\])', src).group(1)); sheet = Image.open(io.BytesIO(base64.b64decode(re.search(r'base64,([^\']+)', src).group(1)))).convert('RGBA')
+k = oak[6] * D * 1.0; tree = sheet.crop((oak[0], oak[1], oak[0] + oak[2], oak[1] + oak[3])).resize((round(oak[2] * k), round(oak[3] * k)), Image.LANCZOS); a = np.asarray(tree).astype(np.float32).copy()
+r, g, b = a[..., 0], a[..., 1], a[..., 2]; leaf = np.clip((g / np.maximum(r, 1) - .98) / .1, 0, 1)[..., None] * (np.mgrid[0:a.shape[0], 0:a.shape[1]][0] < a.shape[0] * .72)[..., None]; light = np.clip((r * .3 + g * .59 + b * .11) / 175, 0, 1)[..., None]
+violet = np.array([38, 28, 84]) * (1 - light) + np.array([176, 160, 255]) * light; mix = np.clip((np.mgrid[0:a.shape[0], 0:a.shape[1]][1] / a.shape[1])[..., None] * 1.2 - .1, 0, 1); blue = np.array([24, 40, 92]) * (1 - light) + np.array([150, 200, 255]) * light
+a[..., :3] = a[..., :3] * (1 - leaf) + (violet * (1 - mix * .6) + blue * mix * .6) * leaf; tree = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+def star(size, color, edge=None, soft=.46):  # estrella de cinco puntas, dibujada en grande y reducida
+    n = size * 4; im = Image.new('RGBA', (n, n)); d = ImageDraw.Draw(im); pts = [(n / 2 + math.sin(i * math.pi / 5) * n * (.44 if i % 2 == 0 else .44 * soft), n / 2 - math.cos(i * math.pi / 5) * n * (.44 if i % 2 == 0 else .44 * soft)) for i in range(10)]
+    if edge: d.line([*pts, pts[0], pts[1]], fill=edge, width=max(2, n // 13), joint='curve')
+    d.polygon(pts, fill=color); return im.resize((size, size), Image.LANCZOS)
+rnd = np.random.default_rng(8); solid = leaf[..., 0] * (a[..., 3] > 220); solid = ndimage.minimum_filter(solid, 15); ys, xs = np.nonzero(solid > .6); spots = []
+for i in rnd.permutation(len(ys)):
+    if len(spots) > 20: break
+    if all(math.hypot(xs[i] - u, ys[i] - v) > 24 for u, v in spots): spots.append((int(xs[i]), int(ys[i])))
+for i, (u, v) in enumerate(spots): z = (15, 11, 19)[i % 3]; tree.alpha_composite(star(z, (255, 240, 170, 255), (120, 96, 190, 200)), (max(0, u - z // 2), max(0, v - z // 2)))
+pieces['startree'] = (tree, oak[4] * k, oak[5] * k)
+seed = Image.new('RGBA', (72, 72)); glowing = Image.new('RGBA', (72, 72)); ImageDraw.Draw(glowing).ellipse((8, 8, 64, 64), fill=(170, 150, 255, 120)); seed.alpha_composite(glowing.filter(ImageFilter.GaussianBlur(7))); seed.alpha_composite(star(56, (255, 214, 98, 255), (92, 58, 20, 255), .55), (8, 8)); seed.alpha_composite(star(28, (255, 246, 200, 255), None, .55), (20, 20))
+pieces['starseed'] = (seed, 36, 66)
+
 # ---------- Empaquetado por filas ----------
 WIDE, x, y, row, places = 2048, 0, 0, 0, {}
 for name in sorted(pieces, key=lambda n: -pieces[n][0].height):
@@ -212,8 +252,8 @@ for name, at in places.items(): im, ax, ay = pieces[name]; atlas.paste(im, at); 
 buf = io.BytesIO(); atlas.save(buf, 'WEBP', quality=88, alpha_quality=92, method=6)
 (pathlib.Path(__file__).parent.parent / 'src' / 'kit.js').write_text('// Generado por arte/piezas.py. No editar a mano.\n// nombre: [x, y, ancho, alto, apoyo x, apoyo y, escala en pantalla]\n'
     f'export const WALL_TALL = {WALL}, ROOF_TALL = {ROOF};\nexport const KIT = {json.dumps(coords)};\nexport const KIT_URL = \'data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode()}\';\n')
-if len(sys.argv) > 9:
+if len(sys.argv) > 11:
     back = Image.new('RGBA', atlas.size, (108, 143, 62, 255)); back.alpha_composite(atlas); d = ImageDraw.Draw(back)
     for name, (px, py) in places.items(): ax, ay = pieces[name][1:]; d.text((px + 2, py + 2), name, fill='white'); d.line((px + ax - 6, py + ay, px + ax + 6, py + ay), fill='red'); d.line((px + ax, py + ay - 6, px + ax, py + ay + 6), fill='red')
-    back.convert('RGB').save(sys.argv[9])
+    back.convert('RGB').save(sys.argv[11])
 print(f'{len(pieces)} piezas, {atlas.size}, {len(buf.getvalue()) // 1024} KB')

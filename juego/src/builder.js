@@ -114,7 +114,7 @@ export function createBuilder(h) {
   function buttons() {
     const acting = tool === 'move' || tool === 'remove';
     el('bcats').replaceChildren(...CATALOG.map(c => button(h.pic(LOOKS[c.id]), c.name, !acting && c.id === cat, () => choose(c.items[0], c.id))), button('✋', 'Mover', tool === 'move', () => choose('move')), button('🧹', 'Quitar', tool === 'remove', () => choose('remove')));
-    el('bitems').replaceChildren(...(acting ? [] : CATALOG.find(c => c.id === cat).items.map(id => button(thumb(id), toolOf(id).name, id === tool, () => choose(id)))));
+    el('bitems').replaceChildren(...(acting ? [] : CATALOG.find(c => c.id === cat).items.filter(id => !BUILDS[id]?.rare || s().inventory[BUILDS[id].rare] > 0).map(id => button(thumb(id), toolOf(id).name, id === tool, () => choose(id)))));
     const o = acting ? {} : toolOf(tool), spin = o.spin || o.how === 'path', label = o.how === 'path' ? `Ancho: ${wide}` : o.how === 'box' ? `Entrada: ${SIDES[side % 4]}` : 'Girar';
     el('bspin').innerHTML = `<i>${o.how === 'path' ? '↔️' : '🔄'}</i>${label}`; el('bspin').classList.toggle('ghost', !spin); el('bspin').disabled = !spin; el('bundo').disabled = !past.length; info();
   }

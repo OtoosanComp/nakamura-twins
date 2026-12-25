@@ -1,32 +1,42 @@
 // Nadar en el lago: solo los tres adultos, en traje de baño. Las hijas se quedan jugando en la orilla con su ropa de siempre. Sin nada de pantalla.
 import { NEKO, RATES } from './config.js';
-import { dist, nearestRiver, freeSpot } from './world.js';
+import { nearestOn } from './land.js';
+import { DOCK, RAFT, dist, nearestRiver, freeSpot } from './world.js';
 import { isBedtime, willHelp, add, putDown, cue } from './camp.js';
 import { attend, remember, delight } from './bond.js';
+import { visitOf } from './trader.js';
 
 const BROAD = 1.9, DEEP = 0.7, HOP = 0.45, STROKE = 2.8, DRESS = 9; // ancho desde el que cuenta como lago, distancia a la orilla, lo que dura el brinco, velocidad de Otoosan y segundos que siguen en traje de baño ya afuera
 export const byLake = (o, far = 1.2) => { const w = nearestRiver(o.x, o.y); return w.w > BROAD && w.edge < far; };
 const inside = (w, x, y, deep) => { const d = w.d || 1e-6, k = Math.max(0, w.w - deep) / d; return { x: w.x + (x - w.x) * k, y: w.y + (y - w.y) * k }; }; // el mismo rumbo desde el centro, pero a esa distancia de la orilla
+// El muelle y la balsa amarrada no se atraviesan nadando: devuelve el punto, ya fuera de ellos.
+let moored = false; const look = s => { moored = visitOf(s)?.step === 'docked'; }; // si la balsa está amarrada
+function clearOf(x, y) {
+  if (!DOCK) return { x, y }; const { dx, dy, center: c, berth: b } = DOCK, side = v => (v < 0 ? -1 : 1), u = dx ? x - c.x : y - c.y, v = dx ? y - c.y : x - c.x, a = dx ? x - b.x : y - b.y;
+  const wide = moored && Math.abs(a) < RAFT.long / 2 + 0.5 ? RAFT.wide / 2 + 0.5 : Math.abs(u) < 2.9 ? 1.4 : 0; return Math.abs(v) >= wide ? { x, y } : dx ? { x, y: c.y + side(v) * wide } : { x: c.x + side(v) * wide, y };
+}
+const ladder = c => { const q = DOCK && nearestOn(DOCK.line, c.x, c.y); return q && q.d < 1.9 ? { x: q.x, y: q.y } : null; }; // junto al muelle se puede subir a él
 const hop = (c, to, out) => { c.swim.go = { from: { x: c.x, y: c.y }, to, t: 0, out }; c.moving = false; c.face = { x: to.x - c.x, y: to.y - c.y }; };
 export function enterLake(s, c) {
   putDown(s, c); c.route = c.bed = c.fishing = c.swing = null; const w = nearestRiver(c.x, c.y); c.swim = { shore: { x: c.x, y: c.y }, t: 0, push: 0, near: 0 }; c.suit = DRESS;
-  hop(c, inside(w, c.x, c.y, DEEP + 0.5)); cue(s, 'splash', c, { wait: HOP * 0.8 }); return 'Muévete para nadar. Ve hacia la orilla para salir.';
+  const to = inside(w, c.x, c.y, DEEP + 0.5); hop(c, clearOf(to.x, to.y)); cue(s, 'splash', c, { wait: HOP * 0.8 }); return 'Muévete para nadar. Ve hacia la orilla para salir.';
 }
 export function leaveLake(s, c) {
-  if (!c.swim || c.swim.go) return ''; const w = nearestRiver(c.x, c.y); if (w.edge < -1.5) { c.swim.home = true; return ''; } // lejos de la orilla: primero nada hasta ella
-  const out = inside(w, c.x, c.y, -0.7), to = freeSpot(s, out.x, out.y) || c.swim.shore; c.swim.shore = to; hop(c, to, true); cue(s, 'swim', c); return '';
+  if (!c.swim || c.swim.go) return ''; const w = nearestRiver(c.x, c.y), up = w.edge < -1.5 && ladder(c); if (w.edge < -1.5 && !up) { c.swim.home = true; return ''; } // lejos de la orilla: primero nada hasta ella
+  const out = inside(w, c.x, c.y, -0.7), to = up || freeSpot(s, out.x, out.y) || c.swim.shore; c.swim.shore = to; hop(c, to, true); cue(s, 'swim', c); return '';
 }
 export function dryOff(s) { for (const c of [s.player, ...s.twins]) { if (c.swim) { Object.assign(c, { x: c.swim.shore.x, y: c.swim.shore.y, swim: null }); if (c.act?.kind === 'swim') c.act = null; } c.suit = 0; } }
 // Avanza dentro del lago y resbala por la orilla. Devuelve lo que anduvo y anota si está empujando hacia afuera.
 function paddle(c, dx, dy, step) {
   const x0 = c.x, y0 = c.y; let x = c.x + dx * step, y = c.y + dy * step; const w = nearestRiver(x, y); c.swim.wall = false;
-  if (w.edge > -DEEP) { const p = inside(w, x, y, DEEP); c.swim.wall = dx * (x - w.x) + dy * (y - w.y) > 0.45 * w.d; ({ x, y } = p); }
+  if (w.edge > -DEEP) { const p = inside(w, x, y, DEEP); c.swim.wall = dx * (x - w.x) + dy * (y - w.y) > 0.45 * w.d; ({ x, y } = p); } const free = clearOf(x, y); if ((free.x !== x || free.y !== y) && ladder(c)) c.swim.wall = dx * (x - free.x) + dy * (y - free.y) > 0;
+  const push = Math.hypot(free.x - x0, free.y - y0), k = push > step * 2 + 0.3 && (free.x !== x || free.y !== y) ? step / push : 1; x = x0 + (free.x - x0) * k; y = y0 + (free.y - y0) * k; // si la balsa le llegó encima, se aparta poco a poco
   if (nearestRiver(x, y).w > BROAD && Math.hypot(x - x0, y - y0) < step * 2 + 0.3) { c.x = x; c.y = y; } c.moving = Math.hypot(c.x - x0, c.y - y0) > step * 0.2; if (c.moving) c.face = { x: dx, y: dy };
 }
-function headOut(s, c, dt, speed) { const w = nearestRiver(c.x, c.y), d = w.d || 1; paddle(c, w.d ? (c.x - w.x) / d : 1, w.d ? (c.y - w.y) / d : 0, speed * dt); if (nearestRiver(c.x, c.y).edge >= -1.5) { c.swim.home = false; leaveLake(s, c); } }
+function headOut(s, c, dt, speed) { const w = nearestRiver(c.x, c.y), d = w.d || 1; paddle(c, w.d ? (c.x - w.x) / d : 1, w.d ? (c.y - w.y) / d : 0, speed * dt); if (nearestRiver(c.x, c.y).edge >= -1.5 || (c.swim.wall && ladder(c))) { c.swim.home = false; leaveLake(s, c); } }
 function hopping(c, dt) { const g = c.swim.go; if (!g) return false; g.t = Math.min(1, g.t + dt / HOP); c.x = g.from.x + (g.to.x - g.from.x) * g.t; c.y = g.from.y + (g.to.y - g.from.y) * g.t; if (g.t >= 1) { c.swim.go = null; if (g.out) c.swim = null; } return true; }
 export function swimPlayer(s, dir, dt) { // en lugar de caminar
-  const p = s.player; if (hopping(p, dt)) return; if (!dir.m) { p.moving = false; p.swim.push = 0; if (p.swim.home) headOut(s, p, dt, STROKE); return; } p.swim.home = false; // con el joystick decides tú
+  look(s); const p = s.player; if (hopping(p, dt)) return; if (!dir.m) { p.moving = false; p.swim.push = 0; if (p.swim.home) headOut(s, p, dt, STROKE); return; } p.swim.home = false; // con el joystick decides tú
   paddle(p, dir.x, dir.y, STROKE * dir.m * dt); p.swim.push = p.swim.wall ? p.swim.push + dt : 0; if (p.swim.push > 0.4) leaveLake(s, p);
 }
 

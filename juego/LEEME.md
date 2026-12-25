@@ -4,12 +4,12 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
 
 - `index.html`: el juego completo en un solo archivo. **Se genera; no se edita a mano.**
 - `src/`: código, en este orden de dependencias:
-  - Reglas, sin nada de pantalla: `config.js` (equilibrio y catálogo de construcciones), `land.js` (forma del terreno: ríos, lagos, vados, senderos y lugares, el clásico o uno al azar), `world.js` (bosque, colisiones, paredes y rutas del terreno abierto), `camp.js` (momentos del día, pedidos, planos, troncos y tareas), `build.js` (piezas, cuartos de un trazo, quitar, mover y deshacer), `farm.js` (huerto, cocina, pesca, animales y metas), `state.js` (guardado y mudanza), `phone.js` (lo que solo da la app: archivo propio, temperatura; el código de la partida y el informe de prueba), `names.js` (nombres y teclado), `talk.js` (qué dice cada quien y cuándo), `bond.js` (cariño, juego con la pluma y mimos), `duo.js` (abrazo, caricia en la cabeza, beso, baile y cepillado), `swim.js` (nadar en el lago), `doors.js` (puertas que abren y cierran), `tasks.js` (encargos), `trader.js` (mercader y trueques), `sim.js` (necesidades y autonomía).
+  - Reglas, sin nada de pantalla: `config.js` (equilibrio y catálogo de construcciones), `land.js` (forma del terreno: ríos, lagos, vados, senderos y lugares, el clásico o uno al azar), `world.js` (bosque, colisiones, paredes y rutas del terreno abierto), `camp.js` (momentos del día, pedidos, planos, troncos y tareas), `build.js` (piezas, cuartos de un trazo, quitar, mover y deshacer), `farm.js` (huerto, cocina, pesca, animales y metas), `state.js` (guardado y mudanza), `phone.js` (lo que solo da la app: archivo propio, temperatura; el código de la partida y el informe de prueba), `names.js` (nombres y teclado), `talk.js` (qué dice cada quien y cuándo), `bond.js` (cariño, juego con la pluma y mimos), `duo.js` (abrazo, caricia en la cabeza, beso, baile y cepillado), `swim.js` (nadar en el lago), `doors.js` (puertas que abren y cierran), `tasks.js` (encargos), `calendar.js` (año, estaciones, fiestas y cumpleaños), `trader.js` (Niji: su visita, su balsa y los trueques), `sim.js` (necesidades y autonomía).
   - Pantalla: `scenery.js` (adornos), `plan.js` (dibujo del modo construir), `render.js` (dibujo y cámara), `builder.js` (controles del modo construir), `sound.js` (qué suena y qué tan fuerte), `main.js` (interfaz y bucle), `plantilla.html`.
 - Arte ya recortado. Se genera con los programas de `arte/`; si llega una hoja nueva, se vuelve a correr el suyo:
   - `src/atlas.js`: bosque, con `arte/recortar.py`.
-  - `src/cast.js`: gemelas, hijas y Otoosan, con `arte/personajes.py`.
-  - `src/kit.js`: construcciones, objetos, animales y caminos, con `arte/piezas.py`.
+  - `src/cast.js`: gemelas, hijas, Otoosan y Niji, con `arte/personajes.py`.
+  - `src/kit.js`: construcciones, objetos, animales, caminos, muelle y balsa, con `arte/piezas.py` (después de `recortar.py`: el árbol de estrellas sale de un roble del bosque).
 - Sonidos: `src/sonidos.js`, con `arte/sonidos.py`. Las tomas se generaron en ElevenLabs y no están en el repositorio. Ahí mismo se cambia qué toma se usa (`FX` y `LOOPS`); el volumen de cada una está en `LEVEL`, en `sound.js`.
 - Voces y música: `src/voces.js` y `src/musica.js`, con `arte/voces.py`. También son tomas de ElevenLabs que no están en el repositorio. Los textos y el momento de cada línea están en `talk.js` (`PHRASES`, `SOUNDS_LIKE`, `SAY`).
 - `android/`: la app. `Juego.java` abre el mismo `index.html` a pantalla completa y sin permiso de Internet; `armar.sh` arma el APK sin Gradle. La clave de firma **nunca** va en el repositorio: hay que guardarla aparte y usar siempre la misma, o el teléfono pedirá desinstalar (y se pierde la partida).
@@ -19,7 +19,7 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
 node juego/construir.mjs                              # genera index.html
 node --test juego/pruebas/*.test.js                   # reglas: unos 10 segundos
 node juego/pruebas/navegador.cjs [capturas] [nombre]  # pantalla: necesita Playwright
-ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.14 14   # el APK, después de construir.mjs
+ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.15 15   # el APK, después de construir.mjs
 ```
 
 ## Decisiones aprobadas
@@ -53,9 +53,14 @@ ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.14
 - Abrazo y baile con cualquiera; beso solo con Tsuki o Yami, con 60 de cariño (`KISS_BOND`) y si ella quiere. El beso tiene sus tiempos (`KISS` en `duo.js`): mano en la mejilla, se acercan, ojos cerrados, corazón y se separan. Al caminar se sueltan.
 - Cepillar el cabello es solo con Tsuki o Yami: cuenta como cariño del día y les da algo de energía.
 - Encargos (`TASKS`, `tasks.js`): se le pide a cada quien desde su tarjeta. Dan unas vueltas, avisan al terminar y se olvidan al dormir; no se guardan. Una niña no tala, no pica ni caza. Pueden decir que no (molestas, cansadas, dormidas), y su sed, su hambre y su sueño van primero.
-- Mercader ambulante (`TRADER`, `TRADES`, `trader.js`): trueque, sin dinero ni deudas. Llega la mañana del tercer día, se queda hasta el atardecer y vuelve a los tres o cuatro días. Trae una receta que falte, un regalo y cuatro trueques, dos de ellos con cosas que ya hay. Las recetas (`secret` en `DISHES`) se aprenden una vez.
-- Regalos (`GIFTS`): bufanda, cascabel, listón y pez de juguete, para cualquiera de la familia.
-- Descartado por ahora: mina, clima y estaciones, flores y sentarse junto a la fogata.
+- Niji, la mercader (`TRADER`, `TRADES`, `trader.js`): adulta, sin romance con nadie. Viene **una vez al año**, tres días. Sube por el río en su balsa y se amarra en el puerto del lago grande (`findDock`, `raftRoute` en `world.js`). Solo se cambia con la balsa amarrada y ella adentro (`shopOpen`): en la mañana y en la tarde. A mediodía y al anochecer sale a pasear por el lago. Es trueque, sin dinero ni deudas. Dónde está la balsa y qué hace ella sale del reloj, así que no se guarda.
+- Tesoros (`TREASURES`): uno por año, caro. Niji solo lo enseña si se platica con ella mientras pasea. La semilla de estrella crece en un árbol que brilla de noche, da cariño cada mañana y espanta al zorro. Las lágrimas de luna son solo para Tsuki y Yami, y su cariño ya no baja de `MOON_BOND`.
+- El puerto no cambia la forma del terreno: solo quita los árboles que estorban. En partidas de antes de la 0.15, lo construido justo ahí vuelve a la mochila como materiales, con aviso.
+- Calendario (`calendar.js`): cuatro estaciones de siete días (`SEASON_DAYS`), 28 días por año. Cada estación tiene una fiesta que cambia algo de verdad (`FESTIVALS`) y termina con luna llena. También están el cumpleaños de Tsuki y Yami, los de las hijas y la visita de Niji. Se abre tocando el reloj.
+- Cultivos por estación (`SEASONS`): el huerto da verduras y lo de la temporada. En invierno solo verduras.
+- Recetas: las `secret` las enseña Niji y se aprenden una vez; las `own` solo las cocina el jugador, para que la familia no gaste lo especial.
+- Regalos (`GIFTS`): bufanda, cascabel, listón, pez de juguete, bola de estambre y ramo, para cualquiera de la familia.
+- Para después, ya acordado: clima (lluvia, nieve y paisaje de cada estación) y mina de piedra. Las estaciones de ahora solo cambian cultivos y fiestas. No convencieron: las flores y sentarse junto a la fogata.
 - Comida (`FOOD`): cada cosa llena distinto. Bayas 10, verduras 18, leche 30, sopa 45, pescado asado 65, carne asada 85. Con poca hambre se elige lo sencillo, y en la comida del día, lo más rico.
 - Caminos construidos: la orilla de pasto es la de los senderos (pieza `fringe`), con piedras sueltas y tierra donde topan con uno.
 - A veces llegan gemelas (`TWIN_ODDS`), sin pasar de siete.
@@ -66,5 +71,5 @@ ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.14
 Fases A (estabilización) y B (mundo natural) terminadas.
 Campamento: pedidos, día y noche, planos, troncos y acarreo en familia. Granja: huerto, cocina, pesca, animales de corral y del bosque, y metas.
 Fase C (personajes): Otoosan completo. Tsuki, Yami y las hijas con sus poses de trabajo, descanso y juego. Las jóvenes usan los dibujos de niña, un poco más altas.
-Familia: nombres, cariño diario, juego, mimos y llegada de las hijas. Voces, música, puertas, gemelas al nacer, cariño de dos, crecimiento, personalidad y nado. Encargos, cepillado y mercader. Falta: arte de poses en pareja y arte propio de las jóvenes. El puesto, el mercader, el cepillo y los iconos de recetas y regalos son dibujos provisionales.
+Familia: nombres, cariño diario, juego, mimos y llegada de las hijas. Voces, música, puertas, gemelas al nacer, cariño de dos, crecimiento, personalidad y nado. Encargos, cepillado, Niji y su balsa, tesoros y calendario. Falta: arte de poses en pareja y arte propio de las jóvenes. El árbol de estrellas y su semilla son dibujos propios, hechos a partir de un roble del bosque. Hojas recibidas y sin usar todavía: puentes, mantequilla, crema y tela.
 El terreno sale siempre igual de la misma semilla (`world: { seed, size }`); la partida solo guarda eso y los recursos que cambiaron. Si cambia la generación en `land.js` o `world.js`, hay que subir `VERSION` y migrar: `terreno.test.js` compara la huella del clásico.

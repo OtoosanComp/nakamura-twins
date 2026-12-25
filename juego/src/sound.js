@@ -3,7 +3,7 @@
 import { SOUNDS, LOOPS } from './sonidos.js';
 import { VOICES } from './voces.js';
 import { SONGS } from './musica.js';
-import { LANDMARKS, digest, nearestRiver, waterAt, fordAt, onTrail, dist, tileKey } from './world.js';
+import { LANDMARKS, digest, nearestRiver, waterAt, fordAt, onTrail, dist, tileKey, onDock } from './world.js';
 import { readyBuilds } from './camp.js';
 import { lightAt } from './render.js';
 
@@ -18,7 +18,7 @@ const near01 = (d, reach) => Math.max(0, 1 - d / reach) ** 1.5;
 const GROUND = { floor: 'stepWood', way_planks: 'stepWood', way_stone: 'stepStone', way_dirt: 'stepDirt', way_sand: 'stepSand' };
 export function groundSound(s, x, y) { // según lo que se pisa: lo construido, las piedras de un vado, el sendero, la orilla del agua o pasto
   const d = digest(s); d.steps ||= new Map(s.structures.filter(b => !b.plan && GROUND[b.type]).map(b => [tileKey(b.x, b.y), GROUND[b.type]]));
-  const made = d.steps.get(tileKey(x, y)); if (made) return made; const { edge } = waterAt(x, y);
+  const made = d.steps.get(tileKey(x, y)); if (made) return made; if (onDock(x, y)) return 'stepWood'; const { edge } = waterAt(x, y);
   return edge < 0.2 ? (fordAt(x, y) ? 'stepStone' : 'stepSand') : onTrail(x, y) ? 'stepDirt' : edge < 0.55 ? 'stepSand' : 'stepGrass';
 }
 export function underRoof(s, x, y) {

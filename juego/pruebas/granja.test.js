@@ -5,7 +5,7 @@ import { newState, normalize, serialize } from '../src/state.js';
 import { tick, sleep, gather, eat, craft, familyEvent, nearbyTarget, nearbyTargets, activity } from '../src/sim.js';
 import { gift } from '../src/bond.js';
 import { isFree, nearestRiver, walk, walled, findRoute, navOf, SIGHTS } from '../src/world.js';
-import { BUILDS, FOOD, DISHES, HARVEST, BITE, TRUST, HOME, BEASTS, ITEM_NAMES, SOLID } from '../src/config.js';
+import { BUILDS, FOOD, DISHES, SEASON_VEG, BITE, TRUST, HOME, BEASTS, ITEM_NAMES, SOLID } from '../src/config.js';
 import { KIT } from '../src/kit.js';
 import * as camp from '../src/camp.js';
 import { topAt } from '../src/build.js';
@@ -82,13 +82,13 @@ test('sobre un camino se anda más rápido', () => {
 test('huerto: sembrar, regar cada día y cosechar', () => {
   const s = clear(), b = add(s, 'garden', 51, 45), p = s.player; Object.assign(p, { x: 51, y: 46.5 }); Object.assign(s.inventory, { seeds: 2, water: 5 });
   assert.equal(nearbyTarget(s).want, 'sow'); assert.match(gather(s), /Sembraste/); assert.equal(s.inventory.seeds, 0); assert.match(gather(s), /Regaste/); assert.equal(nearbyTargets(s).some(t => t.kind === 'plot'), false);
-  sleep(s); assert.deepEqual(b.crop, { g: 1, wet: false }); sleep(s); assert.equal(b.crop.g, 1, 'sin agua no crece'); Object.assign(p, { x: 51, y: 46.5 }); gather(s); sleep(s); assert.equal(b.crop.g, 2);
-  assert.match(gather(s), /Cosecha/); assert.equal(s.inventory.veg, HARVEST); assert.equal(s.inventory.seeds, 2); assert.equal(b.crop, undefined); assert.match(gather(s), /Sembraste/); assert.match(farm.tendPlot(clear(), { type: 'garden' }) || '', /Sembraste/);
+  sleep(s); assert.deepEqual([b.crop.g, b.crop.wet], [1, false]); sleep(s); assert.equal(b.crop.g, 1, 'sin agua no crece'); Object.assign(p, { x: 51, y: 46.5 }); gather(s); sleep(s); assert.equal(b.crop.g, 2);
+  assert.match(gather(s), /Cosecha/); assert.equal(s.inventory.veg, SEASON_VEG); assert.equal(s.inventory.seeds, 2); assert.equal(b.crop, undefined); assert.match(gather(s), /Sembraste/); assert.match(farm.tendPlot(clear(), { type: 'garden' }) || '', /Sembraste/);
 });
 
 test('cocina y comida: lo crudo se cocina y cada platillo llena distinto', () => {
   const s = clear(); Object.assign(s.inventory, { berries: 0, fish: 2, meat: 1, veg: 2, egg: 2, water: 2 }); s.player.needs.hunger = 80;
-  for (const id of Object.keys(DISHES).filter(id => !DISHES[id].secret)) { assert.ok(farm.canCook(s, id), id); assert.match(farm.cook(s, id), /Cocinaste/); } assert.deepEqual([s.inventory.grill, s.inventory.roast, s.inventory.soup, s.inventory.fish, s.inventory.water], [1, 1, 4, 1, 0]);
+  for (const id of ['grill', 'roast', 'soup', 'eggsoup']) { assert.ok(farm.canCook(s, id), id); assert.match(farm.cook(s, id), /Cocinaste/); } assert.deepEqual([s.inventory.grill, s.inventory.roast, s.inventory.soup, s.inventory.fish, s.inventory.water], [1, 1, 4, 1, 0]);
   assert.match(farm.cook(s, 'soup'), /Falta/); assert.match(eat(s, s.player), /pescado asado|carne asada/); assert.ok(s.player.needs.hunger <= 30);
   const t = s.twins[0], love = t.bond; t.needs.hunger = 60; for (const k of ['roast', 'soup']) s.inventory[k] = 0; s.inventory.grill = 1; assert.match(eat(s, t), /encanta/); assert.ok(t.bond > love);
   Object.assign(s.inventory, Object.fromEntries(Object.keys(FOOD).map(k => [k, 0]))); t.needs.hunger = 60; assert.match(eat(s, t), /crudo/); s.inventory.fish = s.inventory.egg = s.inventory.meat = 0; assert.match(eat(s, t), /No tienes comida/);

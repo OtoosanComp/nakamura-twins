@@ -1,6 +1,6 @@
 """Arma los personajes a partir de sus hojas y genera src/cast.js (una sola imagen WebP + coordenadas).
 
-Uso: python3 juego/arte/personajes.py gemelas.png hijas.png otoosan.png gemelas_poses.png hijas_poses.png otoosan_herramientas.png bano.png [vista_previa.png]
+Uso: python3 juego/arte/personajes.py gemelas.png hijas.png otoosan.png gemelas_poses.png hijas_poses.png otoosan_herramientas.png bano.png mercader.png [vista_previa.png]
 Necesita Pillow, numpy y scipy. Las hojas de gemelas e hijas son de 4 columnas x 6 filas:
 frente, espalda y perfil de la lavanda, y lo mismo de la cobriza. Las demás se explican más abajo.
 
@@ -165,9 +165,15 @@ def bather(name, r, front, side_, back):
                       w0=place(pose(r + 1, 1), False), t0=place(pose(r + 1, 2), False), t1=place(pose(r + 1, 3), False))
 bather('otoosanW', 0, [(0, 0), (0, 1)], [(0, 2), (0, 3)], (1, 0)); bather('tsukiW', 2, [(0, 0)], [(0, 2), (0, 3)], (1, 0)); bather('yamiW', 4, [(0, 0), (0, 1)], [(0, 2), (0, 3)], (1, 0))
 
+# La mercader: 4x4 celdas, más chicas y algo transparentes. Caminar de frente (4), de espalda (4) y de perfil (4) · saludar (2) y sentarse (2). La cola se mece de un lado al otro.
+sheet = load(sys.argv[8], 50, 215); rows4, cols4 = np.linspace(0, sheet.shape[0], 5).round().astype(int), np.linspace(0, sheet.shape[1], 5).round().astype(int)
+pose = lambda row, col: sheet[rows4[row]:rows4[row + 1], cols4[col]:cols4[col + 1]].copy()
+f, b, s = [place(pose(0, c), False) for c in range(4)], [place(pose(1, c), False) for c in range(4)], [place(pose(2, c), True) for c in range(4)]
+cast['niji'] = dict(f0=f[1], f1=f[0], f2=f[2], b0=b[1], b1=b[0], b2=b[2], s0=s[1], s1=s[0], s2=s[2], s3=s[3], w0=place(pose(3, 0), False), w1=place(pose(3, 1), False), t0=place(pose(3, 2), False), t1=place(pose(3, 3), False))
+
 # Tamaño en pantalla de cada quien (píxeles de pantalla por píxel de la hoja) y cuánto más grande se guarda, para que se vea nítido con la cámara cercana.
 DENSITY = 2.6
-SCALE = {'tsuki': .25, 'yami': .25, 'otoosan': .276, 'lavender': .18, 'copper': .18, 'tsukiW': .25, 'yamiW': .25, 'otoosanW': .276}
+SCALE = {'tsuki': .25, 'yami': .25, 'otoosan': .276, 'lavender': .18, 'copper': .18, 'tsukiW': .25, 'yamiW': .25, 'otoosanW': .276, 'niji': .296}
 pieces, same = {}, {}
 for who, frames in cast.items():
     k = SCALE[who] * DENSITY
@@ -188,9 +194,9 @@ for name, twin in same.items(): coords[name] = coords[twin]
 buf = io.BytesIO(); atlas.save(buf, 'WEBP', quality=90, alpha_quality=95, method=6)
 (pathlib.Path(__file__).parent.parent / 'src' / 'cast.js').write_text('// Generado por arte/personajes.py. No editar a mano.\n// personaje_cuadro: [x, y, ancho, alto, pies x, pies y]\n'
     f'export const CAST_DENSITY = {DENSITY};\nexport const CAST = {json.dumps(coords)};\nexport const CAST_URL = \'data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode()}\';\n')
-if len(sys.argv) > 8:
+if len(sys.argv) > 9:
     sheet_ = Image.new('RGBA', (max(map(len, cast.values())) * 230, len(cast) * 205), (110, 144, 62, 255))
     for j, who in enumerate(cast):
         for i, n in enumerate(cast[who]): sheet_.alpha_composite(Image.fromarray(cast[who][n].astype(np.uint8)).crop((AX - 230, 0, AX + 230, H)).resize((230, H // 2), Image.LANCZOS), (i * 230, j * 205))
-    sheet_.convert('RGB').save(sys.argv[8])
+    sheet_.convert('RGB').save(sys.argv[9])
 print(f'{len(pieces)} cuadros, {atlas.size}, {len(buf.getvalue()) // 1024} KB')

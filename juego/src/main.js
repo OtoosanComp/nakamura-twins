@@ -1,5 +1,5 @@
 // Arranque, controles, interfaz y bucle principal.
-import { GAME, RECIPES, FOOD, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT, GIFTS, TASKS, TRADES } from './config.js';
+import { GAME, RECIPES, FOOD, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT, GIFTS, TASKS, TRADES, TREASURES, SEASONS, SEASON_DAYS } from './config.js';
 import { newWorld } from './land.js';
 import { phone, phoneStore, phoneEdges, packSave, unpackSave, createProbe } from './phone.js';
 import { PAST, load, save, newState, normalize, serialize, moveAway, peek, past } from './state.js';
@@ -8,12 +8,13 @@ import { gift, giftsLeft, treat, delight, startPlay, stopPlay, tug, givenToday, 
 import { startDuo, duoWhyNot } from './duo.js';
 import { speak } from './talk.js';
 import { tasksFor, taskWhyNot, giveTask, dropTask } from './tasks.js';
-import { trade, canTrade, tradeText, some } from './trader.js';
+import { trade, canTrade, tradeText, some, chat, outside, portNote, shopOpen } from './trader.js';
+import { YEAR, yearOf, seasonOf, dateText, eventsOn } from './calendar.js';
 import { NAME_KEYS, NAME_MAX, typeKey, cleanName, randomName } from './names.js';
 import { ATLAS_URL } from './atlas.js';
 import { CAST_URL } from './cast.js';
 import { KIT_URL } from './kit.js';
-import { navOf, dist } from './world.js';
+import { DOCK, raftRoute, navOf, dist } from './world.js';
 import { isChild, natureOf, phaseOf, shownFamily } from './camp.js';
 import { GOALS, foodLeft, bestFood, fills, canCook, knows, cook, biting, stockAnimals } from './farm.js';
 import { createRenderer, ZOOM } from './render.js';
@@ -44,7 +45,7 @@ function zoomTo(z, now) { s.settings.zoom = Math.max(ZOOM.min, Math.min(ZOOM.max
 
 // ---------- Avisos y ventanas ----------
 let toastTimer;
-function toast(t, ms = 2400) { if (!t) return; $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), ms); }
+function toast(t, ms = Math.max(2400, (t || '').length * 48)) { if (!t) return; $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), ms); }
 const paused = () => dreaming || $('modal').classList.contains('show');
 function close() { naming = null; $('modal').classList.remove('show', 'fixed'); hud(true); }
 // options: { label, fn, on, off, pic, note, stay }. stay: no cierra la ventana al tocarla.
@@ -67,17 +68,20 @@ function persist(manual) {
 }
 
 // ---------- Panel superior ----------
-const ICONS = { wood: 'plank', stone: 'rock', fiber: 'grass2', berries: 'basket', water: 'bucket', fish: 'fish', rope: 'iconRope', rod: 'rodIcon', seeds: 'seeds', veg: 'veg', egg: 'egg', milk: 'milk', wool: 'wool', scarf: '🧣', meat: 'rawMeat', grill: 'grill', roast: 'roast', soup: 'soup', omelet: '🍳', pie: '🥧', stew: '🍲', bell: '🔔', ribbon: '🎀', toyfish: '🐠' };
+const ICONS = { wood: 'plank', stone: 'rock', fiber: 'grass2', berries: 'basket', water: 'bucket', fish: 'fish', rope: 'iconRope', rod: 'rodIcon', seeds: 'seeds', veg: 'veg', egg: 'egg', milk: 'milk', wool: 'wool', scarf: '🧣', meat: 'rawMeat', grill: 'grill', roast: 'roast', soup: 'soup', omelet: 'omelet', pie: 'pie', stew: 'stew', bell: '🔔', ribbon: '🎀', toyfish: 'toyfish',
+  ...Object.fromEntries(['carrot', 'potato', 'tomato', 'corn', 'pumpkin', 'wheat', 'mushroom', 'honey', 'skewer', 'fishsoup', 'salad', 'bread', 'squash', 'yogurt', 'tea', 'jam', 'cheese', 'honeymilk', 'yarn', 'bouquet', 'starseed', 'necklace'].map(k => [k, k])) };
 const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para construir y hacer cuerda', berries: 'Un bocado; también para los animales', water: 'Para beber, regar y cocinar', fish: 'Ásalo en la fogata', rope: 'Para la caña y el tendedero', rod: 'Pesca en el río o el lago', seeds: 'Siémbralas en un huerto', veg: 'Se comen o se hacen sopa', egg: 'Para la sopa de huevo',
-  milk: 'Quita hambre y sed', wool: 'Teje una bufanda', scarf: 'Regálasela a alguien', meat: 'Ásala en la fogata: es lo que más llena', grill: 'A las nekomimis les encanta', roast: 'Una comida completa', soup: 'Quita hambre y algo de sed', omelet: 'Rápido y rico', pie: 'Lo que más cariño da al comer', stew: 'Rinde para varios', bell: 'Regálaselo a alguien', ribbon: 'Regálaselo a alguien', toyfish: 'Regálaselo a alguien: las divierte mucho' };
+  milk: 'Quita hambre y sed', wool: 'Teje una bufanda', scarf: 'Regálasela a alguien', meat: 'Ásala en la fogata: es lo que más llena', grill: 'A las nekomimis les encanta', roast: 'Una comida completa', soup: 'Quita hambre y algo de sed', omelet: 'Rápido y rico', pie: 'Lo que más cariño da al comer', stew: 'Rinde para varios', bell: 'Regálaselo a alguien', ribbon: 'Regálaselo a alguien', toyfish: 'Regálaselo a alguien: las divierte mucho',
+  carrot: 'De primavera: para la sopa de pescado', potato: 'De primavera: para la sopa de papa', tomato: 'De verano: para la ensalada', corn: 'De verano: para las brochetas', pumpkin: 'De otoño: se asa entera', wheat: 'De otoño: para el pan', mushroom: 'De los troncos caídos: para la sopa', honey: 'De los panales: para lo más dulce',
+  skewer: 'Carne y maíz', fishsoup: 'A las nekomimis les encanta', salad: 'Fresca y ligera', bread: 'Llena bien', squash: 'Dulce y calientita', yogurt: 'Con bayas', tea: 'Quita mucho la sed', jam: 'Dulce de bayas', cheese: 'Llena bien', honeymilk: 'Lo más rico antes de dormir', yarn: 'Regálasela a alguien', bouquet: 'Regálaselo a alguien', starseed: 'Siémbrala con Construir → Patio', necklace: 'Una para Tsuki y otra para Yami' };
 const pics = {}, pic = name => (pics[name] ||= /^[a-z]/i.test(name) ? `<img src="${view.icon(name)}" alt="">` : name), item = k => pic(ICONS[k]);
 const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['pick', 'Piedra'], boulder: ['pick', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
   pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'],
-  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], trade: ['🧺', 'Cambiar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], swim: ['🏊', 'Nadar'], ashore: ['🏖️', 'Salir'], spray: ['drop', 'Salpicar'], endplay: ['✋', 'Terminar'] };
+  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], trade: ['raftE', 'Cambiar'], chat: ['💬', 'Platicar'], port: ['⚓', 'Puerto'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], swim: ['🏊', 'Nadar'], ashore: ['🏖️', 'Salir'], spray: ['drop', 'Salpicar'], endplay: ['✋', 'Terminar'] };
 function show(t) { // dibujo y texto del botón para cada cosa que se puede hacer
   if (!t) return ['✋', 'Recoger'];
   if (t.kind === 'reel') return ['rodIcon', biting(s.player) ? '¡Jala!' : 'Soltar']; if (t.kind === 'lead') return [t.animal.kind + '1', t.animal.follow ? 'Quedarse' : 'Que siga'];
-  if (t.kind === 'collect') return [ICONS[BEASTS[t.animal.kind].gives], BEASTS[t.animal.kind].take]; if (t.kind === 'plot') return { sow: ['seeds', 'Sembrar'], wet: ['bucket', 'Regar'], harvest: ['veg', 'Cosechar'] }[t.want];
+  if (t.kind === 'collect') return [ICONS[BEASTS[t.animal.kind].gives], BEASTS[t.animal.kind].take]; if (t.kind === 'plot') return { sow: ['seeds', 'Sembrar'], wet: ['bucket', 'Regar'], harvest: [t.plot.crop?.k || 'veg', 'Cosechar'] }[t.want];
   return TARGET[t.kind];
 }
 // Lo que hacen los dos botones de acción. El segundo ofrece otra cosa cercana, mimos junto a la cama grande o un abrazo a quien tengas al lado.
@@ -89,7 +93,7 @@ function targets() {
   const c = household().filter(c => dist(c, s.player) < 2 && !(c.act?.kind === 'sleep' && c.act.there)).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0]; return [first, c && { kind: 'care', c }];
 }
 function act(t) {
-  if (t?.kind === 'cook') { cookMenu(); return ''; } if (t?.kind === 'trade') { tradeMenu(); return ''; } if (t?.kind === 'cozy') { cozyMenu(t.bed); return ''; }
+  if (t?.kind === 'cook') { cookMenu(); return ''; } if (t?.kind === 'trade') { tradeMenu(); return ''; } if (t?.kind === 'chat') { chatMenu(); return ''; } if (t?.kind === 'cozy') { cozyMenu(t.bed); return ''; }
   return t?.kind === 'care' ? startDuo(s, t.c, 'hug') : t?.kind === 'tug' ? tug(s) : t?.kind === 'endplay' ? stopPlay(s) : gather(s, t);
 }
 const WISHES = { water: ['drop', 'Agua'], food: ['meat', 'Comida'], bed: ['bed', 'Camas'] };
@@ -104,7 +108,7 @@ function hud(force) {
   if (!ready || builder.on) return; if (force) for (const k in last) delete last[k]; cozyHud(); if (s.scene) return;
   const h = Math.floor(s.minute / 60), m = Math.floor(s.minute % 60 / 10) * 10;
   const left = s.order ? shownFamily(s).filter(c => s.order.left.includes(c.id)).length : 0, [wish, wishName] = WISHES[s.order?.kind || 'water'];
-  put('clock', `<span>🗺️ <b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</span><span class="wish ${left ? '' : 'done'}" role="img" aria-label="${wishName}: ${left ? `faltan ${left}` : 'listo'}">${phaseOf(s.minute).name} · ${pic(wish)} ${left || '✓'}</span>`);
+  put('clock', `<span><i>${seasonOf(s.day).emoji}</i> <b>${dateText(s.day)}</b> <time>${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</time></span><span class="wish ${left ? '' : 'done'}" role="img" aria-label="${wishName}: ${left ? `faltan ${left}` : 'listo'}">${phaseOf(s.minute).name} · ${pic(wish)} ${left || '✓'}</span>`);
   put('needs', [s.player, ...s.twins].map(c => `<b>${c.name}</b>${bars(c)}`).join(''));
   put('inventory', ['wood', 'stone', 'fiber', 'water', 'seeds'].map(k => `<span role="img" aria-label="${ITEM_NAMES[k]} ${s.inventory[k]}">${item(k)} ${s.inventory[k]}</span>`).join('') + `<span role="img" aria-label="comida ${foodLeft(s)}">${pic('roast')} ${foodLeft(s)}</span>`);
   const [first, second] = targets(), [icon, name] = show(first);
@@ -125,12 +129,12 @@ const household = () => [...s.twins, ...s.children], selected = () => household(
 const write = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }; // los nombres los escribe el jugador: solo como texto
 function card() {
   const c = selected(); $('card').classList.toggle('show', !!c); if (!c) return;
-  $('gkiss').hidden = $('gbrush').hidden = isChild(c); const gifts = giftsLeft(s), many = gifts.reduce((n, k) => n + s.inventory[k], 0); write('cname', c.name); write('cinfo', `${isChild(c) ? `${c.grown ? 'Joven' : 'Niña'} ${natureOf(c).name} · ` : ''}${mood(c)} · ${c.task ? '📋 ' : ''}${activity(c)}`); $('rename').hidden = !isChild(c);
+  $('gkiss').hidden = $('gbrush').hidden = isChild(c); const gifts = giftsLeft(s, c), many = gifts.reduce((n, k) => n + s.inventory[k], 0); write('cname', c.name); write('cinfo', `${isChild(c) ? `${c.grown ? 'Joven' : 'Niña'} ${natureOf(c).name} · ` : ''}${mood(c)} · ${c.task ? '📋 ' : ''}${activity(c)}`); $('rename').hidden = !isChild(c);
   put('cbars', bars(c) + bar(pic('heart'), 'Cariño', c.bond));
   const did = givenToday(c), daily = Object.keys(CARE).filter(k => CARE[k].daily), food = bestFood(s, c, s.order?.kind === 'food' && s.order.left.includes(c.id)), fresh = s.inventory.fish;
   const love = natureOf(c)?.loves, nice = k => CARE[k].name + (k === love ? ' 💗' : ''); // lo que más disfruta cada hija
   put('ctoday', did.length === daily.length ? '<b>⭐ Hoy tuvo toda tu atención</b>' : `Hoy: ${daily.map(k => (did.includes(k) ? `<b>✓ ${nice(k)}</b>` : nice(k))).join(' · ')}${love === 'dance' ? ' · bailar 💗' : ''}`);
-  for (const [id, icon, label, off, kind] of [['gcare', '🤗', 'Abrazar', !!s.duo, 'hug'], ['gkiss', 'heart', 'Besar', !!s.duo || !!duoWhyNot(s, c, 'kiss')], ['gdance', '💃', 'Bailar', !!s.duo], ['gbrush', '💆', 'Cepillar', !!s.duo, 'brush'], ['gtask', '📋', c.task ? TASKS[c.task.kind].name : 'Pedirle…', false, 'task'], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', gifts.length === 1 ? ICONS[gifts[0]] : '🎁', gifts.length === 1 ? `${GIFTS[gifts[0]].name} (${many})` : `Regalos (${many})`, !many]]) {
+  for (const [id, icon, label, off, kind] of [['gcare', '🤗', 'Abrazar', !!s.duo, 'hug'], ['gkiss', 'heart', 'Besar', !!s.duo || !!duoWhyNot(s, c, 'kiss')], ['gdance', '💃', 'Bailar', !!s.duo], ['gbrush', 'brush', 'Cepillar', !!s.duo, 'brush'], ['gtask', '📋', c.task ? TASKS[c.task.kind].name : 'Pedirle…', false, 'task'], ['gplay', 'wand', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', gifts.length === 1 ? ICONS[gifts[0]] : '🎁', gifts.length === 1 ? `${GIFTS[gifts[0]].name} (${many})` : `Regalos (${many})`, !many]]) {
     put(id, `${pic(icon)} ${label}`); $(id).disabled = off; $(id).classList.toggle('did', kind === 'task' ? !!c.task : kind === 'brush' ? !!c.today.brush : did.includes(kind));
   }
 }
@@ -151,12 +155,12 @@ let dreaming = false;
 function blackout(text, during, after) { // funde a negro, hace lo que deba pasar mientras tanto y vuelve
   if (dreaming) return; dreaming = true; $('night').textContent = text; $('night').classList.add('show');
   setTimeout(() => {
-    during(); persist(); $('night').textContent = `Día ${s.day}`; hud(true); view.draw(s, 1, time);
+    during(); persist(); $('night').textContent = `${seasonOf(s.day).emoji} ${dateText(s.day)}`; hud(true); view.draw(s, 1, time);
     setTimeout(() => { dreaming = false; $('night').classList.remove('show'); after(); }, 1100);
   }, 1100);
 }
 const closest = () => shownFamily(s).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
-const dream = () => { speak(s, closest(), 'night', { phrase: 0.7 }); blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; sound.play('rooster', null, s.animals.some(a => a.tame && a.kind === 'chicken') ? 1 : 0.5); setTimeout(() => speak(s, closest(), 'hi', { phrase: 0.7 }), 1500); }); }; // sin gallinas, el gallo se oye a lo lejos
+const dream = () => { speak(s, closest(), 'night', { phrase: 0.7 }); blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, Math.max(4000, s.news.join('').length * 48)); s.news.length = 0; sound.play('rooster', null, s.animals.some(a => a.tame && a.kind === 'chicken') ? 1 : 0.5); setTimeout(() => speak(s, closest(), 'hi', { phrase: 0.7 }), 1500); }); }; // sin gallinas, el gallo se oye a lo lejos
 
 // ---------- Mimos en la cama grande ----------
 const tired = kind => { const e = EFFORT[kind]; return `Te cansa: ⚡${e.energy} · hambre ${e.hunger} · sed ${e.thirst}`; };
@@ -192,16 +196,21 @@ $('eat').onclick = say(() => eat(s, s.player));
 $('drink').onclick = say(() => drink(s, s.player));
 $('zoom').onclick = () => { zoomTo(s.settings.zoom > 1.3 ? 1 : ZOOM.near); hud(true); };
 $('craft').onclick = () => { if (dreaming) return; chosen = null; $('hint').textContent = ''; builder.open(); };
-function cookMenu() {
-  modal('Cocinar', 'Lo que está crudo se cocina aquí. Tsuki y Yami también cocinan solas cuando hay con qué.' + (Object.keys(DISHES).some(id => !knows(s, id)) ? ' El mercader enseña más recetas.' : ''), Object.entries(DISHES).filter(([id]) => knows(s, id)).map(([id, d]) => ({ pic: d.gives || id, label: d.name, note: `${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]} (hay ${s.inventory[k]})`).join(' + ')}\n${d.makes > 1 ? `Rinde ${d.makes} · ` : ''}${fills(d.gives || id)} (${FOOD[d.gives || id].hunger}) · Listos: ${s.inventory[d.gives || id]}`, off: !canCook(s, id), stay: true, fn: () => { toast(cook(s, id)); cookMenu(); persist(); } })), true);
+function cookMenu(order = Object.keys(DISHES).filter(id => knows(s, id)).sort((a, b) => canCook(s, b) - canCook(s, a))) { // primero lo que ya puedes hacer; el orden no cambia mientras cocinas
+  modal('Cocinar', 'Lo que está crudo se cocina aquí. Tsuki y Yami también cocinan solas cuando hay con qué.' + (Object.keys(DISHES).some(id => !knows(s, id)) ? ' Niji, la mercader del río, enseña más recetas.' : ''), order.map(id => [id, DISHES[id]]).map(([id, d]) => ({ pic: d.gives || id, label: d.name, note: `${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]} (hay ${s.inventory[k]})`).join(' + ')}\n${d.makes > 1 ? `Rinde ${d.makes} · ` : ''}${fills(d.gives || id)} (${FOOD[d.gives || id].hunger}) · Listos: ${s.inventory[d.gives || id]}`, off: !canCook(s, id), stay: true, fn: () => { toast(cook(s, id)); cookMenu(order); persist(); } })), true);
 }
-function tradeMenu() { // trueques del día: lo que pide y lo que da
-  const here = s.trader.here; if (!here) return toast('El mercader ya se fue.');
-  modal('Mercader', '«¡Buenas! ¿Qué me cambias hoy?» Aquí no se usa dinero: das una cosa y te llevas otra. Se va al atardecer.', here.offers.map(o => { const t = TRADES[o.id], text = tradeText(o.id), k = t.learn || Object.keys(t.get)[0], known = t.learn && s.known.includes(t.learn);
-    return { pic: ICONS[k], label: text.get, note: known ? 'Ya la sabes: cocínala en la fogata.' : `Das: ${Object.entries(t.give).map(([k, n]) => `${some(n, k)} (hay ${s.inventory[k]})`).join(' + ')}\n${t.learn ? `${fills(k)} (${FOOD[k].hunger})` : o.left ? `Quedan: ${o.left}` : 'Se acabó'}`, off: !canTrade(s, o), stay: true, fn: () => { toast(trade(s, o)); tradeMenu(); persist(); } }; }), true);
+function tradeMenu() { // trueques: lo que pide y lo que da
+  if (!shopOpen(s)) { close(); return toast(portNote(s)); }
+  modal('La balsa de Niji', '«¡Buenas! ¿Qué me cambias?» Aquí no se usa dinero: das una cosa y te llevas otra. Viene una sola vez al año.', s.trader.offers.map(o => { const t = TRADES[o.id], text = tradeText(o.id), k = t.learn || Object.keys(t.get)[0], known = t.learn && s.known.includes(t.learn), prize = TREASURES[o.id];
+    if (prize && !s.trader.met) return { pic: '❓', label: 'Algo envuelto en tela', note: '«Eso no se lo enseño a cualquiera. Búscame cuando salga a pasear.»', off: true };
+    return { pic: ICONS[k], label: prize ? `✨ ${prize.name}` : text.get, on: !!prize && o.left > 0, note: known ? 'Ya la sabes: cocínala en la fogata.' : `Das: ${Object.entries(t.give).map(([k, n]) => `${some(n, k)} (hay\u00a0${s.inventory[k]})`).join(' + ')}\n${t.learn ? `${fills(k)} (${FOOD[k].hunger})` : !o.left ? 'Se acabó' : prize ? prize.text : `Quedan: ${o.left}`}`, off: !canTrade(s, o), stay: true, fn: () => { toast(trade(s, o)); tradeMenu(); persist(); } }; }), true);
+}
+function chatMenu() { // platicar con Niji mientras pasea
+  const fresh = !s.trader.met, text = chat(s); if (!text) return; const prize = s.trader.offers?.find(o => TREASURES[o.id] && o.left > 0); persist();
+  modal('Niji', text, fresh && prize ? [{ pic: ICONS[prize.id], label: TREASURES[prize.id].name, note: `${TREASURES[prize.id].text}\nPide: ${tradeText(prize.id).give}`, stay: true }] : []);
 }
 function giftMenu(c) {
-  modal(`Un regalo para ${c.name}`, '', giftsLeft(s).map(k => ({ pic: ICONS[k], label: GIFTS[k].name, note: `Tienes: ${s.inventory[k]}\nCariño: +${GIFTS[k].bond}`, fn: () => { toast(gift(s, c, k)); persist(); } })), true); return '';
+  modal(`Un regalo para ${c.name}`, '', giftsLeft(s, c).map(k => ({ pic: ICONS[k], label: GIFTS[k].name, note: `Tienes: ${s.inventory[k]}\nCariño: +${GIFTS[k].bond}`, fn: () => { toast(gift(s, c, k)); persist(); } })), true); return '';
 }
 const TASK_PICS = { carry: 'log', chop: 'axe', mine: 'pick', hunt: 'rawMeat', fish: 'rodIcon', fetch: 'bucket', pick: 'basket', garden: 'veg', cook: 'soup', collect: 'egg', follow: '👣', rest: '💤' };
 function taskMenu(c) { // encargos: cada quien hace lo que puede según su edad
@@ -228,7 +237,7 @@ world.onpointerdown = e => {
   if (s.scene) { if (s.scene.step === 'end') s.scene.t = 9; return; } // un toque adelanta el final
   if (fingers.size === 2) { pinch = { d: spread(), z: s.settings.zoom }; return; } if (fingers.size > 2) return;
   if (s.play) { tug(s, view.pick(q.x, q.y)); return; } // jugando, la pluma va a donde tocas
-  chosen = view.personAt(q.x, q.y); hud(true);
+  chosen = view.personAt(q.x, q.y); if (chosen === 'niji') { chosen = null; if (outside(s) && dist(s.niji, s.player) < 3) chatMenu(); else toast(outside(s) ? 'Es Niji, la mercader. Acércate para platicar.' : portNote(s)); } hud(true);
 };
 world.onpointermove = e => { if (builder.on) return builder.drift(spot(e), e.pointerId); if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, spot(e)); if (pinch && fingers.size > 1) zoomTo(pinch.z * spread() / pinch.d); };
 world.onpointerup = world.onpointercancel = e => { if (builder.on) builder.up(e.pointerId, e.type === 'pointercancel'); fingers.delete(e.pointerId); if (!fingers.size) pinch = null; };
@@ -239,14 +248,35 @@ $('family').onclick = $('needs').onclick = () => { // abre a la más cercana; ot
 $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('uncard').onclick = () => { chosen = null; hud(true); };
 for (const [id, fn] of [['gfood', eat], ['gwater', drink], ['gfish', treat]]) $(id).onclick = say(() => fn(s, selected()));
 for (const [id, kind] of [['gcare', 'hug'], ['gkiss', 'kiss'], ['gdance', 'dance'], ['gbrush', 'brush']]) $(id).onclick = say(() => { const text = startDuo(s, selected(), kind); if (s.duo) chosen = null; return text; });
-$('ggift').onclick = say(() => (giftsLeft(s).length > 1 ? giftMenu(selected()) : gift(s, selected()))); $('gtask').onclick = () => taskMenu(selected());
+$('ggift').onclick = say(() => (giftsLeft(s, selected()).length > 1 ? giftMenu(selected()) : gift(s, selected()))); $('gtask').onclick = () => taskMenu(selected());
 $('gplay').onclick = say(() => { const text = startPlay(s, selected()); if (s.play) chosen = null; return text; });
 $('rename').onclick = () => askName(selected());
-$('clock').onclick = () => {
+// ---------- Calendario, mapa y metas ----------
+let clockTab = 'days';
+function clockTabs(extra = []) { $('tabs').replaceChildren(...[['days', '📅 Calendario'], ['map', '🗺️ Mapa y metas']].map(([id, label]) => button({ label, on: id === clockTab, stay: true, fn: () => { clockTab = id; clockMenu(); } })), ...extra); }
+function clockMenu(year = yearOf(s.day)) { if (clockTab === 'days') yearView(year); else mapView(); }
+function yearView(year) { // el año entero de un vistazo: una franja por estación; al tocar un día se cuenta qué hay
+  const from = (year - 1) * YEAR, now = yearOf(s.day), when = d => (d === s.day ? 'Hoy' : d === s.day + 1 ? 'Mañana' : d > s.day ? `En ${d - s.day} días` : 'Ya pasó'), of = d => eventsOn(s, d);
+  const tell = d => { const all = of(d); $('mp').textContent = `${when(d)}, ${dateText(d)}: ${all.length ? all.map(e => `${e.name}. ${e.text}`).join(' ') : 'un día tranquilo.'}`; for (const b of $('mb').querySelectorAll('.day')) b.classList.toggle('on', +b.dataset.day === d); };
+  modal(`Año ${year} · ${year === now ? `día ${s.day}` : 'lo que viene'}`, '', [], true); $('mb').className = 'cal';
+  $('mb').append(...SEASONS.map((z, i) => {
+    const row = document.createElement('div'), head = document.createElement('div'); row.className = `season ${z.id}`; head.innerHTML = `<b>${z.emoji} ${z.name}</b><span>${(z.crops.length ? z.crops : ['veg']).map(pic).join('')}</span>`; row.append(head);
+    for (let n = 1; n <= SEASON_DAYS; n++) {
+      const d = from + i * SEASON_DAYS + n, marks = of(d).filter(e => e.id !== 'season'), b = button({ label: '', stay: true, fn: () => tell(d) }); b.className = `day${d === s.day ? ' today' : d < s.day ? ' past' : ''}${marks.length ? ' special' : ''}`; b.dataset.day = d;
+      b.innerHTML = `<small>${n}</small><i>${marks.slice(0, 2).map(e => pic(e.icon)).join('')}</i>`; b.setAttribute('aria-label', `${dateText(d)}${marks.length ? `: ${marks.map(e => e.name).join(', ')}` : ''}`); row.append(b);
+    }
+    return row;
+  }));
+  clockTabs([button({ label: year === now ? `Año ${now + 1} ›` : `‹ Año ${now}`, stay: true, fn: () => clockMenu(year === now ? now + 1 : now) })]);
+  if (year !== now) { $('mp').textContent = 'Toca un día para ver qué hay.'; return; }
+  let next = s.day + 1; while (!of(next).some(e => e.id !== 'season')) next++; const today = of(s.day), soon = of(next).filter(e => e.id !== 'season').map(e => e.name).join(' y '); tell(s.day); if (!today.length) $('mp').textContent = `Hoy es un día tranquilo. ${when(next)}: ${soon}.`;
+}
+function mapView() {
   modal('Mapa y metas', '', [], true); const c = document.createElement('canvas'), list = document.createElement('ul'); c.id = 'map'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Mapa del bosque');
   list.append(...GOALS.map(([id, name, , progress]) => { const li = document.createElement('li'), done = s.goals.includes(id); li.textContent = `${done ? '✅' : '⬜'} ${name}`; if (!done && progress) { const small = document.createElement('small'); small.textContent = progress(s); li.append(small); } li.classList.toggle('done', done); return li; }));
-  $('mb').append(c, list); view.drawMap(c, s); $('mp').textContent = 'Toca el mapa para verlo en grande.'; c.onclick = () => { $('mp').textContent = $('mb').classList.toggle('big') ? 'Tócalo otra vez para ver las metas.' : 'Toca el mapa para verlo en grande.'; };
-};
+  $('mb').append(c, list); view.drawMap(c, s); $('mp').textContent = 'Toca el mapa para verlo en grande.'; c.onclick = () => { $('mp').textContent = $('mb').classList.toggle('big') ? 'Tócalo otra vez para ver las metas.' : 'Toca el mapa para verlo en grande.'; }; clockTabs();
+}
+$('clock').onclick = () => clockMenu();
 $('sleep').onclick = () => modal('Dormir', 'La familia descansa hasta las 08:00. Recuperan energía, pero despiertan con algo de hambre y sed.\nTambién puedes acercarte a la cama grande y tocar «Acostarse».', [
   { label: 'Dormir hasta mañana', fn: dream }]);
 function settings() {
@@ -388,5 +418,5 @@ async function boot() {
 boot();
 // El botón Atrás del teléfono: cierra lo que esté abierto. false: no había nada que cerrar.
 function back() { if (dreaming || $('modal').classList.contains('fixed')) return true; if ($('modal').classList.contains('show')) { close(); return true; } if (builder?.on) { builder.close(); return true; } if (chosen) { chosen = null; hud(true); return true; } return false; }
-window.FTN = { back, layout, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), zoomTo, get builder() { return builder; }, sound, // para pruebas
+window.FTN = { back, layout, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), port: () => ({ dock: DOCK, long: raftRoute()?.long }), zoomTo, get builder() { return builder; }, sound, // para pruebas
   screen: (x, y) => { const q = builder.on ? builder.screen(x, y) : view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };

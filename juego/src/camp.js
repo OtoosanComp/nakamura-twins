@@ -1,6 +1,6 @@
 // El campamento: momentos del día, pedidos de la familia, planos, troncos, almacén y tareas. Sin nada de pantalla.
-import { PHASES, BUILDS, SOLID, HOME, NEKO, NATURES, HELP_BOND, LOG_WOOD, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, YIELD, MAP } from './config.js';
-import { LANDMARKS, dist, waterAt, nearestRiver, resourcesNear, alongX, isFree, freeSpot, unstamp, setAmount, digest, rebuilt, onTrail } from './world.js';
+import { PHASES, BUILDS, SOLID, HOME, NEKO, NATURES, HELP_BOND, MOON_BOND, LOG_WOOD, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, YIELD, MAP } from './config.js';
+import { LANDMARKS, dockGap, dist, waterAt, nearestRiver, resourcesNear, alongX, isFree, freeSpot, unstamp, setAmount, digest, rebuilt, onTrail } from './world.js';
 
 export const isChild = c => c.id.startsWith('child'); // una hija, niña o joven
 export const isSmall = c => isChild(c) && !c.grown;  // todavía niña
@@ -10,7 +10,7 @@ export const shownFamily = s => [...s.twins, ...s.children.slice(0, s.settings.v
 const clamp = v => Math.max(0, Math.min(100, v));
 export const add = (c, need, v) => { c.needs[need] = clamp(c.needs[need] + v); };
 const strengthOf = c => traits(c).strength;
-export const addBond = (c, v) => { if ('bond' in c) c.bond = clamp(c.bond + v); };
+export const addBond = (c, v) => { if ('bond' in c) c.bond = Math.max(c.moon ? MOON_BOND : 0, clamp(c.bond + v)); }; // moon: lleva su lágrima de luna
 export const willHelp = c => c.bond >= HELP_BOND;
 // Lo que se ve y se oye. Las reglas solo lo anotan; el dibujo y el sonido lo recogen.
 export function cue(s, name, at, more) { if (s.cues.length < 24) s.cues.push({ name, x: at?.x, y: at?.y, ...more }); }
@@ -132,7 +132,7 @@ export function cannotPlace(s, type, x, y, flip, { but = [], floors } = {}) {
   if (x - hx < 1 || y - hy < 1 || x + hx > MAP - 1 || y + hy > MAP - 1) return 'Ahí termina el bosque.';
   if (waterAt(x, y).edge < wide + 0.2) return 'Muy cerca del agua.';
   const place = LANDMARKS.find(l => dist(l, o) < SOLID[l.type] + wide); if (place) return `Ahí está: ${place.name}.`;
-  const stall = s.trader?.here; if (stall && Math.abs(stall.x - x) < hx + 1.1 && Math.abs(stall.y - y) < hy + 1.1) return 'Ahí está el mercader. Se va al atardecer.';
+  if (dockGap(x, y) < wide + 1.3) return 'Ahí está el puerto.';
   for (const b of builtNear(s, x, y, wide + 1)) {
     if (but.includes(b)) continue; const other = layerOf(b.type), out = k.out || BUILDS[b.type]?.out, name = BUILDS[b.type]?.name;
     if (other === layer ? (layer === 'edge' ? b.x === x && b.y === y : touches(b, o)) : (layer === 'edge' && other === 'thing') || (layer === 'thing' && other === 'edge') ? touches(b, o) : false) return `Ahí ya hay: ${name}.`;
@@ -232,7 +232,7 @@ export function jobFor(s, c) {
   if (child) { const busy = s.children.find(o => o !== c && isSmall(o) && o.carry?.type === 'log' && !s.children.some(h => h.act?.follow === o) && dist(o, c) < 9); if (busy) return { kind: 'help', follow: busy, reach: 1.15, time: 60 }; }
   const taken = new Set(workers(s).map(o => o.act?.item)), log = near(s.items.filter(o => !taken.has(o) && dist(o, camp) < reach), c);
   if (log) return { kind: 'log', item: log, x: log.x, y: log.y, reach: 0.8, time: 0.6 };
-  for (const key of ['wood', 'stone', 'fiber', 'rope']) {
+  for (const key of ['wood', 'stone', 'fiber', 'rope', 'starseed']) {
     const left = plans.reduce((n, b) => n + (b.plan.need[key] || 0), 0) - onTheWay(s, key), n = Math.min(left, s.inventory[key], 1 + strong * 2);
     if (n > 0) return { kind: 'take', key, n, toPlan: planFor(s, c, key), ...camp, time: 0.5 };
   }

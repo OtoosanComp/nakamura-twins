@@ -28,7 +28,7 @@ export const CATALOG = [
   { id: 'listos', name: 'Ya hechos', items: ['hut', 'home', 'barn', 'yard', 'plots', 'starter'] },
   { id: 'muebles', name: 'Muebles', items: ['bed', 'cot', 'table', 'bench', 'lamp', 'torch'] },
   { id: 'corral', name: 'Corral', items: ['pen', 'fence', 'gate'] },
-  { id: 'patio', name: 'Patio', items: ['fire', 'chest', 'well', 'garden', 'shelter', 'logpile', 'plankpile', 'clothesline'] },
+  { id: 'patio', name: 'Patio', items: ['fire', 'chest', 'well', 'garden', 'shelter', 'logpile', 'plankpile', 'clothesline', 'startree'] },
   { id: 'camino', name: 'Caminos', items: ['way_dirt', 'way_sand', 'way_stone', 'way_planks'] },
 ];
 const BIGGEST = 12; // lado máximo de un cuarto o corral, en cuadros
