@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#17221b"><title>Family Time Nakamura 0.2</title>
+<style>
+:root{--ink:#f7f3e9;--panel:#17231eeF;--muted:#c2cbbb;--line:#ffffff30;--accent:#b7a0e8}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#17221b;color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+canvas{display:block;width:100vw;height:100vh}
+#ui{position:fixed;inset:0;pointer-events:none}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:9px 11px;box-shadow:0 5px 18px #0005;backdrop-filter:blur(8px)}
+.top{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.brand{font-size:13px;font-weight:850}.sub{font-size:10px;color:var(--muted)}
+.clock{text-align:right;font-size:11px;line-height:1.45}
+#needs{position:absolute;top:66px;left:8px;width:min(225px,56vw);font-size:11px}
+.needrow{display:grid;grid-template-columns:54px 1fr 25px;gap:5px;align-items:center;margin:4px 0}
+.track{height:6px;border-radius:10px;background:#ffffff26;overflow:hidden}.fill{height:100%;border-radius:10px;background:#a8c58b}
+#inventory{position:absolute;top:66px;right:8px;max-width:43vw;text-align:right;font-size:11px;line-height:1.5}
+.bottom{position:absolute;bottom:9px;left:9px;right:9px;display:flex;align-items:end;justify-content:space-between;gap:8px}
+#joy{width:112px;height:112px;border-radius:50%;background:#101a17b8;border:2px solid #ffffff60;position:relative;pointer-events:auto;touch-action:none;flex:none}
+#knob{position:absolute;width:46px;height:46px;left:31px;top:31px;border-radius:50%;background:#c7b5edc9;border:2px solid #fff}
+.actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:72%;pointer-events:auto}
+button{background:#26372d;color:#fff;border:1px solid #ffffff45;border-radius:11px;padding:9px 10px;font-size:11px;font-weight:700;box-shadow:0 4px 12px #0005}
+button:active{transform:scale(.96);background:#526b50}
+#hint{position:absolute;left:50%;bottom:133px;transform:translateX(-50%);background:#17231edb;border-radius:9px;padding:6px 9px;font-size:10px;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
+#toast{position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);background:#17231ef2;padding:10px 14px;border-radius:12px;font-size:12px;opacity:0;transition:opacity .2s;max-width:90vw;text-align:center}
+#toast.show{opacity:1}
+#modal{display:none;position:fixed;inset:0;background:#0009;align-items:center;justify-content:center;padding:14px;pointer-events:auto}
+#modal.show{display:flex}.dialog{width:min(410px,100%);max-height:86vh;overflow:auto;background:#202b24;border:1px solid #ffffff40;border-radius:17px;padding:16px;box-shadow:0 15px 60px #000b}
+.dialog h2{font-size:18px;margin:0 0 5px}.dialog p{font-size:12px;color:#d0d8ca;line-height:1.45;margin:5px 0 12px}
+.gridbuttons{display:grid;grid-template-columns:1fr 1fr;gap:7px}.gridbuttons button{text-align:left;min-height:44px}
+.statline{display:flex;justify-content:space-between;font-size:12px;padding:5px 0;border-bottom:1px solid #ffffff18}
+.close{margin-top:10px;width:100%;text-align:center}
+@media(min-width:700px){#joy{width:130px;height:130px}#knob{left:40px;top:40px}.actions{max-width:60%}button{font-size:13px;padding:11px 14px}}
+</style></head>
+<body>
+<canvas id="world"></canvas>
+<div id="ui">
+ <div class="top">
+  <div class="panel"><div class="brand">Family Time Nakamura</div><div class="sub">Wilderness & Family · Prototype 0.2</div></div>
+  <div class="panel clock" id="clock">Día 1 · 08:00<br>Claro del bosque</div>
+ </div>
+ <div class="panel" id="needs"></div>
+ <div class="panel" id="inventory"></div>
+ <div id="hint">Explora, reúne recursos y cuida las necesidades de la familia.</div>
+ <div id="toast"></div>
+ <div class="bottom">
+  <div id="joy"><div id="knob"></div></div>
+  <div class="actions">
+   <button id="action">✋ Recolectar</button>
+   <button id="care">♡ Cuidar</button>
+   <button id="craft">⚒ Fabricar</button>
+   <button id="people">☻ Familia</button>
+   <button id="family">✦ Evento familiar</button>
+   <button id="sleep">☾ Dormir</button>
+   <button id="save">Guardar</button>
+  </div>
+ </div>
+</div>
+<div id="modal"><div class="dialog"><h2 id="mt">Familia</h2><p id="mp"></p><div class="gridbuttons" id="mb"></div><button class="close" id="close">Cerrar</button></div></div>
+<script>
+(()=>{'use strict';
+const cv=document.getElementById('world'),cx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=innerWidth,H=innerHeight,D=Math.min(devicePixelRatio||1,1.6);
+function resize(){W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D;cv.style.width=W+'px';cv.style.height=H+'px';cx.setTransform(D,0,0,D,0,0)}addEventListener('resize',resize);resize();
+const TILE=42,MAP=48;
+const defaultState=()=>({
+ day:1,minute:480,lastSeen:Date.now(),player:{x:24,y:24,energy:90,hunger:12,thirst:15},
+ inventory:{wood:0,stone:0,fiber:0,berries:2,water:0,fish:0},
+ structures:[],familyEventLog:[],children:[],
+ twins:[
+ {id:'tsuki',name:'Tsuki',x:26,y:22,hair:'#a98bd0',coat:'#a98bd0',needs:{hunger:18,thirst:20,energy:82,social:44,fun:55},mood:'Tranquila',activity:'Observando el bosque',target:null,personality:{independence:.95,social:.38,creativity:.92,affection:.62},memories:[],allowed:['wild','camp']},
+ {id:'yami',name:'Yami',x:22,y:25,hair:'#c77955',coat:'#c77955',needs:{hunger:15,thirst:18,energy:88,social:28,fun:38},mood:'Animada',activity:'Explorando',target:null,personality:{independence:.78,social:.92,creativity:.95,affection:.95},memories:[],allowed:['wild','camp']}
+ ],
+ resources:[]
+});
+let s=defaultState();
+function seedResources(){let a=[];let seed=91827;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+ for(let i=0;i<170;i++){let x=2+rnd()*(MAP-4),y=2+rnd()*(MAP-4);let r=rnd();a.push({id:'r'+i,x,y,type:r<.42?'tree':r<.63?'stone':r<.83?'berry':'grass',amount:r<.42?3:r<.63?2:r<.83?2:3})}
+ return a}
+s.resources=seedResources();
+try{let raw=localStorage.getItem('ftn_v02');if(raw){let old=JSON.parse(raw);if(old.version===2)s={...s,...old};}}catch(e){}
+function toast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('show'),1800)}
+function save(){s.lastSeen=Date.now();s.version=2;localStorage.setItem('ftn_v02',JSON.stringify(s));toast('Partida guardada.')}
+function offline(){let hrs=Math.max(0,Math.min(8,(Date.now()-s.lastSeen)/3600000));if(hrs>0){s.minute=(s.minute+Math.round(hrs*60))%1440;s.day+=Math.floor(hrs/24);for(const c of [...s.twins,...(s.children||[])]){c.needs.hunger=Math.min(100,c.needs.hunger+hrs*1.2);c.needs.thirst=Math.min(100,c.needs.thirst+hrs*1.5);c.needs.energy=Math.min(100,c.needs.energy+hrs*1.0);c.needs.social=Math.min(100,c.needs.social+hrs*0.8);c.activity='Retomando su rutina';}}s.lastSeen=Date.now()}offline();
+let joy={x:0,y:0},active=false,keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+const joyEl=$('joy'),knob=$('knob');function setJoy(e){let r=joyEl.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),m=35,l=Math.hypot(dx,dy)||1;if(l>m){dx=dx/l*m;dy=dy/l*m}joy={x:dx/m,y:dy/m};knob.style.transform=`translate(${dx}px,${dy}px)`}
+joyEl.onpointerdown=e=>{active=true;joyEl.setPointerCapture(e.pointerId);setJoy(e)};joyEl.onpointermove=e=>{if(active)setJoy(e)};function stopJoy(){active=false;joy={x:0,y:0};knob.style.transform='translate(0,0)'}joyEl.onpointerup=stopJoy;joyEl.onpointercancel=stopJoy;
+function iso(x,y){return{x:(x-y)*TILE*.72,y:(x+y)*TILE*.36}}
+function screen(x,y){let p=iso(x-s.player.x,y-s.player.y);return{x:W*.5+p.x,y:H*.49+p.y}}
+function drawDiamond(x,y,color){let p=screen(x,y);cx.beginPath();cx.moveTo(p.x,p.y);cx.lineTo(p.x+TILE*.36,p.y+TILE*.18);cx.lineTo(p.x,p.y+TILE*.36);cx.lineTo(p.x-TILE*.36,p.y+TILE*.18);cx.closePath();cx.fillStyle=color;cx.fill();cx.strokeStyle='#ffffff0b';cx.stroke()}
+function drawWorld(){
+ cx.fillStyle='#496c48';cx.fillRect(0,0,W,H);
+ for(let y=-13;y<14;y++)for(let x=-16;x<17;x++){let wx=Math.floor(s.player.x)+x,wy=Math.floor(s.player.y)+y;if(wx<0||wy<0||wx>=MAP||wy>=MAP)continue;let p=screen(wx,wy);drawDiamond(wx,wy,((wx+wy)%2)?'#648456':'#5d7c50')}
+ // small stream ribbon
+ for(let i=0;i<MAP;i++){let x=6+i*.65,y=37+Math.sin(i*.22)*2.4;let p=screen(x,y);cx.fillStyle='#5a9aab';cx.beginPath();cx.ellipse(p.x,p.y,18,6,.2,0,Math.PI*2);cx.fill()}
+ for(const r of s.resources){if(r.amount<=0)continue;let p=screen(r.x,r.y);if(p.x<-45||p.x>W+45||p.y<-65||p.y>H+65)continue;
+  if(r.type==='tree'){cx.fillStyle='#493b2d';cx.fillRect(p.x-3,p.y-3,6,21);cx.fillStyle='#2e5939';cx.beginPath();cx.arc(p.x,p.y-13,15,0,7);cx.fill();cx.fillStyle='#47784a';cx.beginPath();cx.arc(p.x-7,p.y-18,10,0,7);cx.fill()}
+  else if(r.type==='stone'){cx.fillStyle='#969b91';cx.beginPath();cx.ellipse(p.x,p.y,9,6,-.2,0,7);cx.fill()}
+  else if(r.type==='berry'){cx.fillStyle='#365c35';cx.beginPath();cx.arc(p.x,p.y-4,10,0,7);cx.fill();cx.fillStyle='#c65b78';for(let k=0;k<3;k++){cx.beginPath();cx.arc(p.x-5+k*5,p.y-6+(k%2)*4,2.5,0,7);cx.fill()}}
+  else{cx.strokeStyle='#b2c68b';cx.lineWidth=3;cx.beginPath();cx.moveTo(p.x,p.y+4);cx.lineTo(p.x-3,p.y-8);cx.moveTo(p.x,p.y+4);cx.lineTo(p.x+5,p.y-7);cx.stroke()}
+ }
+ // built camp objects
+ for(const b of s.structures){let p=screen(b.x,b.y);if(b.type==='fire'){cx.fillStyle='#e58d42';cx.beginPath();cx.arc(p.x,p.y-4,9,0,7);cx.fill();cx.fillStyle='#ffe29a';cx.beginPath();cx.arc(p.x,p.y-5,4,0,7);cx.fill()}else{cx.fillStyle='#76523b';cx.fillRect(p.x-18,p.y-13,36,19);cx.fillStyle='#a77b55';cx.fillRect(p.x-21,p.y-17,42,7)}}
+ const chars=[...s.twins,...s.children,s.player].sort((a,b)=>a.x+a.y-(b.x+b.y));for(const c of chars)drawChar(c,c===s.player);
+}
+function drawChar(c,player){let p=screen(c.x,c.y);cx.fillStyle='#0005';cx.beginPath();cx.ellipse(p.x,p.y+3,11,5,0,0,7);cx.fill();
+ cx.fillStyle=player?'#303e57':(c.coat||'#927db0');cx.beginPath();cx.ellipse(p.x,p.y-8,8,12,0,0,7);cx.fill();
+ cx.fillStyle='#f1d8c9';cx.beginPath();cx.arc(p.x,p.y-24,8,0,7);cx.fill();
+ cx.fillStyle=c.hair||'#292530';cx.beginPath();cx.arc(p.x,p.y-27,8,Math.PI,Math.PI*2);cx.lineTo(p.x+8,p.y-18);cx.lineTo(p.x-8,p.y-18);cx.fill();
+ cx.fillStyle='#456b4b';cx.fillRect(p.x-3,p.y-25,2,2);cx.fillRect(p.x+2,p.y-25,2,2);
+ cx.font='bold 10px system-ui';cx.textAlign='center';cx.lineWidth=3;cx.strokeStyle='#17231e';cx.strokeText(player?'Otoosan':c.name,p.x,p.y-39);cx.fillStyle='white';cx.fillText(player?'Otoosan':c.name,p.x,p.y-39);
+ if(!player&&c.activity){cx.font='9px system-ui';cx.fillStyle='#fff';cx.fillText(c.activity,p.x,p.y+18)}
+}
+function nearestResource(){return s.resources.filter(r=>r.amount>0).map(r=>({r,d:Math.hypot(r.x-s.player.x,r.y-s.player.y)})).sort((a,b)=>a.d-b.d)[0]}
+function gather(){
+ // River water is a separate resource node; collect only when close to the stream.
+ const riverDistance=Math.abs(s.player.y-(37+Math.sin((s.player.x-6)/.65*.22)*2.4));
+ if(s.player.x>5&&s.player.x<40&&riverDistance<1.8){s.inventory.water+=1;toast('Llenaste un recipiente con agua.');return}
+ let n=nearestResource();if(!n||n.d>2.1){toast('Acércate a un árbol, piedra, arbusto, hierba o al río.');return}let r=n.r,key={tree:'wood',stone:'stone',berry:'berries',grass:'fiber'}[r.type];s.inventory[key]+=r.type==='tree'?2:1;r.amount--;toast(({tree:'Recolectaste madera.',stone:'Recogiste piedra.',berry:'Recolectaste bayas.',grass:'Conseguiste fibra vegetal.'})[r.type]);}
+function move(c,dx,dy,speed,dt){let nx=c.x+dx*speed*dt,ny=c.y+dy*speed*dt;if(nx>1&&ny>1&&nx<MAP-1&&ny<MAP-1){c.x=nx;c.y=ny}}
+function ai(c,dt){c.needs.hunger=Math.min(100,c.needs.hunger+dt*.035);c.needs.thirst=Math.min(100,c.needs.thirst+dt*.045);c.needs.energy=Math.max(0,c.needs.energy-dt*.012);c.needs.social=Math.min(100,c.needs.social+dt*.008);c.needs.fun=Math.min(100,c.needs.fun+dt*.008);
+ c.think=(c.think||0)-dt;if(!c.target||c.think<=0||Math.hypot(c.target.x-c.x,c.target.y-c.y)<.4){let opts=c.id==='tsuki'?[{x:27,y:22,a:'Observando el bosque'},{x:19,y:23,a:'Descansando'},{x:24,y:25,a:'Buscando a Otoosan'},{x:29,y:28,a:'Recolectando hierbas'}]:[{x:21,y:26,a:'Explorando'},{x:25,y:23,a:'Buscando a Tsuki'},{x:28,y:28,a:'Curioseando'},{x:23,y:22,a:'Buscando a Otoosan'}];
+ let o=opts[Math.floor(Math.random()*opts.length)];c.target={x:o.x+(Math.random()-.5)*2,y:o.y+(Math.random()-.5)*2};c.activity=o.a;c.think=8+Math.random()*10}
+ let dx=c.target.x-c.x,dy=c.target.y-c.y,l=Math.hypot(dx,dy);if(l>.2){move(c,dx/l,dy/l,.9,dt);c.needs.energy=Math.max(0,c.needs.energy-dt*.08)}
+ c.mood=c.needs.hunger>75?'Hambrienta':c.needs.thirst>75?'Sedienta':c.needs.energy<20?'Cansada':c.needs.social>75?'Necesita compañía':'Bien';
+}
+let last=performance.now(),t=0;
+function loop(now){let dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+ let dx=joy.x+(keys.a||keys.arrowleft?-1:0)+(keys.d||keys.arrowright?1:0),dy=joy.y+(keys.w||keys.arrowup?-1:0)+(keys.s||keys.arrowdown?1:0),l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}
+ // Direct world-axis mapping and faster responsive movement.
+ move(s.player,dx,dy,5.2,dt);
+ s.player.hunger=Math.min(100,s.player.hunger+dt*.12);s.player.thirst=Math.min(100,s.player.thirst+dt*.16);s.player.energy=Math.max(0,s.player.energy-dt*.035);
+ s.twins.forEach(c=>ai(c,dt));
+ for(const child of s.children){
+  child.needs.hunger=Math.min(100,child.needs.hunger+dt*.045);
+  child.needs.thirst=Math.min(100,child.needs.thirst+dt*.055);
+  child.needs.energy=Math.max(0,child.needs.energy-dt*.015);
+  const d=Math.hypot(s.player.x-child.x,s.player.y-child.y);
+  if(d>2.8){move(child,(s.player.x-child.x)/d,(s.player.y-child.y)/d,1.25,dt);child.activity='Siguiendo a Otoosan';}
+  else child.activity=child.needs.hunger>70?'Busca comida':child.needs.thirst>70?'Tiene sed':'Jugando cerca de la familia';
+  child.mood=child.needs.hunger>75?'Hambrienta':child.needs.thirst>75?'Sedienta':child.needs.energy<20?'Cansada':'Curiosa';
+ }
+ s.minute=(s.minute+dt*2.5)%1440;
+ if(t>.5){$('clock').innerHTML=`Día ${s.day} · ${String(Math.floor(s.minute/60)).padStart(2,'0')}:${String(Math.floor(s.minute%60)).padStart(2,'0')}<br>${s.structures.length?'Campamento en construcción':'Supervivencia · Día 1'}`;renderPanels();t=0}
+ drawWorld();requestAnimationFrame(loop)}
+function bar(label,val){return `<div class="needrow"><span>${label}</span><div class="track"><div class="fill" style="width:${Math.max(0,Math.min(100,val))}%"></div></div><b>${Math.round(val)}</b></div>`}
+function renderPanels(){let p=s.player;$('needs').innerHTML=`<b>Otoosan</b>${bar('Hambre',p.hunger)}${bar('Sed',p.thirst)}${bar('Energía',p.energy)}<hr style="border-color:#ffffff20"><b>Tsuki</b>${bar('Hambre',s.twins[0].needs.hunger)}${bar('Sed',s.twins[0].needs.thirst)}${bar('Energía',s.twins[0].needs.energy)}<hr style="border-color:#ffffff20"><b>Yami</b>${bar('Hambre',s.twins[1].needs.hunger)}${bar('Sed',s.twins[1].needs.thirst)}${bar('Energía',s.twins[1].needs.energy)}`;
+ $('inventory').innerHTML=`<b>Mochila</b><br>🪵 ${s.inventory.wood} · 🪨 ${s.inventory.stone}<br>🌿 ${s.inventory.fiber} · 🍓 ${s.inventory.berries}<br>💧 ${s.inventory.water} · 🐟 ${s.inventory.fish}`}
+function modal(title,desc,opts){$('mt').textContent=title;$('mp').textContent=desc;let box=$('mb');box.innerHTML='';opts.forEach(o=>{let b=document.createElement('button');b.textContent=o.label;b.onclick=()=>{o.fn();$('modal').classList.remove('show');renderPanels()};box.appendChild(b)});$('modal').classList.add('show')}
+$('close').onclick=()=>$('modal').classList.remove('show');
+$('action').onclick=gather;
+$('care').onclick=()=>{let c=s.twins.map(x=>({c:x,d:Math.hypot(x.x-s.player.x,x.y-s.player.y)})).sort((a,b)=>a.d-b.d)[0].c;if(Math.hypot(c.x-s.player.x,c.y-s.player.y)>3){toast('Acércate a Tsuki o Yami para interactuar.');return}c.needs.social=Math.max(0,c.needs.social-22);c.needs.fun=Math.max(0,c.needs.fun-8);c.memories.push('Momento cariñoso con Otoosan');toast(c.id==='tsuki'?'Tsuki se queda a tu lado, algo más relajada.':'Yami te abraza emocionada.');};
+$('craft').onclick=()=>modal('Fabricación y construcción','Usa lo que has reunido para preparar el primer campamento.',[
+ {label:'Fogata · 4 madera + 2 piedra',fn:()=>{if(s.inventory.wood>=4&&s.inventory.stone>=2){s.inventory.wood-=4;s.inventory.stone-=2;s.structures.push({type:'fire',x:s.player.x+1,y:s.player.y+1});toast('Construiste una fogata.')}else toast('Faltan materiales: 4 madera y 2 piedra.')}},
+ {label:'Refugio · 8 madera + 4 fibra',fn:()=>{if(s.inventory.wood>=8&&s.inventory.fiber>=4){s.inventory.wood-=8;s.inventory.fiber-=4;s.structures.push({type:'shelter',x:s.player.x-1,y:s.player.y+1});toast('Construiste un refugio.')}else toast('Faltan materiales: 8 madera y 4 fibra.')}},
+ {label:'Cuerda · 3 fibra',fn:()=>{if(s.inventory.fiber>=3){s.inventory.fiber-=3;s.inventory.rope=(s.inventory.rope||0)+1;toast('Fabricaste una cuerda.')}else toast('Necesitas 3 de fibra.')}},
+ {label:'Cancelar',fn:()=>{}}
+]);
+$('people').onclick=()=>modal('Administrar familia','Revisa necesidades y da cuidados básicos. Las gemelas conservan su autonomía.',[
+ {label:'Dar bayas a Tsuki',fn:()=>feed(0)},
+ {label:'Dar bayas a Yami',fn:()=>feed(1)},
+ {label:'Compartir agua con Tsuki',fn:()=>water(0)},
+  {label:'Compartir agua con Yami',fn:()=>water(1)},
+ {label:'Alimentar a las pequeñas',fn:()=>{if(!s.children.length){toast('Todavía no hay pequeñas en la familia.');return}if(s.inventory.berries<1){toast('No tienes bayas.');return}s.inventory.berries--;s.children.forEach(c=>c.needs.hunger=Math.max(0,c.needs.hunger-28));toast('Repartiste bayas entre las pequeñas.');}},
+ {label:'Dar agua a las pequeñas',fn:()=>{if(!s.children.length){toast('Todavía no hay pequeñas en la familia.');return}if(s.inventory.water<1){toast('Primero recoge agua en el río.');return}s.inventory.water--;s.children.forEach(c=>c.needs.thirst=Math.max(0,c.needs.thirst-30));toast('Las pequeñas bebieron agua.');}},
+ {label:'Ver estados y actividades',fn:()=>modal('Estado familiar',[...s.twins,...s.children].map(c=>`${c.name}: ${c.mood}. ${c.activity}. Hambre ${Math.round(c.needs.hunger)}, sed ${Math.round(c.needs.thirst)}, energía ${Math.round(c.needs.energy)}.`).join('\\n'),[{label:'Entendido',fn:()=>{}}])}
+]);
+function feed(i){if(s.inventory.berries<1){toast('No tienes bayas.');return}s.inventory.berries--;s.twins[i].needs.hunger=Math.max(0,s.twins[i].needs.hunger-35);toast(`Le diste bayas a ${s.twins[i].name}.`)}
+function water(i){if(s.inventory.water<1){toast('Aún no tienes agua almacenada.');return}s.inventory.water--;s.twins[i].needs.thirst=Math.max(0,s.twins[i].needs.thirst-40);toast(`${s.twins[i].name} bebió agua.`)}
+$('family').onclick=()=>modal('Evento familiar opcional','La descendencia nunca aparece automáticamente al dormir. Este evento de prueba genera un pequeño personaje y lo añade a la gestión familiar.',[
+ {label:'Iniciar evento y generar una niña',fn:()=>{
+   const palettes=[['#a98bd0','#c77955'],['#c77955','#a98bd0'],['#9b8bba','#b77a62']];
+   const pair=palettes[Math.floor(Math.random()*palettes.length)];
+   const child={id:'child_'+Date.now(),name:'Peque '+(s.children.length+1),x:s.player.x+1+(Math.random()-.5),y:s.player.y+1+(Math.random()-.5),hair:Math.random()<.5?pair[0]:pair[1],coat:'#554b58',
+    needs:{hunger:20,thirst:18,energy:90,social:25,fun:35},mood:'Curiosa',activity:'Explorando cerca de la familia',target:null,think:4,
+    personality:{independence:.35,social:.85,creativity:.6,affection:.9},allowed:['wild','camp'],memories:['Llegó a la familia Nakamura']};
+   s.children.push(child);s.familyEventLog.push({day:s.day,child_id:child.id,type:'birth_event'});
+   toast('¡Una nueva integrante llegó a la familia!');renderPanels();
+ }},
+ {label:'Cancelar',fn:()=>{}}
+]);
+$('sleep').onclick=()=>modal('Descanso','Dormir hace avanzar el día y recupera energía. No genera descendencia.',[
+ {label:'Dormir en el claro',fn:()=>{s.minute=480;s.day++;s.player.energy=100;s.twins.forEach(c=>c.needs.energy=Math.min(100,c.needs.energy+35));toast('Nuevo día. La familia descansó.')}},
+ {label:'Cancelar',fn:()=>{}}
+]);
+$('save').onclick=save;
+renderPanels();
+addEventListener('beforeunload',()=>{s.lastSeen=Date.now();s.version=2;localStorage.setItem('ftn_v02',JSON.stringify(s))});
+})();
+</script></body></html>

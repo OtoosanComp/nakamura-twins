@@ -1,0 +1,1 @@
+{ "type": "module", "private": true, "scripts": { "build": "node construir.mjs", "test": "node --test pruebas/logica.test.js" } }

@@ -1,0 +1,67 @@
+// Prueba del index.html final en un Android emulado. Necesita Playwright. Uso: node pruebas/navegador.cjs [carpeta-de-capturas]
+const { chromium, devices } = require('playwright'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8'), out = process.argv[2], URL_ = 'http://juego.test/';
+const phone = { ...devices['Pixel 7'], viewport: { width: 393, height: 852 }, deviceScaleFactor: 2.75 };
+(async () => {
+  const browser = await chromium.launch();
+  const open = async (opts = phone, save) => {
+    const c = await browser.newContext(opts), p = await c.newPage(); p.errors = [];
+    p.on('pageerror', e => p.errors.push(e.message)); p.on('console', m => m.type() === 'error' && p.errors.push(m.text()));
+    await p.route('**/*', r => (r.request().url() === URL_ ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }) : r.fulfill({ status: 204 })));
+    if (save) await p.addInitScript(v => { if (!sessionStorage.ok) { sessionStorage.ok = 1; localStorage.setItem('ftn_save', v); } }, save);
+    await p.goto(URL_); await p.waitForTimeout(500); return p;
+  };
+  const shot = (p, n) => (out ? p.screenshot({ path: path.join(out, n + '.png') }) : null);
+  const S = (p, f) => p.evaluate(f);
+  const overlap = p => p.evaluate(() => {
+    const ids = ['needs', 'clock', 'inventory', 'joy', 'action', 'settings', 'craft'], r = ids.map(i => document.getElementById(i).getBoundingClientRect()), bad = [];
+    r.forEach((a, i) => { if (a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight) bad.push(ids[i] + ' fuera');
+      r.slice(i + 1).forEach((b, j) => { if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) bad.push(ids[i] + '/' + ids[i + 1 + j]); }); });
+    return bad;
+  });
+  const tests = {
+    async 'arranca, el tiempo avanza y el joystick mueve'() {
+      const p = await open(); await shot(p, 'inicio');
+      const m = await S(p, () => FTN.state.minute), a = await S(p, () => ({ ...FTN.state.player })), b = await p.locator('#joy').boundingBox();
+      await p.mouse.move(b.x + 62, b.y + 62); await p.mouse.down(); await p.mouse.move(b.x + 62, b.y); await p.waitForTimeout(500); await p.mouse.up();
+      const z = await S(p, () => ({ ...FTN.state.player }));
+      assert.ok(await S(p, () => FTN.state.minute) > m); assert.ok(z.x < a.x && z.y < a.y, 'arriba = arriba en pantalla');
+      await p.waitForTimeout(200); const q = await S(p, () => FTN.state.player.x); await p.waitForTimeout(200); assert.equal(await S(p, () => FTN.state.player.x), q, 'se detiene al soltar');
+      assert.deepEqual(p.errors, []);
+    },
+    async 'todos los botones, menús y el estado familiar'() {
+      const p = await open(); await S(p, () => { const s = FTN.state, t = s.resources.find(r => r.type === 'tree' && Math.hypot(r.x - 24, r.y - 24) < 8); s.resources = s.resources.filter(r => r === t || Math.hypot(r.x - t.x, r.y - t.y) > 3); s.player.x = t.x + 1; s.player.y = t.y; s.inventory.wood = 20; s.inventory.stone = 20; s.inventory.fiber = 20; s.inventory.water = 5; });
+      await p.waitForTimeout(500); assert.match(await p.textContent('#action'), /Talar/); await p.tap('#action'); assert.ok(await S(p, () => FTN.state.inventory.wood) > 20);
+      for (const id of ['eat', 'drink', 'care']) await p.tap('#' + id);
+      for (const r of ['Fogata', 'Refugio', 'Cuerda']) { await p.tap('#craft'); await p.tap(`#mb >> text=${r}`); }
+      assert.deepEqual(await S(p, () => [FTN.state.structures.length, FTN.state.inventory.rope]), [2, 1]);
+      for (let i = 0; i < 7; i++) { await p.tap('#family'); await p.tap('text=Evento familiar (prueba)'); assert.ok(await p.isVisible('text=Sí, ampliar')); await p.tap('text=Sí, ampliar'); }
+      assert.equal(await S(p, () => FTN.state.children.length), 7);
+      await p.tap('#family'); assert.match(await p.textContent('#mp'), /Tsuki: .*\n.*Hambre/); assert.ok(await p.isDisabled('text=Evento familiar (prueba)')); await shot(p, 'familia'); await p.tap('#close');
+      await p.waitForTimeout(2500); await shot(p, 'siete');
+      await p.tap('#settings'); await p.tap('text=Mostrar 3 hijas'); await p.tap('text=Calidad baja'); await p.tap('text=Mostrar medidor'); await shot(p, 'ajustes'); await p.tap('#close');
+      await p.tap('#sleep'); await p.tap('#mb >> text=Dormir'); assert.equal(await S(p, () => FTN.state.day), 2); assert.equal(await S(p, () => FTN.state.children.length), 7);
+      assert.deepEqual(p.errors, []);
+    },
+    async 'guarda al pasar a segundo plano, se detiene y continúa'() {
+      const p = await open(); await S(p, () => { FTN.state.inventory.wood = 77; Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+      const m = await S(p, () => FTN.state.minute); await p.waitForTimeout(400); assert.equal(await S(p, () => FTN.state.minute), m, 'sin trabajo en segundo plano');
+      await S(p, () => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(400); assert.ok(await S(p, () => FTN.state.minute) > m);
+      await p.reload(); await p.waitForTimeout(300); assert.equal(await S(p, () => FTN.state.inventory.wood), 77); assert.deepEqual(p.errors, []);
+      const x = await open(phone, '{rota'); assert.match(await x.textContent('#toast'), /dañada/); assert.deepEqual(x.errors, []);
+    },
+    async 'nada se encima en vertical, horizontal ni pantallas pequeñas'() {
+      const { defaultBrowserType, ...base } = phone;
+      for (const [w, h] of [[393, 852], [852, 393], [360, 640], [640, 360], [1280, 800]]) { const p = await open({ ...base, viewport: { width: w, height: h } }); await S(p, () => { for (const k in FTN.state.inventory) FTN.state.inventory[k] = 88; }); await p.waitForTimeout(500); if (w === 852 || w === 360) await shot(p, 'pantalla' + w); assert.deepEqual(await overlap(p), [], `${w}x${h}`); }
+    },
+    async 'sin almacenamiento sigue funcionando y avisa'() {
+      const c = await browser.newContext(phone), p = await c.newPage(); let err = []; p.on('pageerror', e => err.push(e.message));
+      await p.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('no', 'SecurityError'); } }));
+      await p.route('**/*', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html })); await p.goto(URL_); await p.waitForTimeout(400);
+      assert.match(await p.textContent('#toast'), /no permite guardar/); assert.deepEqual(err, []);
+    },
+  };
+  let bad = 0;
+  await Promise.all(Object.entries(tests).map(async ([n, f]) => { try { await f(); console.log('ok   ', n); } catch (e) { bad++; console.log('FALLO', n, '\n', e.message); } }));
+  await browser.close(); process.exit(bad ? 1 : 0);
+})();

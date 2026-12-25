@@ -1,0 +1,825 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17221b"><meta name="robots" content="noindex"><title>Family Time Nakamura</title>
+<meta name="claude:search" content="Juego de vida familiar y supervivencia ligera en un bosque, en 2.5D isométrico y en español. Se controla a Otoosan con un joystick táctil: recolectar, construir, comer, beber y cuidar a Tsuki y Yami, dos nekomimis que actúan por su cuenta. Simulador de vida, survival cozy para móvil.">
+<style>
+:root{--ink:#f7f3e9;--panel:#17231eee;--line:#ffffff30;--accent:#b9a2e2;--l:max(8px,env(safe-area-inset-left));--r:max(8px,env(safe-area-inset-right));--t:max(8px,env(safe-area-inset-top));--b:max(10px,env(safe-area-inset-bottom))}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#17221b;color:var(--ink);font:13px/1.35 system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%}i{font-style:normal}
+.panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:7px 10px}
+#needs{top:var(--t);left:var(--l);display:grid;grid-template-columns:auto repeat(3,auto);gap:4px 9px;align-items:center;font-size:12px;cursor:pointer}
+.need{display:flex;align-items:center;gap:3px}.need i{font-size:11px}
+.track{width:34px;height:7px;border-radius:9px;background:#ffffff26;overflow:hidden}.fill{display:block;height:100%;background:#a8c58b}.fill.warn{background:#e3b45c}.fill.bad{background:#e0705c}
+#clock{top:var(--t);right:var(--r)}
+#inventory{top:calc(var(--t) + 84px);left:var(--l);display:flex;gap:10px;padding:5px 10px;font-size:12px;font-variant-numeric:tabular-nums}
+#meter{position:fixed;top:calc(var(--t) + 40px);right:var(--r);font-size:11px;text-shadow:0 1px 2px #000}
+#hint,#toast{position:fixed;left:50%;transform:translateX(-50%);background:#17231ef2;border-radius:10px;padding:8px 13px;max-width:90vw;text-align:center;pointer-events:none}
+#hint{bottom:calc(var(--b) + 142px);width:max-content}#hint:empty{display:none}
+#toast{top:calc(var(--t) + 126px);width:max-content;opacity:0;transition:opacity .2s}#toast.show{opacity:1}
+#joy{position:fixed;left:calc(var(--l) + 4px);bottom:var(--b);width:124px;height:124px;border-radius:50%;background:#101a17b8;border:2px solid #ffffff60;touch-action:none}
+#knob{position:absolute;width:50px;height:50px;left:35px;top:35px;border-radius:50%;background:var(--accent);border:2px solid #fff;pointer-events:none}
+.actions{position:fixed;right:var(--r);bottom:var(--b);display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:min(300px,calc(100vw - 156px))}
+button{font:600 12px/1.25 system-ui,sans-serif;background:#26372d;color:#fff;border:1px solid #ffffff45;border-radius:11px;min-height:44px;padding:8px 10px;touch-action:manipulation;cursor:pointer}
+.actions button{min-height:59px;padding:4px 0;font-size:11px}.actions i{display:block;font-size:19px;line-height:1.3}
+button:active{background:#526b50}button:disabled{opacity:.45}button.on,#action.ready{background:#5d4c86;border-color:var(--accent)}button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#modal{display:none;position:fixed;inset:0;background:#000a;align-items:center;justify-content:center;padding:14px}#modal.show{display:flex}
+.dialog{width:min(430px,100%);max-height:88vh;max-height:88dvh;overflow:auto;touch-action:pan-y;background:#202b24;border:1px solid #ffffff40;border-radius:16px;padding:16px}
+.dialog h2{font-size:18px;margin:0 0 6px}.dialog p{color:#d6ddd0;margin:0 0 13px;white-space:pre-line}
+#mb{display:grid;grid-template-columns:1fr 1fr;gap:7px}#mb button{text-align:left;white-space:pre-line}#close{margin-top:10px;width:100%}
+@media(max-width:380px){.actions{gap:4px}.actions button{font-size:10px}.track{width:26px}}
+@media(max-height:480px){.actions{grid-template-columns:repeat(4,64px);width:auto}#hint{bottom:var(--b);max-width:30vw}#toast{top:var(--t);left:60%;max-width:36vw}}
+</style>
+</head>
+<body>
+<canvas id="world"></canvas>
+<div class="panel" id="needs"></div><div class="panel" id="clock"></div><div class="panel" id="inventory"></div><div id="meter"></div>
+<div id="hint" role="status"></div><div id="toast" role="status"></div>
+<div id="joy" aria-label="Joystick"><div id="knob"></div></div>
+<div class="actions">
+<button id="action"></button><button id="eat"><i>🍓</i>Comer</button><button id="drink"><i>💧</i>Beber</button><button id="care"><i>💜</i>Cuidar</button>
+<button id="craft"><i>🔨</i>Fabricar</button><button id="family"><i>🐾</i>Familia</button><button id="sleep"><i>🌙</i>Dormir</button><button id="settings"><i>⚙️</i>Ajustes</button>
+</div>
+<div id="modal"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mt"><h2 id="mt"></h2><p id="mp"></p><div id="mb"></div><button id="close">Cerrar</button></div></div>
+<script>
+(() => {
+'use strict';
+// ===== config.js =====
+// Valores de equilibrio y rendimiento. Todo lo ajustable vive aquí.
+const VERSION = 3;
+const MAP = 48;           // tamaño del mapa en losetas
+const HW = 30, HH = 15;   // media loseta en píxeles (isométrico 2:1)
+const MAX_CHILDREN = 7;
+const MAX_MEMORIES = 20;
+
+const MINUTES_PER_SECOND = 2.5; // un día dura unos 9,6 minutos reales
+const WAKE_UP = 480;            // 08:00
+
+// Cambio por segundo real. Hambre, sed, social y diversión: 100 = urgente. Energía: 100 = llena.
+const RATES = {
+  hunger: 0.03, thirst: 0.04, social: 0.03, fun: 0.03,
+  energyIdle: 0.004, energyMove: 0.03, rest: 0.8,
+};
+// Cambio por hora mientras el juego está cerrado o la familia duerme.
+const REST_HOUR = { hunger: 1.2, thirst: 1.5, social: 0.8 };
+const OFFLINE_MAX_HOURS = 8;
+const OFFLINE_CAP = 70;   // el tiempo fuera nunca deja una necesidad peor que esto
+
+const PLAYER_SPEED = 4.8;
+// Las nekomimis son más ágiles (velocidad, menos cansancio) y más fuertes (carga extra) que Otoosan.
+const NEKO = {
+  tsuki: { walk: 1.8, run: 6.4, tire: 0.6, strength: 2 },
+  yami: { walk: 2.1, run: 6.8, tire: 0.7, strength: 1 },
+  child: { walk: 1.6, run: 5.2, tire: 0.9, strength: 0 },
+};
+
+const AMOUNT = { tree: 3, stone: 2, berry: 2, grass: 3 };
+const SOLID = { tree: 0.35, stone: 0.35, berry: 0.38, fire: 0.45, shelter: 0.9 };
+const BODY = 0.25;        // radio de un personaje
+const RIVER_HALF = 0.65;
+
+const RECIPES = {
+  fire: { name: 'Fogata', cost: { wood: 4, stone: 2 }, done: 'Construiste una fogata.' },
+  shelter: { name: 'Refugio', cost: { wood: 8, fiber: 4 }, done: 'Construiste un refugio.' },
+  rope: { name: 'Cuerda', cost: { fiber: 3 }, done: 'Fabricaste una cuerda.' },
+};
+const ITEM_NAMES = { wood: 'madera', stone: 'piedra', fiber: 'fibra', berries: 'bayas', water: 'agua', fish: 'peces', rope: 'cuerda' };
+
+// ===== world.js =====
+// Geometría del mundo: río, obstáculos y movimiento con colisiones. Sin nada de pantalla.
+
+const RIVER = Array.from({ length: MAP }, (_, i) => ({ x: 6 + i * 0.65, y: 37 + Math.sin(i * 0.22) * 2.4 }));
+
+function nearestRiver(x, y) {
+  let best = { x: 0, y: 0, d: Infinity };
+  for (let i = 1; i < RIVER.length; i++) {
+    const a = RIVER[i - 1], b = RIVER[i], vx = b.x - a.x, vy = b.y - a.y;
+    const k = Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / (vx * vx + vy * vy)));
+    const px = a.x + vx * k, py = a.y + vy * k, d = Math.hypot(x - px, y - py);
+    if (d < best.d) best = { x: px, y: py, d };
+  }
+  return best;
+}
+
+// Mismo mapa que la 0.2 (misma semilla), sin los recursos que caían dentro del río o sobre el punto de inicio.
+function seedResources() {
+  const out = []; let seed = 91827;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 170; i++) {
+    const x = 2 + rnd() * (MAP - 4), y = 2 + rnd() * (MAP - 4), r = rnd();
+    const type = r < 0.42 ? 'tree' : r < 0.63 ? 'stone' : r < 0.83 ? 'berry' : 'grass';
+    if (nearestRiver(x, y).d < 1.2 || Math.hypot(x - 24, y - 24) < 1.2) continue;
+    out.push({ id: 'r' + i, x, y, type, amount: AMOUNT[type], max: AMOUNT[type] });
+  }
+  return out;
+}
+
+const resourceRadius = r => (r.type === 'berry' || r.amount > 0 ? SOLID[r.type] || 0 : 0);
+
+function* solidsNear(s, x, y, reach) {
+  for (const list of [s.resources, s.structures]) for (const o of list) {
+    if (Math.abs(o.x - x) > reach + 1 || Math.abs(o.y - y) > reach + 1) continue;
+    const r = list === s.resources ? resourceRadius(o) : SOLID[o.type] || 0;
+    if (r) yield { x: o.x, y: o.y, r };
+  }
+}
+
+function isFree(s, x, y, r = BODY) {
+  if (x < 1 || y < 1 || x > MAP - 1 || y > MAP - 1) return false;
+  if (nearestRiver(x, y).d < RIVER_HALF + r - 0.005) return false;
+  for (const o of solidsNear(s, x, y, r)) if (Math.hypot(o.x - x, o.y - y) < o.r + r - 0.005) return false;
+  return true;
+}
+
+// Mueve y desliza alrededor de los obstáculos. Devuelve la distancia recorrida de verdad.
+function walk(s, c, dx, dy, dist) {
+  const x0 = c.x, y0 = c.y, steps = Math.max(1, Math.ceil(dist / 0.2));
+  for (let n = 0; n < steps; n++) {
+    let x = c.x + dx * dist / steps, y = c.y + dy * dist / steps;
+    const push = (ox, oy, min) => {
+      const vx = x - ox, vy = y - oy, d = Math.hypot(vx, vy);
+      if (d >= min) return;
+      if (d < 1e-6) { x = ox + min; return; }
+      x = ox + vx / d * min; y = oy + vy / d * min;
+    };
+    for (let k = 0; k < 3; k++) {
+      for (const o of solidsNear(s, x, y, BODY)) push(o.x, o.y, o.r + BODY);
+      const w = nearestRiver(x, y); push(w.x, w.y, RIVER_HALF + BODY);
+      x = Math.max(1, Math.min(MAP - 1, x)); y = Math.max(1, Math.min(MAP - 1, y));
+    }
+    if (!isFree(s, x, y)) break;
+    c.x = x; c.y = y;
+  }
+  return Math.hypot(c.x - x0, c.y - y0);
+}
+
+// Punto libre más cercano: para colocar construcciones y para sacar a alguien de un obstáculo.
+function freeSpot(s, x, y, r = BODY, avoid = []) {
+  for (let d = 0; d <= 6; d += 0.25) for (let a = 0; a < (d ? 16 : 1); a++) {
+    const px = x + Math.cos(a * Math.PI / 8) * d, py = y + Math.sin(a * Math.PI / 8) * d;
+    if (isFree(s, px, py, r) && avoid.every(c => Math.hypot(c.x - px, c.y - py) > r + BODY + 0.1)) return { x: px, y: py };
+  }
+  return null;
+}
+
+const toScreen = (x, y) => ({ x: (x - y) * HW, y: (x + y) * HH });
+
+// Dirección del joystick (pantalla) -> dirección en el mundo, para que "arriba" sea arriba.
+function screenToWorldDir(sx, sy) {
+  const m = Math.min(1, Math.hypot(sx, sy));
+  if (m < 0.08) return { x: 0, y: 0, m: 0 };
+  const x = sx / HW + sy / HH, y = sy / HH - sx / HW, l = Math.hypot(x, y);
+  return { x: x / l, y: y / l, m };
+}
+
+// ===== state.js =====
+// Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
+
+const KEY = 'ftn_save', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
+
+const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false });
+
+const newState = (now = Date.now()) => ({
+  version: VERSION, day: 1, minute: 480, lastSeen: now,
+  player: { id: 'otoosan', name: 'Otoosan', x: 24, y: 24, needs: { hunger: 12, thirst: 15, energy: 90 } },
+  inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0 },
+  structures: [], children: [], familyEventLog: [],
+  twins: [
+    { id: 'tsuki', name: 'Tsuki', x: 26, y: 22, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, memories: [] },
+    { id: 'yami', name: 'Yami', x: 22, y: 25, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, memories: [] },
+  ],
+  resources: seedResources(),
+  settings: defaultSettings(),
+});
+
+function newChild(n, x, y, hair) {
+  return { id: 'child_' + n, name: 'Peque ' + n, x, y, hair, needs: { hunger: 20, thirst: 18, energy: 90, social: 25, fun: 35 },
+    personality: { independence: 0.35, social: 0.85, creativity: 0.6, affection: 0.9 }, memories: ['Llegó a la familia Nakamura'] };
+}
+
+const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const num = (v, def, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def);
+const list = v => (Array.isArray(v) ? v.filter(isObj) : []);
+const text = (v, def) => (typeof v === 'string' && v ? v.slice(0, 60) : def);
+
+function readPerson(raw, base) {
+  raw = isObj(raw) ? raw : {};
+  const from = isObj(raw.needs) ? raw.needs : raw; // en la 0.2 las necesidades de Otoosan iban sueltas
+  for (const k in base.needs) base.needs[k] = num(from[k], base.needs[k], 0, 100);
+  base.x = num(raw.x, base.x, 1, MAP - 1); base.y = num(raw.y, base.y, 1, MAP - 1);
+  if (base.memories && Array.isArray(raw.memories)) base.memories = raw.memories.filter(m => typeof m === 'string').slice(-MAX_MEMORIES);
+  return base;
+}
+
+// Convierte datos guardados en una partida válida, rellenando lo que falte. null = irrecuperable.
+function normalize(raw, now = Date.now()) {
+  if (!isObj(raw) || (raw.version !== 2 && raw.version !== VERSION)) return null;
+  const s = newState(now);
+  s.day = Math.floor(num(raw.day, 1, 1, 1e6)); s.minute = num(raw.minute, 480, 0, 1439.99);
+  s.lastSeen = num(raw.lastSeen, now, 0, now);
+  readPerson(raw.player, s.player);
+  s.twins.forEach(t => readPerson(list(raw.twins).find(o => o.id === t.id), t));
+  s.children = list(raw.children).slice(0, MAX_CHILDREN).map((c, i) => {
+    const copper = c.hair === 'copper' || /^#(c7|b7)/.test(c.hair);
+    const child = readPerson(c, newChild(i + 1, s.player.x, s.player.y, copper ? 'copper' : 'lavender'));
+    child.name = text(c.name, child.name);
+    return child;
+  });
+  if (isObj(raw.inventory)) for (const k in s.inventory) s.inventory[k] = Math.floor(num(raw.inventory[k], s.inventory[k], 0, 9999));
+  s.structures = list(raw.structures).filter(b => ['fire', 'shelter'].includes(b.type)).slice(0, 60)
+    .map(b => ({ type: b.type, x: num(b.x, 24, 1, MAP - 1), y: num(b.y, 24, 1, MAP - 1) }));
+  s.familyEventLog = list(raw.familyEventLog).slice(-50);
+  // La 0.2 guardaba los recursos completos; ahora solo la cantidad de los que cambiaron.
+  const amounts = raw.version === 2 ? Object.fromEntries(list(raw.resources).map(r => [r.id, r.amount])) : isObj(raw.amounts) ? raw.amounts : {};
+  for (const r of s.resources) r.amount = Math.floor(num(amounts[r.id], r.max, 0, r.max));
+  const o = isObj(raw.settings) ? raw.settings : {}, set = s.settings;
+  if ([30, 60].includes(o.fps)) set.fps = o.fps;
+  if ([1, 1.5, 2].includes(o.quality)) set.quality = o.quality;
+  if ([3, 5, 7].includes(o.visibleChildren)) set.visibleChildren = o.visibleChildren;
+  set.meter = o.meter === true;
+  // En la 0.2 se podía guardar estando dentro de un árbol o del río.
+  for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || { x: 24, y: 24 });
+  return s;
+}
+
+function serialize(s, now = Date.now()) {
+  const person = ({ id, name, x, y, hair, needs, memories }) => ({ id, name, x, y, hair, needs, memories });
+  return JSON.stringify({
+    version: VERSION, day: s.day, minute: s.minute, lastSeen: now, player: person(s.player), twins: s.twins.map(person),
+    children: s.children.map(person), inventory: s.inventory, structures: s.structures, familyEventLog: s.familyEventLog.slice(-50),
+    amounts: Object.fromEntries(s.resources.filter(r => r.amount !== r.max).map(r => [r.id, r.amount])), settings: s.settings,
+  });
+}
+
+function save(store, s, now = Date.now()) {
+  try {
+    const before = store.getItem(KEY);
+    if (before) store.setItem(BACKUP, before);
+    store.setItem(KEY, serialize(s, now));
+    return true;
+  } catch { return false; }
+}
+
+// status: new | ok | migrated | backup | lost | nostorage
+function load(store, now = Date.now()) {
+  const read = key => { const t = store.getItem(key); if (!t) return { t }; try { return { t, s: normalize(JSON.parse(t), now) }; } catch { return { t }; } };
+  try {
+    const main = read(KEY);
+    if (main.s) return { state: main.s, status: 'ok' };
+    if (main.t) { store.setItem(BROKEN, main.t); store.removeItem(KEY); } // se aparta sin borrarla
+    const back = read(BACKUP);
+    if (back.s) return { state: back.s, status: 'backup' };
+    const old = main.t ? {} : read(OLD_KEY);
+    if (old.s) return { state: old.s, status: 'migrated' };
+    return { state: newState(now), status: main.t || back.t || old.t ? 'lost' : 'new' };
+  } catch { return { state: newState(now), status: 'nostorage' }; }
+}
+
+// ===== sim.js =====
+// Reglas del juego: tiempo, necesidades, acciones y autonomía. Sin nada de pantalla.
+
+const clamp = v => Math.max(0, Math.min(100, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const add = (c, need, v) => { c.needs[need] = clamp(c.needs[need] + v); };
+const traits = c => NEKO[c.id] || NEKO.child;
+const everyone = s => [s.player, ...s.twins, ...s.children];
+const isCritical = c => c.needs.hunger >= 90 || c.needs.thirst >= 90 || c.needs.energy <= 10;
+
+function advanceClock(s, minutes) {
+  s.minute += minutes;
+  while (s.minute >= 1440) {
+    s.minute -= 1440; s.day++;
+    for (const r of s.resources) if (r.type === 'berry' || r.type === 'grass') r.amount = r.max; // rebrotan cada día
+  }
+}
+
+function restHours(s, hours, cap, energy) {
+  for (const c of everyone(s)) {
+    for (const k in REST_HOUR) if (k in c.needs && c.needs[k] < cap) c.needs[k] = Math.min(cap, c.needs[k] + hours * REST_HOUR[k]);
+    add(c, 'energy', energy);
+  }
+}
+
+function applyOffline(s, now = Date.now()) {
+  const hours = Math.max(0, Math.min(OFFLINE_MAX_HOURS, (now - s.lastSeen) / 3600000));
+  s.lastSeen = now;
+  if (hours <= 0) return 0;
+  advanceClock(s, hours * 60);
+  restHours(s, hours, OFFLINE_CAP, hours * 5);
+  return hours;
+}
+
+// Dormir normal: avanza hasta las 08:00 y recupera energía. Nunca genera descendencia.
+function sleep(s) {
+  const minutes = s.minute < WAKE_UP ? WAKE_UP - s.minute : 1440 - s.minute + WAKE_UP;
+  advanceClock(s, minutes);
+  restHours(s, minutes / 60, 100, 100);
+  for (const c of [...s.twins, ...s.children]) c.act = null;
+}
+
+// ---------- Acciones de Otoosan ----------
+function nearbyTarget(s) {
+  const p = s.player; let best = null;
+  for (const r of s.resources) { if (r.amount <= 0) continue; const d = dist(r, p); if (d < 1.9 && (!best || d < best.d)) best = { kind: r.type, r, d }; }
+  const w = nearestRiver(p.x, p.y).d;
+  return w < 1.8 && (!best || w - 0.5 < best.d) ? { kind: 'water', d: w } : best;
+}
+
+function gather(s) {
+  const t = nearbyTarget(s);
+  if (!t) return 'Acércate a un árbol, piedra, arbusto, hierba o al río.';
+  if (t.kind === 'water') { s.inventory.water++; return 'Llenaste un recipiente con agua.'; }
+  const key = { tree: 'wood', stone: 'stone', berry: 'berries', grass: 'fiber' }[t.kind];
+  let n = t.kind === 'tree' ? 2 : 1, helped = '';
+  if (t.kind === 'tree' || t.kind === 'stone') { // la fuerza nekomimi: si una gemela está cerca, carga más
+    const h = s.twins.filter(c => dist(c, s.player) < 3.5 && c.needs.energy > 25 && c.act?.kind !== 'rest').sort((a, b) => traits(b).strength - traits(a).strength)[0];
+    if (h) { n += traits(h).strength; add(h, 'energy', -1); add(h, 'social', -4); helped = ` ${h.name} te ayudó a cargar.`; }
+  }
+  s.inventory[key] += n; t.r.amount--;
+  return `+${n} ${ITEM_NAMES[key]}.${helped}`;
+}
+
+function eat(s, c) {
+  if (s.inventory.berries < 1) return 'No tienes bayas. Búscalas en los arbustos.';
+  if (c.needs.hunger < 3) return `${c.name} no tiene hambre.`;
+  s.inventory.berries--; add(c, 'hunger', -25);
+  return c === s.player ? 'Comiste unas bayas.' : `Le diste bayas a ${c.name}.`;
+}
+
+function drink(s, c) {
+  if (c.needs.thirst < 3) return `${c.name} no tiene sed.`;
+  if (c === s.player && nearestRiver(c.x, c.y).d < 1.8) { add(c, 'thirst', -60); return 'Bebiste agua del río.'; }
+  if (s.inventory.water < 1) return 'No tienes agua. Llénala en el río.';
+  s.inventory.water--; add(c, 'thirst', -40);
+  return c === s.player ? 'Bebiste agua.' : `${c.name} bebió agua.`;
+}
+
+function care(s) {
+  const c = [...s.twins, ...s.children].sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
+  if (dist(c, s.player) > 3) return 'Acércate a alguien de la familia.';
+  add(c, 'social', -22); add(c, 'fun', -8);
+  c.memories.push('Momento cariñoso con Otoosan'); c.memories = c.memories.slice(-MAX_MEMORIES);
+  return { tsuki: 'Tsuki se queda a tu lado, algo más relajada.', yami: 'Yami te abraza emocionada.' }[c.id] || `${c.name} sonríe contenta.`;
+}
+
+const costText = id => Object.entries(RECIPES[id].cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ');
+const canCraft = (s, id) => Object.entries(RECIPES[id].cost).every(([k, n]) => s.inventory[k] >= n);
+
+function craft(s, id) {
+  if (!canCraft(s, id)) return `Faltan materiales: ${costText(id)}.`;
+  if (SOLID[id]) {
+    const spot = freeSpot(s, s.player.x + 1, s.player.y + 1, SOLID[id] + 0.1, everyone(s));
+    if (!spot) return 'Aquí no hay espacio. Busca un claro.';
+    s.structures.push({ type: id, ...spot });
+  } else s.inventory[id]++;
+  for (const [k, n] of Object.entries(RECIPES[id].cost)) s.inventory[k] -= n;
+  return RECIPES[id].done;
+}
+
+// Evento explícito de prueba. El evento definitivo se diseña en la fase de familia.
+function familyEvent(s, rng = Math.random) {
+  if (s.children.length >= MAX_CHILDREN) return `La familia ya tiene ${MAX_CHILDREN} hijas, el máximo.`;
+  const n = s.children.length + 1, at = freeSpot(s, s.player.x + 1, s.player.y, undefined, everyone(s)) || s.player;
+  s.children.push(newChild(n, at.x, at.y, rng() < 0.5 ? 'lavender' : 'copper'));
+  s.familyEventLog.push({ day: s.day, child_id: 'child_' + n, type: 'birth_event' });
+  return '¡Una nueva integrante llegó a la familia!';
+}
+
+// ---------- Autonomía ----------
+const LABEL = {
+  drink: 'Va al río a beber', eat: 'Busca bayas', rest: 'Descansando', otoosan: 'Buscando a Otoosan',
+  sister: 'Buscando a su hermana', explore: 'Explorando', observe: 'Observando el bosque', play: 'Jugando',
+};
+const activity = c => (c.act ? (c.act.kind === 'otoosan' && c.act.there ? 'Con Otoosan' : c.act.kind === 'sister' && c.act.there ? 'Con su hermana' : LABEL[c.act.kind]) : 'Pensando');
+function mood(c) {
+  const n = c.needs;
+  return n.thirst > 75 ? 'Sedienta' : n.hunger > 75 ? 'Hambrienta' : n.energy < 20 ? 'Cansada' : n.social > 75 ? 'Necesita compañía' : n.fun > 75 ? 'Aburrida' : 'Bien';
+}
+
+function urgentAct(s, c, level) {
+  const n = c.needs;
+  if (n.thirst > level && !(c.dry > 0)) { const w = nearestRiver(c.x, c.y); return { kind: 'drink', x: w.x, y: w.y, reach: 1.3, time: 2 }; }
+  if (n.hunger > level) {
+    let best = null;
+    for (const r of s.resources) if (r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && (!best || dist(r, c) < dist(best, c))) best = r;
+    if (best) return { kind: 'eat', id: best.id, x: best.x, y: best.y, reach: 1.1, time: 2 };
+  }
+  return null;
+}
+
+function decide(s, c, rng) {
+  const urgent = urgentAct(s, c, 60); if (urgent) return urgent;
+  const n = c.needs, p = c.personality, child = c.id.startsWith('child');
+  if (n.energy < 25) return { kind: 'rest', x: c.x, y: c.y, reach: 9, time: 999 };
+  const options = [
+    ['otoosan', 0.15 + p.social * n.social / 50 + (child ? 0.5 : 0)],
+    ['sister', child ? 0 : 0.1 + p.social * n.social / 90],
+    [child ? 'play' : 'explore', 0.2 + p.creativity * n.fun / 90],
+    ['observe', p.independence * 0.5],
+    ['rest', n.energy < 50 ? 0.7 : 0],
+  ];
+  let k = rng() * options.reduce((a, o) => a + o[1], 0), kind = options[0][0];
+  for (const o of options) { kind = o[0]; if ((k -= o[1]) <= 0) break; }
+  const time = 6 + rng() * 8;
+  if (kind === 'otoosan') return { kind, follow: 'player', reach: 1.6 + rng() * 0.8, time: time + 6 };
+  if (kind === 'sister') return { kind, follow: 'sister', reach: 1.2, time };
+  if (kind === 'rest') return { kind, x: c.x, y: c.y, reach: 9, time: 999 };
+  if (kind === 'observe') return { kind, x: c.x, y: c.y, reach: 9, time };
+  const home = child ? s.player : s.structures[0] || { x: 24, y: 24 }, far = child ? 3 : 7;
+  const at = freeSpot(s, home.x + (rng() * 2 - 1) * far, home.y + (rng() * 2 - 1) * far) || home;
+  return { kind, x: at.x, y: at.y, reach: 0.5, time: time / 2 };
+}
+
+function finish(s, c) {
+  const a = c.act;
+  if (a.kind === 'drink') add(c, 'thirst', -100);
+  if (a.kind === 'eat') { const r = s.resources.find(o => o.id === a.id); if (r?.amount > 0) { r.amount--; add(c, 'hunger', -45); } }
+  c.act = null;
+}
+
+// Se ejecuta unas 3 veces por segundo por personaje, no en cada cuadro.
+function think(s, c, dt, rng) {
+  c.dry = Math.max(0, (c.dry || 0) - dt);
+  const calm = c.act && c.act.kind !== 'drink' && c.act.kind !== 'eat';
+  if (calm) { const u = urgentAct(s, c, c.act.kind === 'rest' ? 85 : 60); if (u) c.act = u; }
+  if (!c.act) { c.act = decide(s, c, rng); c.act.best = Infinity; c.act.stuck = 0; }
+  const a = c.act;
+  if (a.follow) { const o = a.follow === 'player' ? s.player : s.twins.find(t => t !== c); a.x = o.x; a.y = o.y; }
+  const d = dist(a, c);
+  a.there = d <= a.reach + (a.there ? 0.8 : 0); // margen para no arrancar y parar sin cesar
+  if (a.there) {
+    a.time -= dt; a.stuck = 0; a.best = Infinity;
+    if (a.kind === 'rest') { add(c, 'energy', RATES.rest * dt); if (c.needs.energy >= 90) a.time = 0; }
+    if (a.kind === 'otoosan' || a.kind === 'sister') add(c, 'social', -1.2 * dt);
+    if (a.kind === 'explore' || a.kind === 'play' || a.kind === 'sister') add(c, 'fun', -2 * dt);
+    if (a.time <= 0) finish(s, c);
+    return;
+  }
+  // Si sigue a alguien, basta con que se mueva; si va a un punto fijo, tiene que acercarse.
+  const advancing = a.follow ? a.from && dist(a.from, c) > 0.15 : d < a.best - 0.15;
+  a.stuck = advancing ? 0 : a.stuck + dt; a.from = { x: c.x, y: c.y }; if (d < a.best - 0.15) a.best = d;
+  if (a.stuck > 2.5) { // sin rutas todavía (Fase B): si no avanza, cambia de plan
+    if (a.kind === 'eat') c.avoid = a.id;
+    if (a.kind === 'drink') c.dry = 6;
+    c.act = { kind: 'observe', x: c.x, y: c.y, reach: 9, time: 2, best: Infinity, stuck: 0 };
+  }
+}
+
+function updateFamily(s, c, dt, rng, visible) {
+  const n = c.needs, t = traits(c);
+  add(c, 'hunger', RATES.hunger * dt); add(c, 'thirst', RATES.thirst * dt); add(c, 'social', RATES.social * dt); add(c, 'fun', RATES.fun * dt);
+  c.clock = (c.clock ?? rng() * 0.35) + dt; // desfase inicial: no piensan todas a la vez
+  if (c.clock >= 0.35) { think(s, c, c.clock, rng); c.clock = 0; }
+  const a = c.act; c.moving = false;
+  if (!a || a.there) { if (a?.kind !== 'rest') add(c, 'energy', -RATES.energyIdle * dt); return; }
+  const dx = a.x - c.x, dy = a.y - c.y, d = Math.hypot(dx, dy);
+  if (d <= a.reach) return;
+  const run = (d > 5 || a.kind === 'drink' || a.kind === 'eat') && n.energy > 10;
+  const step = Math.min(d, (run ? t.run : t.walk) * dt);
+  const done = walk(s, c, dx / d, dy / d, step);
+  c.moving = visible && done > step * 0.2; c.face = { x: dx, y: dy };
+  add(c, 'energy', -RATES.energyMove * t.tire * dt);
+}
+
+// Las que no caben en pantalla existen solo como datos: necesidades sin movimiento ni decisiones.
+function updateHidden(c, dt) {
+  for (const k of ['hunger', 'thirst']) if (c.needs[k] < 60) add(c, k, RATES[k] * dt);
+}
+
+function tick(s, input, dt, rng = Math.random) {
+  const p = s.player, dir = screenToWorldDir(input.x, input.y);
+  advanceClock(s, dt * MINUTES_PER_SECOND);
+  p.moving = false;
+  if (dir.m) {
+    const step = PLAYER_SPEED * dir.m * (isCritical(p) ? 0.6 : 1) * dt;
+    p.moving = walk(s, p, dir.x, dir.y, step) > step * 0.2; p.face = dir;
+  }
+  add(p, 'hunger', RATES.hunger * dt); add(p, 'thirst', RATES.thirst * dt);
+  add(p, 'energy', -(p.moving ? RATES.energyMove : RATES.energyIdle) * dt);
+  const shown = s.children.slice(0, s.settings.visibleChildren), family = [...s.twins, ...shown];
+  for (const c of family) updateFamily(s, c, dt, rng, true);
+  for (const c of s.children.slice(shown.length)) updateHidden(c, dt);
+  for (let i = 0; i < family.length; i++) { // espacio personal: que no se encimen
+    const a = family[i];
+    for (const b of [p, ...family.slice(i + 1)]) {
+      const d = dist(a, b), room = 1;
+      if (d >= room || d < 1e-3) continue;
+      const k = Math.min(1.2 * dt, (room - d) / 2), x = (a.x - b.x) / d, y = (a.y - b.y) / d;
+      walk(s, a, x, y, k); if (b !== p) walk(s, b, -x, -y, k); // a Otoosan nadie lo empuja
+    }
+  }
+}
+
+// ===== render.js =====
+// Dibujo en Canvas. Todo se pinta una vez en lienzos ocultos y luego solo se copia: menos trabajo, menos calor.
+// El arte es provisional; en las fases B y C estos sprites se sustituyen por PNG sin tocar las reglas.
+
+const LOOKS = {
+  otoosan: { hair: '#2b2830', shade: '#1d1b22', eye: '#4a3a33', cloth: '#30384c', trim: '#55617d' },
+  lavender: { hair: '#b9a2e2', shade: '#9179bf', eye: '#3c9a58', cloth: '#2c2836', trim: '#b9a2e2', accent: '#26222e', cat: true },
+  copper: { hair: '#bb5a36', shade: '#8f3f25', eye: '#3c9a58', cloth: '#2f282c', trim: '#c9714c', accent: '#8f3f25', cat: true, long: true },
+};
+const PAD = 40;
+
+function createRenderer(canvas) {
+  const cx = canvas.getContext('2d', { alpha: false });
+  let W = 0, H = 0, D = 1, sprites = new Map(), ground = null;
+  const cam = { x: null, y: null };
+
+  function resize(quality) {
+    const d = Math.min(window.devicePixelRatio || 1, quality);
+    if (d !== D) sprites = new Map();
+    D = d; W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * D); canvas.height = Math.round(H * D);
+  }
+
+  function sprite(key, w, h, ax, ay, paint) {
+    let s = sprites.get(key);
+    if (!s) {
+      if (sprites.size > 300) sprites = new Map();
+      const c = document.createElement('canvas'); c.width = Math.ceil(w * D); c.height = Math.ceil(h * D);
+      const g = c.getContext('2d'); g.scale(D, D); g.translate(ax, ay); g.lineCap = g.lineJoin = 'round'; paint(g);
+      s = { c, w, h, ax, ay }; sprites.set(key, s);
+    }
+    return s;
+  }
+  const put = (s, x, y) => cx.drawImage(s.c, x - s.ax, y - s.ay, s.w, s.h);
+
+  function paintGround() {
+    const c = document.createElement('canvas'); c.width = MAP * HW * 2 + PAD * 2; c.height = MAP * HH * 2 + PAD * 2;
+    const g = c.getContext('2d', { alpha: false });
+    g.fillStyle = '#2f4a34'; g.fillRect(0, 0, c.width, c.height);
+    g.setTransform(HW, HH, -HW, HH, MAP * HW + PAD, PAD); // a partir de aquí se dibuja en losetas
+    const tones = ['#5f8052', '#618354', '#5c7d50', '#638656'];
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) { g.fillStyle = tones[(x * 7 + y * 13 + x * y) % 4]; g.fillRect(x, y, 1.03, 1.03); }
+    g.lineCap = g.lineJoin = 'round';
+    for (const [w, color] of [[RIVER_HALF * 2 + 0.5, '#8a8a64'], [RIVER_HALF * 2, '#4f8fa3'], [RIVER_HALF, '#5fa3b5']]) {
+      g.beginPath(); RIVER.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.lineWidth = w; g.strokeStyle = color; g.stroke();
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    return c;
+  }
+
+  const blob = (g, color, x, y, rx, ry = rx, a = 0) => { g.fillStyle = color; g.beginPath(); g.ellipse(x, y, rx, ry, a, 0, 7); g.fill(); };
+  const poly = (g, color, ...p) => { g.fillStyle = color; g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.closePath(); g.fill(); };
+
+  const PROPS = {
+    tree: [80, 100, 40, 88, g => { blob(g, '#0003', 0, 0, 18, 8); g.fillStyle = '#5b4632'; g.fillRect(-5, -30, 10, 31); blob(g, '#2f5c3b', 0, -48, 27, 25); blob(g, '#3d7047', -8, -56, 19, 17); blob(g, '#4f8553', -11, -62, 10, 8); }],
+    stump: [40, 30, 20, 20, g => { blob(g, '#0003', 0, 1, 12, 6); g.fillStyle = '#5b4632'; g.fillRect(-8, -9, 16, 10); blob(g, '#5b4632', 0, 1, 8, 4); blob(g, '#c3a071', 0, -9, 8, 4); }],
+    stone: [50, 40, 25, 28, g => { blob(g, '#0003', 0, 1, 18, 7); poly(g, '#7f857d', -16, 0, -12, -13, 0, -18, 13, -12, 16, 0, 6, 5, -8, 5); poly(g, '#a5aaa0', -12, -13, 0, -18, 13, -12, 2, -7); }],
+    berry: [56, 50, 28, 36, g => bush(g, true)],
+    bush: [56, 50, 28, 36, g => bush(g, false)],
+    grass: [30, 34, 15, 28, g => { g.strokeStyle = '#a9c17f'; g.lineWidth = 2.5; for (const x of [-9, -4, 1, 6, 10]) { g.beginPath(); g.moveTo(x / 3, 0); g.quadraticCurveTo(x / 2, -10, x, -18 + Math.abs(x)); g.stroke(); } }],
+    fire: [60, 60, 30, 42, g => { blob(g, '#0003', 0, 2, 22, 10); for (let i = 0; i < 9; i++) blob(g, '#8b8f88', Math.cos(i * 0.7) * 17, Math.sin(i * 0.7) * 8, 5, 4); g.strokeStyle = '#5b4632'; g.lineWidth = 5; g.beginPath(); g.moveTo(-9, 2); g.lineTo(8, -5); g.moveTo(9, 2); g.lineTo(-8, -5); g.stroke(); poly(g, '#d9813c', -9, -3, -4, -20, 0, -14, 4, -28, 10, -3); poly(g, '#f2cf84', -4, -3, 1, -15, 5, -3); }],
+    shelter: [130, 110, 65, 82, g => { blob(g, '#0003', 0, 4, 54, 24); poly(g, '#3b3026', -34, 14, -10, -56, 14, 26); poly(g, '#5c7d45', -10, -56, 14, 26, 52, 4, 26, -66); poly(g, '#6d9152', -10, -56, 2, -15, 39, -31, 26, -66); g.strokeStyle = '#7d6044'; g.lineWidth = 5; g.beginPath(); g.moveTo(-36, 16); g.lineTo(-7, -64); g.moveTo(16, 28); g.lineTo(-13, -64); g.stroke(); }],
+  };
+  function bush(g, berries) {
+    blob(g, '#0003', 0, 1, 20, 8); blob(g, '#375f38', 0, -11, 19, 15); blob(g, '#467545', -5, -16, 12, 9);
+    if (berries) for (const [x, y] of [[-9, -8], [0, -16], [9, -11], [2, -5], [-4, -21]]) blob(g, '#c0465f', x, y, 3);
+  }
+  const prop = name => { const [w, h, ax, ay, paint] = PROPS[name]; return sprite('p' + name, w, h, ax, ay, paint); };
+
+  // Personaje provisional. pose: 0 quieta, 1 y 2 caminar, 3 sentada.
+  function person(look, back, pose) {
+    return sprite(`c${look}${back}${pose}`, 72, 84, 36, 74, g => {
+      const L = LOOKS[look], sit = pose === 3, y = sit ? 9 : pose === 0 ? 0 : -1, swing = pose === 1 ? 3 : pose === 2 ? -3 : 0;
+      const tail = () => {
+        if (!L.cat) return;
+        const path = () => { g.beginPath(); g.moveTo(5, -18 + y); g.bezierCurveTo(16, -10 + y, 25, -16 + y, 23 + swing / 2, -31 + y); };
+        path(); g.lineWidth = 6; g.strokeStyle = L.hair; g.stroke();
+        g.beginPath(); g.moveTo(23.3 + swing / 2, -27 + y); g.lineTo(23 + swing / 2, -31 + y); g.strokeStyle = L.accent; g.stroke();
+      };
+      blob(g, '#0004', 0, 0, 14, 6);
+      if (!back) tail();
+      if (L.long && !back) { blob(g, L.shade, 0, -31 + y, 14, 18); }
+      g.lineWidth = 6; g.strokeStyle = '#1f1d26'; g.beginPath();
+      if (sit) { g.moveTo(-4, -5); g.lineTo(-10, -1); g.moveTo(4, -5); g.lineTo(10, -1); } else { g.moveTo(-4, -15); g.lineTo(-4 + swing, -2); g.moveTo(4, -15); g.lineTo(4 - swing, -2); }
+      g.stroke();
+      g.fillStyle = L.cloth; g.beginPath(); g.roundRect(-9, -33 + y, 18, 21, 6); g.fill();
+      g.lineWidth = 5; g.strokeStyle = L.cloth; g.beginPath(); g.moveTo(-8, -29 + y); g.lineTo(-12 - swing / 2, -18 + y); g.moveTo(8, -29 + y); g.lineTo(12 - swing / 2, -18 + y); g.stroke();
+      blob(g, '#f1d9c8', -12 - swing / 2, -16 + y, 2.4); blob(g, '#f1d9c8', 12 - swing / 2, -16 + y, 2.4);
+      if (!back) { g.lineWidth = 1.5; g.strokeStyle = L.trim; g.beginPath(); g.moveTo(0, -31 + y); g.lineTo(0, -14 + y); g.stroke(); }
+      const hy = -43 + y;
+      if (L.cat) for (const k of [-1, 1]) { // orejas: parte del cuerpo, del color del cabello
+        poly(g, L.hair, 3 * k, hy - 9, 13 * k, hy - 21, 13 * k, hy - 3); poly(g, '#e6b3ab', 6.5 * k, hy - 9, 11.3 * k, hy - 16, 11.3 * k, hy - 5);
+        poly(g, L.accent, 10.8 * k, hy - 18.4, 13 * k, hy - 21, 13 * k, hy - 14.5);
+      }
+      blob(g, L.shade, 0, hy + 1, 13, L.cat ? 14 : 12);
+      if (back) {
+        blob(g, L.hair, 0, hy, 13, 13);
+        if (L.long) { g.fillStyle = L.hair; g.beginPath(); g.roundRect(-13, hy, 26, 28, 9); g.fill(); g.strokeStyle = L.shade; g.lineWidth = 1.5; for (const x of [-5, 1, 6]) { g.beginPath(); g.moveTo(x, hy + 4); g.lineTo(x, hy + 24); g.stroke(); } }
+        else if (L.cat) { g.fillStyle = L.hair; g.beginPath(); g.roundRect(-13, hy, 26, 13, 5); g.fill(); }
+        tail(); return;
+      }
+      blob(g, '#f1d9c8', 0, hy + 2, 10, 10);
+      if (sit) { g.strokeStyle = L.eye; g.lineWidth = 1.6; g.beginPath(); g.arc(-4.3, hy + 2.5, 2.2, 0.2, 2.9); g.moveTo(6.4, hy + 3); g.arc(4.3, hy + 2.5, 2.2, 0.2, 2.9); g.stroke(); }
+      else for (const k of [-1, 1]) { blob(g, L.eye, 4.3 * k, hy + 3, 2, 2.8); blob(g, '#fff', 4.3 * k - 0.7, hy + 2, 0.7); }
+      g.fillStyle = L.hair; g.beginPath(); g.arc(0, hy, 13, Math.PI, 0); g.lineTo(11, hy + 1); g.lineTo(7, hy - 3); g.lineTo(3, hy); g.lineTo(-2, hy - 4); g.lineTo(-6, hy); g.lineTo(-11, hy + 1); g.closePath(); g.fill();
+      if (L.cat) for (const k of [-1, 1]) { g.fillStyle = L.hair; g.beginPath(); g.roundRect(k < 0 ? -13.5 : 9, hy - 2, 4.5, L.long ? 30 : 13, 2.2); g.fill(); }
+    });
+  }
+
+  const label = (text, size, bold) => sprite(`t${size}${bold}${text}`, text.length * size * 0.72 + 12, size + 8, (text.length * size * 0.72 + 12) / 2, size + 2, g => {
+    g.font = `${bold ? 700 : 500} ${size}px system-ui,sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#17231e'; g.strokeText(text, 0, 0); g.fillStyle = '#fff'; g.fillText(text, 0, 0);
+  });
+
+  function draw(s, dt, time) {
+    const p = s.player, k = cam.x === null ? 1 : 1 - Math.exp(-dt * 9);
+    cam.x = cam.x === null ? p.x : cam.x + (p.x - cam.x) * k; cam.y = cam.y === null ? p.y : cam.y + (p.y - cam.y) * k;
+    const c0 = toScreen(cam.x, cam.y), ox = W / 2 - c0.x, oy = H * 0.52 - c0.y;
+    const at = o => { const q = toScreen(o.x, o.y); return { x: q.x + ox, y: q.y + oy }; };
+    ground ||= paintGround();
+    cx.setTransform(D, 0, 0, D, 0, 0);
+    cx.fillStyle = '#2f4a34'; cx.fillRect(0, 0, W, H);
+    cx.drawImage(ground, ox - MAP * HW - PAD, oy - PAD);
+
+    const items = [], pp = at(p);
+    const seen = q => q.x > -70 && q.x < W + 70 && q.y > -40 && q.y < H + 100;
+    for (const r of s.resources) {
+      const name = r.amount > 0 ? r.type : r.type === 'tree' ? 'stump' : r.type === 'berry' ? 'bush' : null;
+      const q = at(r); if (name && seen(q)) items.push({ z: r.x + r.y, q, name });
+    }
+    for (const b of s.structures) { const q = at(b); if (seen(q)) items.push({ z: b.x + b.y, q, name: b.type }); }
+    const people = [p, ...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
+    for (const c of people) { const q = at(c); if (seen(q)) items.push({ z: c.x + c.y, q, c }); }
+    items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
+
+    const pz = p.x + p.y;
+    for (const { z, q, name, c } of items) {
+      if (name) {
+        const hides = (name === 'tree' || name === 'shelter') && z > pz && Math.abs(q.x - pp.x) < 34 && q.y - pp.y < 80;
+        if (hides) cx.globalAlpha = 0.45;
+        put(prop(name), q.x, q.y); cx.globalAlpha = 1; continue;
+      }
+      const child = c.id.startsWith('child'), look = c.hair || 'otoosan', f = c.face || { x: 1, y: 1 };
+      const sx = f.x - f.y, back = f.x + f.y < -0.25 * Math.hypot(f.x, f.y);
+      const pose = c.act?.kind === 'rest' && c.act.there ? 3 : c.moving ? 1 + (Math.floor(time * 7) % 2) : 0;
+      const size = child ? 0.66 : 1;
+      cx.save(); cx.translate(q.x, q.y); cx.scale(sx < 0 ? -size : size, size); put(person(look, back, pose), 0, 0); cx.restore();
+    }
+    // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
+    const far = c => Math.hypot(c.x - p.x, c.y - p.y);
+    const near = people.filter(c => c.id.startsWith('child') && far(c) < 3).sort((a, b) => far(a) - far(b))[0];
+    for (const { q, c } of items) if (c) {
+      const child = c.id.startsWith('child');
+      if (child && c !== near) continue;
+      put(label(c.name, child ? 10 : 11, true), q.x, q.y - (child ? 46 : 68));
+      if (c !== p && !child && !(c.act?.follow && c.act.there)) put(label(activity(c), 9, false), q.x, q.y + 16);
+    }
+  }
+
+  return { resize, draw, recenter: () => { cam.x = null; } };
+}
+
+// ===== main.js =====
+// Arranque, controles, interfaz y bucle principal.
+
+const $ = id => document.getElementById(id);
+const store = { // en algunos navegadores el solo hecho de tocar localStorage lanza un error
+  getItem: k => window.localStorage.getItem(k), setItem: (k, v) => window.localStorage.setItem(k, v), removeItem: k => window.localStorage.removeItem(k),
+};
+let { state: s, status } = load(store);
+let canSave = status !== 'nostorage';
+applyOffline(s);
+const view = createRenderer($('world'));
+const resize = () => { view.resize(s.settings.quality); view.draw(s, 0, 0); };
+
+// ---------- Avisos y ventanas ----------
+let toastTimer;
+function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2400); }
+const paused = () => $('modal').classList.contains('show');
+function close() { $('modal').classList.remove('show'); hud(true); }
+function modal(title, text, options = []) {
+  $('mt').textContent = title; $('mp').textContent = text;
+  $('mb').replaceChildren(...options.map(o => {
+    const b = document.createElement('button'); b.textContent = o.label; b.disabled = !!o.off; b.classList.toggle('on', !!o.on);
+    b.onclick = () => { close(); o.fn(); hud(true); }; // cerrar primero: así una opción puede abrir otra ventana
+    return b;
+  }));
+  $('modal').classList.add('show'); $('close').focus({ preventScroll: true });
+}
+function persist(manual) {
+  const ok = save(store, s);
+  if (manual) toast(ok ? 'Partida guardada.' : 'Este navegador no permite guardar la partida.');
+  else if (!ok && canSave) toast('No se pudo guardar la partida.');
+  canSave = ok;
+}
+
+// ---------- Panel superior ----------
+const ICONS = { wood: '🪵', stone: '🪨', fiber: '🌿', berries: '🍓', water: '💧', rope: '🪢', fish: '🐟' };
+const TARGET = { tree: ['🪓', 'Talar'], stone: ['🪨', 'Piedra'], berry: ['🍓', 'Bayas'], grass: ['🌿', 'Fibra'], water: ['💧', 'Agua'] };
+const last = {};
+const put = (id, html) => { if (last[id] !== html) { last[id] = html; $(id).innerHTML = html; } }; // solo textos propios, nunca datos guardados
+function bar(icon, name, v, high) { // high = 100 es bueno (energía)
+  const bad = high ? 100 - v : v, n = Math.round(v);
+  return `<span class="need" role="img" aria-label="${name} ${n}"><i>${icon}</i><span class="track"><span class="fill ${bad > 85 ? 'bad' : bad > 65 ? 'warn' : ''}" style="width:${n}%"></span></span></span>`;
+}
+function hud(force) {
+  if (force) for (const k in last) delete last[k];
+  const h = Math.floor(s.minute / 60), m = Math.floor(s.minute % 60 / 10) * 10;
+  put('clock', `<b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  put('needs', [s.player, ...s.twins].map(c => `<b>${c.name}</b>${bar('🍖', 'Hambre', c.needs.hunger)}${bar('💧', 'Sed', c.needs.thirst)}${bar('⚡', 'Energía', c.needs.energy, true)}`).join(''));
+  put('inventory', Object.entries(ICONS).filter(([k]) => k !== 'fish' || s.inventory.fish).map(([k, i]) => `<span>${i} ${s.inventory[k]}</span>`).join(''));
+  const t = nearbyTarget(s), [icon, name] = t ? TARGET[t.kind] : ['✋', 'Recoger'];
+  put('action', `<i>${icon}</i>${name}`); $('action').classList.toggle('ready', !!t);
+  const p = s.player.needs;
+  put('hint', !isCritical(s.player) ? '' : p.thirst >= 90 ? 'Tienes mucha sed: caminas más lento. Bebe en el río.' : p.hunger >= 90 ? 'Tienes mucha hambre: caminas más lento. Come bayas.' : 'Estás sin fuerzas: caminas más lento. Duerme un poco.');
+}
+
+// ---------- Botones ----------
+const say = fn => () => { toast(fn()); hud(true); };
+$('action').onclick = say(() => gather(s));
+$('eat').onclick = say(() => eat(s, s.player));
+$('drink').onclick = say(() => drink(s, s.player));
+$('care').onclick = say(() => care(s));
+$('craft').onclick = () => modal('Fabricar', 'Lo construido aparece en el espacio libre más cercano.', Object.keys(RECIPES).map(id => ({
+  label: `${RECIPES[id].name}\n${costText(id)}`, off: !canCraft(s, id), fn: () => { toast(craft(s, id)); persist(); },
+})));
+$('family').onclick = $('needs').onclick = () => {
+  const all = [...s.twins, ...s.children];
+  modal('Familia', all.map(c => `${c.name}: ${mood(c)}. ${activity(c)}.\nHambre ${Math.round(c.needs.hunger)} · Sed ${Math.round(c.needs.thirst)} · Energía ${Math.round(c.needs.energy)} · Compañía ${Math.round(100 - c.needs.social)} · Diversión ${Math.round(100 - c.needs.fun)}`).join('\n\n'), [
+    ...all.flatMap(c => [
+      { label: `Dar bayas a ${c.name}`, off: s.inventory.berries < 1, fn: () => toast(eat(s, c)) },
+      { label: `Dar agua a ${c.name}`, off: s.inventory.water < 1, fn: () => toast(drink(s, c)) },
+    ]),
+    { label: `Evento familiar (prueba)\n${s.children.length} de ${MAX_CHILDREN} hijas`, off: s.children.length >= MAX_CHILDREN, fn: askEvent },
+  ]);
+};
+const askEvent = () => modal('Evento familiar', 'Es opcional y solo ocurre si lo confirmas aquí. Esta versión de prueba añade una niña a la familia.', [
+  { label: 'Sí, ampliar la familia', fn: () => { toast(familyEvent(s)); persist(); } }]);
+$('sleep').onclick = () => modal('Dormir', 'La familia descansa hasta las 08:00. Recuperan energía, pero despiertan con algo de hambre y sed.', [
+  { label: 'Dormir', fn: () => { sleep(s); persist(); toast(`Día ${s.day}. La familia descansó.`); } }]);
+function settings() {
+  const o = s.settings, pick = (key, value, label) => ({ label, on: o[key] === value, fn: () => { o[key] = value; resize(); persist(); settings(); } });
+  modal('Ajustes', canSave ? 'Si el teléfono se calienta, usa 30 FPS y calidad baja.' : 'Este navegador no permite guardar: la partida se perderá al cerrar.', [
+    pick('fps', 30, '30 FPS (fresco)'), pick('fps', 60, '60 FPS (fluido)'),
+    pick('quality', 1, 'Calidad baja'), pick('quality', 1.5, 'Calidad media'), pick('quality', 2, 'Calidad alta'),
+    pick('visibleChildren', 3, 'Mostrar 3 hijas'), pick('visibleChildren', 5, 'Mostrar 5 hijas'), pick('visibleChildren', 7, 'Mostrar 7 hijas'),
+    pick('meter', !o.meter, o.meter ? 'Ocultar medidor' : 'Mostrar medidor'),
+    { label: 'Guardar ahora', fn: () => persist(true) },
+    { label: 'Nueva partida', fn: () => modal('¿Empezar de cero?', 'Se borrará la partida actual. No se puede deshacer.', [{ label: 'Borrar y empezar', fn: () => {
+      const keep = s.settings; s = newState(); s.settings = keep; view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
+    } }]) },
+  ]);
+}
+$('settings').onclick = settings;
+$('close').onclick = close;
+$('modal').onclick = e => { if (e.target === $('modal')) close(); };
+
+// ---------- Joystick y teclado ----------
+const joy = { x: 0, y: 0 }, keys = new Set();
+let finger = null;
+const stick = $('joy');
+function moveJoy(e) {
+  const r = stick.getBoundingClientRect(), max = r.width * 0.33;
+  let x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; const l = Math.hypot(x, y);
+  if (l > max) { x *= max / l; y *= max / l; }
+  joy.x = x / max; joy.y = y / max; $('knob').style.transform = `translate(${x}px,${y}px)`;
+}
+function stopJoy() { finger = null; joy.x = joy.y = 0; $('knob').style.transform = ''; }
+stick.onpointerdown = e => { if (finger !== null) return; finger = e.pointerId; stick.setPointerCapture(finger); moveJoy(e); };
+stick.onpointermove = e => { if (e.pointerId === finger) moveJoy(e); };
+stick.onpointerup = stick.onpointercancel = stick.onlostpointercapture = e => { if (e.pointerId === finger) stopJoy(); };
+addEventListener('keydown', e => { if (e.key === 'Escape') close(); keys.add(e.key.toLowerCase()); });
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => { keys.clear(); stopJoy(); });
+addEventListener('contextmenu', e => e.preventDefault());
+const down = (a, b) => (keys.has(a) || keys.has(b) ? 1 : 0);
+const input = () => ({ x: joy.x + down('d', 'arrowright') - down('a', 'arrowleft'), y: joy.y + down('s', 'arrowdown') - down('w', 'arrowup') });
+
+// ---------- Bucle ----------
+let frame = 0, before = 0, time = 0, hudAt = 0, saveAt = 30, count = 0, cost = 0, meterAt = 0;
+function loop(now) {
+  frame = requestAnimationFrame(loop);
+  const gap = now - before;
+  if (gap < 1000 / s.settings.fps - 4) return; // límite de FPS: el teléfono descansa entre cuadros
+  before = now;
+  if (paused()) return;
+  const t0 = performance.now(), dt = Math.min(0.1, gap / 1000);
+  time += dt; tick(s, input(), dt); view.draw(s, dt, time);
+  if (time > hudAt) { hudAt = time + 0.4; hud(); }
+  if (time > saveAt) { saveAt = time + 30; persist(); }
+  cost += performance.now() - t0; count++;
+  if (now - meterAt > 1000) {
+    $('meter').textContent = s.settings.meter ? `${Math.round(count * 1000 / (now - meterAt))} FPS · ${(cost / count).toFixed(1)} ms` : '';
+    meterAt = now; count = cost = 0;
+  }
+}
+function start() { if (!frame && !document.hidden) { before = meterAt = performance.now(); count = cost = 0; frame = requestAnimationFrame(loop); } }
+function stop() { cancelAnimationFrame(frame); frame = 0; keys.clear(); stopJoy(); }
+document.addEventListener('visibilitychange', () => { // al salir: guardar y parar del todo; al volver: ponerse al día
+  if (document.hidden) { s.lastSeen = Date.now(); persist(); stop(); } else { applyOffline(s); hud(true); start(); }
+});
+addEventListener('pagehide', () => { s.lastSeen = Date.now(); persist(); });
+addEventListener('pageshow', start);
+addEventListener('resize', resize);
+
+resize(); hud(); start();
+toast({ new: 'Explora, reúne recursos y cuida a tu familia.', ok: 'Bienvenido de vuelta.', migrated: 'Partida de la versión 0.2 recuperada.', backup: 'La partida estaba dañada. Se recuperó la copia anterior.',
+  lost: 'La partida guardada estaba dañada. Empiezas una nueva.', nostorage: 'Este navegador no permite guardar la partida.' }[status]);
+window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize }; // para pruebas
+})();
+</script>
+</body></html>

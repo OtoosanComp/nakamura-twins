@@ -1,0 +1,24 @@
+# Family Time Nakamura
+
+Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni conexión.
+
+- `index.html`: el juego completo en un solo archivo. **Se genera; no se edita a mano.**
+- `src/`: código. `config.js` (equilibrio), `world.js` (mapa y colisiones), `state.js` (guardado), `sim.js` (reglas y autonomía), `render.js` (dibujo), `main.js` (interfaz y bucle), `plantilla.html`.
+- `original/`: prototipo 0.2 sin modificar.
+
+```
+node juego/construir.mjs               # genera index.html
+node --test juego/pruebas/logica.test.js
+node juego/pruebas/navegador.cjs       # necesita Playwright
+```
+
+## Decisiones aprobadas
+- 2.5D. La lógica no depende del dibujo, así que el arte se puede cambiar sin tocar las reglas.
+- Tsuki: bob lavanda. Yami: cabello largo cobrizo. Ojos verdes; orejas y cola del color del cabello, con detalles oscuros.
+- Tsuki y Yami son adultas independientes, sin parentesco con Otoosan, más ágiles y fuertes que él (`NEKO` en `config.js`).
+- Máximo 7 hijas. Dormir nunca genera descendencia; solo el evento familiar explícito.
+- Romance opcional entre adultos con fundido a negro, sin contenido sexual. Va en la fase de familia.
+
+## Estado
+Fase A (estabilización) terminada. El arte y el evento familiar son provisionales.
+Falta: rutas reales entre obstáculos (Fase B), sprites (C), rutinas y ayuda autónoma (D), herramientas, almacén y cocina (E), romance, crecimiento y tareas de las hijas (F).
