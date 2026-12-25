@@ -166,7 +166,7 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
       }));
     },
     async 'sonido: empieza con el primer toque, suena lo que pasa y se calla al salir o al apagarlo'(open) {
-      const p = await open(), state = () => S(p, () => FTN.sound.context?.state), heard = () => S(p, () => FTN.heard.splice(0)); await clear(p); await S(p, () => { FTN.heard = []; }); assert.equal(await state(), undefined, 'antes de tocar no hace nada');
+      const p = await open(), state = () => S(p, () => FTN.sound.context?.state), heard = () => S(p, () => FTN.heard.splice(0).filter(n => !n.startsWith('song:'))); await clear(p); await S(p, () => { FTN.heard = []; }); assert.equal(await state(), undefined, 'antes de tocar no hace nada');
       await p.tap('#zoom'); await p.waitForFunction(() => FTN.sound.context?.state === 'running' && FTN.sound.ready === 43); // 38 efectos y 5 sonidos continuos: todos se pudieron abrir
       await S(p, () => { const x = FTN.sound.context, a = x.createAnalyser(); a.fftSize = 32768; FTN.sound.output.fx.connect(a); FTN.sound.output.bed.connect(a); FTN.loud = () => { const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((t, v) => t + v * v, 0) / d.length); }; });
       await p.waitForFunction(() => FTN.sound.loops.day > 0.5 && FTN.loud() > 0.0005); await S(p, () => { const s = FTN.state; s.resources = [...s.resources, { id: 'p', type: 'tree', look: 'oak1', x: s.player.x + 1, y: s.player.y, amount: 1, max: 1 }]; }); await p.waitForTimeout(500); await heard();
