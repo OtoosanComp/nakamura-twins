@@ -13,12 +13,13 @@ SR = 48000
 # Efectos: qué tomas se usan (varias = se alternan) y, si hace falta, desde y hasta qué segundo.
 FX = {
     'chop': [3], 'fall': [(1, .5, 2.2)], 'mine': [2, 1, 3], 'pick': [1, 3], 'water': [1, 3], 'hammer': [2, 3, 1], 'place': [3], 'built': [1], 'remove': [2],
-    'stepGrass': [2, 1], 'stepWood': [(3, 0, .3), (1, 0, .3)], 'eat': [1], 'drink': [(1, 0, .4), (2, .2, .7)], 'cook': [2], 'cast': [1], 'bite': [1], 'catch': [1],
+    'stepGrass': [2, 1], 'stepWood': [(3, 0, .3), (1, 0, .3)], 'stepDirt': [1, 2], 'stepStone': [1, 2], 'stepSand': [2, 1], 'swim': [1, 2], 'splash': [1], 'flop': [2, 1],
+    'eat': [1], 'drink': [(1, 0, .4), (2, .2, .7)], 'cook': [2], 'cast': [1], 'bite': [1], 'catch': [1],
     'nya': [2, 3, 1], 'giggle': [1, 2, 3], 'hearts': [4], 'arrive': [1], 'open': [2], 'tap': [(1, 0, .19)], 'no': [2], 'goal': [3],
     'doorOpen': [(2, .2, .75)], 'doorShut': [(2, 1.22, 1.95)],
     'chicken': [(1, 0, .92), 3], 'cow': [1, 2], 'sheep': [2, 1], 'pig': [2, 3], 'rooster': [3],
 }
-BRIGHT = {'stepWood': 14, 'cow': 5, 'no': 5}  # dB de más arriba de 350 Hz: muy graves para la bocina de un teléfono
+BRIGHT = {'stepWood': 14, 'stepStone': 10, 'stepDirt': 5, 'flop': 9, 'cow': 5, 'no': 5}  # dB de más arriba de 350 Hz: muy graves para la bocina de un teléfono
 # Sonidos continuos: toma, corte de graves en Hz, realce de agudos en dB y, si el soplo de fondo tapa lo demás, desde qué Hz se conserva entero y cuántos dB se baja el resto.
 LOOPS = {'day': (4, 250, 3, (2000, 15)), 'night': (1, 250, 3, (3400, 18)), 'river': (1, 120, 0, None), 'fire': (3, 150, 3, None), 'purr': (3, 70, 8, None)}
 LOUD, PEAK, CROSS, EDGE = -17, -1.2, .7, .15  # volumen parejo, tope, cruce entre el final y el inicio, y margen a los lados (segundos)

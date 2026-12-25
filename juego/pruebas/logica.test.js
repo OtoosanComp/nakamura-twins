@@ -26,7 +26,7 @@ test('nadie atraviesa árboles, río ni límites', () => {
   const s = newState(), r = rng();
   for (let i = 0; i < 400; i++) {
     const a = r() * 6.28, input = { x: Math.cos(a), y: Math.sin(a) };
-    for (let k = 0; k < 40; k++) { tick(s, input, 0.033, r); assert.ok(inside(s, s.player), `Otoosan en ${s.player.x},${s.player.y}`); for (const c of s.twins) assert.ok(inside(s, c), c.name); }
+    for (let k = 0; k < 40; k++) { tick(s, input, 0.033, r); assert.ok(inside(s, s.player), `Otoosan en ${s.player.x},${s.player.y}`); for (const c of s.twins) assert.ok(c.swim || inside(s, c), c.name); }
   }
 });
 

@@ -4,7 +4,7 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
 
 - `index.html`: el juego completo en un solo archivo. **Se genera; no se edita a mano.**
 - `src/`: código, en este orden de dependencias:
-  - Reglas, sin nada de pantalla: `config.js` (equilibrio y catálogo de construcciones), `world.js` (mapa, senderos, colisiones, paredes y rutas), `camp.js` (momentos del día, pedidos, planos, troncos y tareas), `build.js` (piezas, cuartos de un trazo, quitar, mover y deshacer), `farm.js` (huerto, cocina, pesca, animales y metas), `state.js` (guardado), `names.js` (nombres y teclado), `talk.js` (qué dice cada quien y cuándo), `bond.js` (cariño, juego con la pluma y mimos), `duo.js` (abrazo, beso y baile), `doors.js` (puertas que abren y cierran), `sim.js` (necesidades y autonomía).
+  - Reglas, sin nada de pantalla: `config.js` (equilibrio y catálogo de construcciones), `world.js` (mapa, senderos, colisiones, paredes y rutas), `camp.js` (momentos del día, pedidos, planos, troncos y tareas), `build.js` (piezas, cuartos de un trazo, quitar, mover y deshacer), `farm.js` (huerto, cocina, pesca, animales y metas), `state.js` (guardado), `names.js` (nombres y teclado), `talk.js` (qué dice cada quien y cuándo), `bond.js` (cariño, juego con la pluma y mimos), `duo.js` (abrazo, caricia en la cabeza, beso y baile), `swim.js` (nadar en el lago), `doors.js` (puertas que abren y cierran), `sim.js` (necesidades y autonomía).
   - Pantalla: `scenery.js` (adornos), `plan.js` (dibujo del modo construir), `render.js` (dibujo y cámara), `builder.js` (controles del modo construir), `sound.js` (qué suena y qué tan fuerte), `main.js` (interfaz y bucle), `plantilla.html`.
 - Arte ya recortado. Se genera con los programas de `arte/`; si llega una hoja nueva, se vuelve a correr el suyo:
   - `src/atlas.js`: bosque, con `arte/recortar.py`.
@@ -26,8 +26,13 @@ node juego/pruebas/navegador.cjs [capturas] [nombre]  # pantalla: necesita Playw
 - Cámara cercana en vez de primera persona (`ZOOM` en `render.js`): botón de lupa o pellizco.
 - Tsuki: bob lavanda. Yami: cabello largo cobrizo. Ojos verdes; orejas y cola del color del cabello, con detalles oscuros.
 - Tsuki y Yami son adultas independientes, sin parentesco con Otoosan, más ágiles y fuertes que él (`NEKO` en `config.js`).
-- Máximo 7 hijas. Dormir nunca genera descendencia: una hija llega solo si se elige, dos veces, durante los mimos con Tsuki o Yami, con 80 de cariño (`CHILD_BOND`). No hay menú para eso.
-- Mimos en la cama grande: tapados, con corazones, «nya~» y fundido a negro. Solo entre adultos, sin contenido sexual y sin minijuego. Ella puede decir que no, y no es momento si una hija duerme en el cuarto.
+- Máximo 7 hijas. Dormir nunca genera descendencia: una hija llega solo si se elige, dos veces, durante los mimos, con 80 de cariño (`CHILD_BOND`). Tiene una sola mamá: si están las dos, se elige quién. No hay menú para eso.
+- Mimos en la cama grande, con Tsuki, con Yami o con las dos: tapados, con corazones, «nya~» y fundido a negro. Solo entre adultos, sin contenido sexual y sin minijuego. De la hoja de la cama no se usan los cuadros de la manta que se mueve. Cada una puede decir que no; no es momento si una hija duerme en el cuarto, y mientras duran nadie más entra (`keepOut` en `bond.js`).
+- Dar cariño cansa y da hambre y sed (`EFFORT`): poco un abrazo, bastante los mimos y casi el doble con las dos. Sin fuerzas solo quedan los abrazos.
+- A veces un abrazo termina en una caricia en la cabeza (`PAT_ODDS`). Cuenta como el mismo abrazo.
+- Hijas en dos etapas, niña y joven (`GROW_DAYS`), sin bebés ni cunas: las cunas guardadas se vuelven camitas. Cada una nace con una forma de ser distinta (`NATURES`): qué atención prefiere, qué quehaceres busca y qué tan lejos juega. Ya jóvenes siguen siendo hijas: ayudan más, pero nunca entran en el romance (`isChild`).
+- Nadar es solo para los tres adultos y solo en el lago. El traje de baño se usa ahí y se cambian al alejarse. Las hijas juegan en la orilla con su ropa de siempre.
+- Las pisadas suenan según el suelo (`groundSound`): pasto, sendero, piedra, arena o tablas.
 - El cariño sube con la atención del día: abrazo, jugar con la pluma de la caña y pescado fresco (`CARE`). Cada vez da menos en el mismo día; con las tres hay premio.
 - Los nombres se escriben con un teclado propio: el del teléfono obligaba a girar la pantalla.
 - Mecánicas al estilo Family Time y Stardew Valley con la vista 2.5D. Cada momento del día la familia pide algo: agua, comida o camas.
@@ -47,6 +52,6 @@ node juego/pruebas/navegador.cjs [capturas] [nombre]  # pantalla: necesita Playw
 ## Estado
 Fases A (estabilización) y B (mundo natural) terminadas.
 Campamento: pedidos, día y noche, planos, troncos y acarreo en familia. Granja: huerto, cocina, pesca, animales de corral y del bosque, y metas.
-Fase C (personajes): Otoosan completo. A las gemelas les faltan las poses de trabajo (brazos al frente, martillar, agacharse, sentarse, dormir y saludar) y a las hijas las suyas (brazos al frente, sentarse, dormir, saltar, beber y comer).
-Familia: nombres, cariño diario, juego, mimos y llegada de las hijas. Voces, música, puertas, gemelas al nacer y cariño de dos, con los dibujos actuales. Falta: arte de poses en pareja, citas, crecimiento y personalidad de las hijas.
+Fase C (personajes): Otoosan completo. Tsuki, Yami y las hijas con sus poses de trabajo, descanso y juego. Las jóvenes usan los dibujos de niña, un poco más altas.
+Familia: nombres, cariño diario, juego, mimos y llegada de las hijas. Voces, música, puertas, gemelas al nacer, cariño de dos, crecimiento, personalidad y nado. Falta: arte de poses en pareja, arte propio de las jóvenes y citas.
 El bosque es siempre el mismo (azar repetible); la partida solo guarda los recursos que cambiaron. Si cambia la generación, hay que subir `VERSION` y migrar.

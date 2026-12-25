@@ -1,5 +1,5 @@
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
-import { VERSION, MAP, HOME, SOLID, CARE, BUILDS, BEASTS, TRUST, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
+import { VERSION, MAP, HOME, SOLID, CARE, NATURES, GROW_DAYS, BUILDS, BEASTS, TRUST, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
 import { seedResources, isFree, freeSpot, findRoute } from './world.js';
 import { TURNS, settledInventory, needsLeft, snap, tidy } from './camp.js';
 import { newBeast, checkGoals } from './farm.js';
@@ -22,9 +22,11 @@ export const newState = (now = Date.now()) => ({
   settings: defaultSettings(),
 });
 
-export function newChild(n, x, y, hair) {
-  return { id: 'child_' + n, name: 'Peque ' + n, x, y, hair, needs: { hunger: 20, thirst: 18, energy: 90, social: 25, fun: 35 },
-    personality: { independence: 0.35, social: 0.85, creativity: 0.6, affection: 0.9 }, bond: 70, today: {}, memories: ['Llegó a la familia Nakamura'] };
+// Cada hija nace con una forma de ser distinta a la de sus hermanas.
+export function pickNature(s, rng = Math.random) { const free = Object.keys(NATURES).filter(k => s.children.every(c => c.nature !== k)); return free[Math.floor(rng() * free.length)]; }
+export function newChild(n, x, y, hair, born = 1, nature = Object.keys(NATURES)[n - 1]) { // born: el día que llegó. grown: ya es joven
+  return { id: 'child_' + n, nature, born, grown: false, name: 'Peque ' + n, x, y, hair, needs: { hunger: 20, thirst: 18, energy: 90, social: 25, fun: 35 },
+    personality: { ...NATURES[nature].traits }, bond: 70, today: {}, memories: ['Llegó a la familia Nakamura'] };
 }
 
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -52,17 +54,19 @@ export function normalize(raw, now = Date.now()) {
   s.lastSeen = num(raw.lastSeen, now, 0, now);
   readPerson(raw.player, s.player, shift);
   s.twins.forEach(t => readPerson(list(raw.twins).find(o => o.id === t.id), t, shift));
+  const used = new Set(list(raw.children).map(c => c.nature)), spare = Object.keys(NATURES).filter(k => !used.has(k)); // en partidas anteriores a la 0.11 no tenían forma de ser
   s.children = list(raw.children).slice(0, MAX_CHILDREN).map((c, i) => {
     const copper = c.hair === 'copper' || /^#(c7|b7)/.test(c.hair);
-    const child = readPerson(c, newChild(i + 1, s.player.x, s.player.y, copper ? 'copper' : 'lavender'), shift);
-    child.name = text(c.name, child.name);
+    const came = list(raw.familyEventLog).find(e => e.child_id === c.id)?.day, born = Math.floor(num(c.born, num(came, s.day, 1, s.day), 1, s.day)), nature = Object.hasOwn(NATURES, c.nature) ? c.nature : spare.shift();
+    const child = readPerson(c, newChild(i + 1, s.player.x, s.player.y, copper ? 'copper' : 'lavender', born, nature), shift);
+    child.name = text(c.name, child.name); child.grown = c.grown === true || s.day - born >= GROW_DAYS;
     return child;
   });
   if (isObj(raw.inventory)) for (const k in s.inventory) s.inventory[k] = Math.floor(num(raw.inventory[k], s.inventory[k], 0, 9999));
   s.familyEventLog = list(raw.familyEventLog).slice(-50);
   const amounts = isObj(raw.amounts) ? raw.amounts : {}; // solo se guardan los recursos que cambiaron
   for (const r of s.resources) r.amount = Math.floor(num(amounts[r.id], r.max, -1, r.max));
-  for (const b of list(raw.structures).filter(b => Object.hasOwn(BUILDS, b.type)).slice(0, MAX_BUILDS)) {
+  for (const b of list(raw.structures).map(b => (b.type === 'cradle' ? { ...b, type: 'cot' } : b)).filter(b => Object.hasOwn(BUILDS, b.type)).slice(0, MAX_BUILDS)) {
     const at = { x: num(b.x, HOME.x - shift, 1, MAP - 1) + shift, y: num(b.y, HOME.y - shift, 1, MAP - 1) + shift };
     const spot = shift ? freeSpot(s, at.x, at.y, SOLID[b.type]) : at; // el bosque nuevo puede tener algo ahí
     if (!spot) continue;
@@ -83,7 +87,7 @@ export function normalize(raw, now = Date.now()) {
     b.home = { x: at(a.home, 'x', b.x), y: at(a.home, 'y', b.y) }; b.trust = farm ? Math.floor(num(a.trust, 0, 0, TRUST)) : 0;
     b.tame = farm && a.tame === true && s.animals.filter(o => o.tame).length < MAX_FARM; b.follow = b.tame && a.follow === true; b.days = Math.floor(num(a.days, 0, 0, 9)); b.ready = b.tame && a.ready === true; s.animals.push(b);
   });
-  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame', 'attention', 'toy', 'cozy']) if (raw.done[k] === true) s.done[k] = true;
+  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame', 'attention', 'toy', 'cozy', 'swim', 'pat']) if (raw.done[k] === true) s.done[k] = true;
   if (isObj(raw.order) && ['morning', 'afternoon', 'night'].includes(raw.order.phase) && Array.isArray(raw.order.left)) {
     s.order = { phase: raw.order.phase, kind: { morning: 'water', afternoon: 'food', night: 'bed' }[raw.order.phase], left: raw.order.left.filter(id => [...s.twins, ...s.children].some(c => c.id === id)) };
   }
@@ -102,7 +106,7 @@ export function normalize(raw, now = Date.now()) {
 }
 
 export function serialize(s, now = Date.now()) {
-  const person = ({ id, name, x, y, hair, needs, bond, today, memories }) => ({ id, name, x, y, hair, needs, bond, ...(today && Object.keys(today).length ? { today } : {}), memories });
+  const person = ({ id, name, x, y, hair, needs, bond, today, memories, nature, born, grown, swim }) => ({ id, name, x: swim ? swim.shore.x : x, y: swim ? swim.shore.y : y, hair, needs, bond, ...(nature ? { nature, born, grown } : {}), ...(today && Object.keys(today).length ? { today } : {}), memories });
   const cm = v => Math.round(v * 100) / 100;
   const animals = s.animals.filter(a => a.kind !== 'fox').map(({ kind, x, y, home, trust, tame, follow, days, ready }) => ({ kind, x: cm(x), y: cm(y), ...(trust || tame ? { trust, tame, follow, days, ready, home: { x: cm(home.x), y: cm(home.y) } } : {}) }));
   return JSON.stringify({

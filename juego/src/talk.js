@@ -14,7 +14,7 @@ export const SOUNDS_LIKE = { nya: 'nya~', nyaa: 'nyaaa~', nyaAsk: '¿nya?', purr
 export const SAY = {
   hi: [['nya', 'nyaa'], ['papa', 'nya'], 'hi', 'hi'], thirst: [['water'], ['water'], 'thirst', 'thirst'], hunger: [['food'], ['hungry', 'food'], 'hunger', 'hunger'], sleepy: [['yawn'], ['yawn'], 'sleepy', 'sleepy'],
   thanks: [['nyaa', 'giggle'], ['yay', 'giggle'], 'thanks', 'thanks'], fish: [['nya', 'food'], ['yay', 'food'], 'fish', 'fish'], hug: [['purr', 'nyaa', 'loveNya'], ['papa', 'giggle', 'nya'], 'hug', 'hug'], kiss: [['loveNya', 'nyaa', 'purr'], null, 'love'],
-  dance: [['giggle', 'nya'], ['yay', 'giggle'], 'dance', 'again'], play: [['nyaAsk', 'nya'], ['yay', 'nya'], 'play', 'play'], got: [['nya', 'giggle'], ['yay', 'giggle'], 'got', 'got'], built: [['nya'], ['yay'], 'built', 'built'],
+  pat: [['purr', 'nyaa'], ['giggle', 'nya', 'papa']], dance: [['giggle', 'nya'], ['yay', 'giggle'], 'dance', 'again'], play: [['nyaAsk', 'nya'], ['yay', 'nya'], 'play', 'play'], got: [['nya', 'giggle'], ['yay', 'giggle'], 'got', 'got'], built: [['nya'], ['yay'], 'built', 'built'],
   angry: [['hmpf'], ['hmpf'], 'angry', 'angry'], night: [['yawn', 'nyaa'], ['yawn'], 'night', 'night'], alone: [['nyaAsk', 'nya'], ['papa', 'nyaAsk'], 'alone', 'alone'], born: [['nyaa'], ['yay'], 'born', 'born'], smell: [['food'], ['food'], 'smell', 'smell'],
   nya: [['nya', 'nyaa', 'giggle'], ['giggle', 'nya', 'yay']], cozy: [['purr', 'nyaa', 'giggle', 'loveNya'], null], mama: [null, ['mama']], hen: [null, ['nyaAsk'], null, 'hen'],
 };
@@ -27,7 +27,7 @@ export function speak(s, c, moment, { rng = Math.random, phrase = PHRASE } = {})
   const kid = isChild(c), who = voiceOf(c), row = SAY[moment], short = row[kid ? 1 : 0], long = row[kid ? 3 : 2], v = s.voice; if (v.busy > 0 || !(short || long)) return null;
   const full = long && s.settings.talk && !(v.said[who + long] > v.t - AGAIN) && (!short || rng() < phrase), line = full ? long : short && (short[Math.floor(rng() * short.length)]); if (!line) return null;
   const text = wordsOf(who, line), life = full ? 1.4 + text.length * 0.05 : 0; if (full) v.said[who + long] = v.t;
-  v.busy = full ? 1 + text.length * 0.055 : LENGTH[line] || 0.8; v.quiet = 0; pop(s, c, full ? 'say' : 'word', text, life); cue(s, 'voice', c, { who, line, full: !!full, tone: kid ? s.children.indexOf(c) : 0 });
+  v.busy = full ? 1 + text.length * 0.055 : LENGTH[line] || 0.8; v.quiet = 0; pop(s, c, full ? 'say' : 'word', text, life); cue(s, 'voice', c, { who, line, full: !!full, tone: kid ? s.children.indexOf(c) : 0, grown: !!c.grown });
   return line;
 }
 

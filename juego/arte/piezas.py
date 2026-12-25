@@ -1,7 +1,7 @@
 """Recorta construcción, objetos, animales y caminos, y genera src/kit.js (una sola imagen WebP + coordenadas).
 
-Uso: python3 juego/arte/piezas.py construccion.png objetos.png animales.png caminos.png [vista_previa.png]
-Necesita Pillow, numpy y scipy. Las cuatro hojas son de 4 columnas x 6 filas, con celdas de 432x384.
+Uso: python3 juego/arte/piezas.py construccion.png objetos.png animales.png caminos.png cama.webp hijas_poses.png otoosan_herramientas.png pasto.png [vista_previa.png]
+Necesita Pillow, numpy y scipy. Las hojas son de 4 columnas x 6 filas, con celdas de 432x384; la de la cama, de 4x4 con celdas de 512, y la del pasto es una sola loseta grande.
 Una pieza de la hoja equivale a 2x2 losetas del juego: por eso paredes y cercas se cortan en tramos de una loseta.
 """
 import base64, io, json, pathlib, sys
@@ -16,7 +16,8 @@ def load(path):
     px = np.array(Image.open(path).convert('RGBA')).astype(np.float32)
     px[..., 3] = np.clip((px[..., 3] - 60) / 150, 0, 1) * 255  # quita el halo borroso
     return px
-con, obj, ani, cam = map(load, sys.argv[1:5])
+con, obj, ani, cam, beds, kids, tools = map(load, sys.argv[1:8])
+lawn = np.array(Image.open(sys.argv[8]).convert('RGBA')).astype(np.float32); GREEN = np.array([108, 143, 62], np.float32)  # el verde liso del pasto
 cell = lambda sheet, row, col: sheet[row * 384:(row + 1) * 384, col * 432:(col + 1) * 432].copy()
 pic = lambda a: Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), 'RGBA')
 pieces = {}  # nombre: (imagen, apoyo x, apoyo y)
@@ -84,24 +85,33 @@ roof()
 # ---------- Muebles ----------
 K = 120 / 372  # la loseta de la hoja mide 372 px y ocupa 2x2 losetas del juego
 keep('floor', cell(con, 0, 0), K, K, 216, 191)
-bed = cell(con, 1, 2)
-def three_pillows(bed):
-    """La lámina trae dos almohadas y ahí duermen tres: se estrecha la primera y se pone tres veces."""
-    shape = lambda pts: np.array(ImageDraw.Draw(m := Image.new('L', (432, 384))).polygon([tuple(q) for q in pts], fill=255) or m) > 0
-    one = shape([(72, 155), (129, 125), (134, 124), (140, 128), (141, 135), (169, 163), (166, 168), (105, 198), (100, 192), (88, 186), (78, 171)]); two = shape([(142, 121), (200, 96), (206, 99), (233, 137), (171, 164), (146, 138)])
-    pillow = bed.copy(); pillow[~one, 3] = 0; old = ndimage.binary_dilation(one | two, iterations=2); Y, X = np.mgrid[0:384, 0:432].astype(np.float32); join = 184 - (X - 62) * .5  # donde el colchón toca la cabecera
-    wood = np.array([112, 74, 44]) + (np.sin((Y + X * .5) * .9) * 7)[..., None]; cloth = np.array([206, 186, 155]) + np.zeros((384, 432, 1)); fill = old & (X > 64) & (X < 226); bed = bed.copy()
-    bed[fill, :3] = np.where((Y < join)[..., None], wood, cloth)[fill]
-    for cx, cy in [(196, 121), (158, 140), (120, 159)]:  # de atrás hacia delante
-        dx, dy = X - cx, Y - cy; along, deep = (dx - 2 * dy) / 4, (dx + 2 * dy) / 4; along = along / .74  # a lo largo de la cabecera se estrecha; a lo hondo queda igual
-        p = sample(pillow, 120.5 + 2 * (along + deep), 161 + (deep - along)); k = p[..., 3:] / 255; bed[..., :3] = bed[..., :3] * (1 - k) + p[..., :3] * k
-    front = np.array(only(cell(con, 1, 2), [(103, 197), (125, 186), (150, 176), (200, 150), (236, 133), (262, 130), (300, 160), (250, 256), (218, 304), (100, 243)])); k = front[..., 3:] / 255; bed[..., :3] = bed[..., :3] * (1 - k) + front[..., :3] * k; return bed
-bed = three_pillows(bed); keep('bed', bed, .345, .345, 216, 264)
-keep('bedTop', only(bed, [(103, 197), (125, 186), (150, 176), (200, 150), (236, 133), (262, 130), (286, 139), (320, 160), (352, 178), (366, 186), (366, 200), (250, 256), (236, 247), (222, 250), (218, 304), (150, 272), (124, 258), (100, 243)]), .345, .345, 216, 264)
-cot = cell(obj, 5, 2); keep('cot', cot, .215, .215, 216, 260)
-keep('cotTop', only(cot, [(172, 146), (190, 134), (206, 135), (250, 153), (296, 172), (314, 182), (316, 224), (290, 236), (204, 278), (202, 236), (172, 236), (86, 196), (100, 183), (140, 158)]), .215, .215, 216, 260)
-cradle = cell(con, 1, 3); keep('cradle', cradle, .25, .25, 216, 257)
-keep('cradleTop', only(cradle, [(202, 196), (322, 143), (345, 120), (345, 250), (180, 322), (180, 190)]), .25, .25, 216, 257)
+# Cama grande: una vacía y, aparte, cada quien ya acostado (dormido y riendo) con sus manos sobre la manta. Se ponen encima de la vacía en cualquier combinación.
+bunk = lambda row, col: beds[row * 512:(row + 1) * 512, col * 512:(col + 1) * 512].copy()
+BED = .28; keep('bed', bunk(0, 0), BED, BED, 256, 379)
+LYING = {
+    'otoosan': [[(150, 196), (150, 178), (163, 158), (188, 152), (205, 158), (213, 152), (216, 165), (228, 175), (234, 190), (231, 200), (229, 215), (221, 228), (209, 235), (205, 241), (204, 251), (193, 261), (182, 258), (180, 245), (174, 229), (165, 216), (157, 208), (149, 186)],
+                [(149, 205), (148, 190), (156, 175), (156, 158), (163, 168), (180, 162), (187, 155), (191, 162), (206, 162), (205, 157), (212, 164), (218, 172), (226, 178), (229, 192), (227, 205), (223, 222), (217, 237), (206, 244), (204, 251), (198, 263), (188, 263), (182, 257), (180, 250), (176, 239), (170, 227), (160, 215), (152, 205)]],
+    'tsuki': [[(78, 221), (100, 217), (106, 207), (128, 199), (142, 182), (150, 183), (158, 205), (166, 215), (175, 228), (181, 244), (183, 256), (165, 263), (153, 270), (154, 279), (138, 291), (130, 286), (118, 289), (104, 286), (97, 266), (91, 236), (80, 226)],
+              [(78, 222), (84, 218), (106, 220), (110, 213), (125, 205), (132, 203), (143, 185), (149, 187), (153, 204), (161, 214), (171, 226), (177, 240), (181, 254), (178, 263), (166, 265), (152, 272), (155, 280), (149, 288), (140, 291), (130, 286), (120, 290), (105, 292), (100, 284), (98, 268), (93, 250), (96, 242), (86, 237)]],
+    'yami': [[(213, 151), (232, 148), (245, 141), (261, 137), (270, 120), (281, 123), (291, 149), (303, 163), (319, 166), (321, 177), (331, 190), (334, 201), (316, 207), (313, 213), (295, 215), (290, 211), (278, 216), (263, 223), (258, 227), (244, 223), (232, 216), (231, 200), (234, 190), (228, 175), (216, 165)],
+             [(205, 153), (229, 152), (236, 147), (256, 144), (261, 137), (272, 122), (280, 129), (286, 149), (299, 159), (305, 170), (319, 170), (318, 183), (328, 190), (332, 203), (313, 207), (311, 213), (296, 219), (290, 215), (276, 223), (263, 223), (261, 233), (250, 235), (239, 229), (231, 223), (223, 222), (227, 205), (229, 192), (226, 178), (218, 172), (210, 162)]],
+}
+for who, looks in LYING.items():
+    for i, (sheet_at, shape) in enumerate(zip([(0, 3), (3, 0)], looks)): keep(f'lie_{who}{i}', only(bunk(*sheet_at), shape), BED, BED, 256, 379)
+# Camita. Con una niña dentro: se ve acostada de lado, con su bracito, y la manta hace el bulto del cuerpo. Dos cuadros, para que respire.
+cot = cell(obj, 5, 2); COT = .235; keep('cot', cot, COT, COT, 216, 260)
+blanket = only(cot, [(172, 146), (190, 134), (206, 135), (250, 153), (296, 172), (314, 182), (316, 224), (290, 236), (204, 278), (202, 236), (172, 236), (86, 196), (100, 183), (140, 158)])
+Y, X = np.mgrid[0:384, 0:432].astype(np.float32)
+HEAD = [(182, 240), (184, 172), (215, 150), (260, 140), (300, 128), (335, 132), (402, 190), (402, 262), (372, 334), (290, 338), (262, 332), (206, 324), (196, 306), (214, 288), (226, 268), (206, 256)]  # cabeza y bracito, por encima de la manta
+def tucked(girl, tall):
+    k = .69; a = np.deg2rad(22); c, s_ = np.cos(a), np.sin(a); u, v = X - 284, Y - 140  # la cabeza queda en la almohada y el cuerpo baja hacia los pies de la cama
+    lay = lambda art: sample(art, 306 + (u * c - v * s_) / k, 236 + (u * s_ + v * c) / k)
+    along = (X - 195) * .86 - (Y - 190) * .5; wide = (X - 195) * .5 + (Y - 190) * .86
+    up = tall * np.exp(-(wide / 36) ** 2) * np.clip((along + 78) / 60, 0, 1) * np.clip((96 - along) / 30, 0, 1); top = sample(blanket, X, Y + up)
+    slope = ndimage.gaussian_filter(np.gradient(up, axis=0) + np.gradient(up, axis=1) * .4, 5); top[..., :3] = np.clip(top[..., :3] * (1 - np.clip(slope, -.3, .5) * .6)[..., None], 0, 255)
+    head = lay(only(girl, HEAD)); k = head[..., 3:] / 255; b = top[..., 3:] / 255 * (1 - k); o = k + b; return np.concatenate([(head[..., :3] * k + top[..., :3] * b) / np.maximum(o, 1e-6), o * 255], -1)
+for hair, row in [('lavender', 1), ('copper', 4)]:
+    for i, tall in enumerate((24, 27)): keep(f'lie_{hair}{i}', tucked(cell(kids, row, 0), tall), COT, COT, 216, 260)
 keep('chest', cell(con, 3, 0), .205, .205, 216, 262); keep('table', cell(con, 3, 1), .31, .31, 215, 268); keep('bench', cell(con, 5, 2), .3, .3, 215, 262)
 keep('fire', cell(con, 3, 2), .3, .3, 216, 306); keep('well', cell(con, 2, 2), .31, .31, 216, 318)
 keep('logpile', cell(con, 4, 2), .29, .29, 216, 250); keep('plankpile', cell(con, 4, 3), .28, .28, 214, 248); keep('clothesline', cell(con, 5, 1), .32, .32, 215, 268)
@@ -127,15 +137,12 @@ keep('lamp', np.array(im).astype(np.float32), .3, .3, 212, 324)
 # ---------- Objetos ----------
 def thing(name, a, size): # se guarda con el centro de abajo como apoyo; size es el lado mayor en pantalla
     ys, xs = np.nonzero(a[..., 3] > 20); k = size / max(xs.max() - xs.min(), ys.max() - ys.min()); keep(name, a, k, k, (xs.min() + xs.max()) / 2, ys.max())
-for name, row, col, size in [('fish', 2, 0, 28), ('grill', 2, 1, 28), ('roast', 2, 2, 26), ('egg', 2, 3, 22), ('log', 3, 0, 48), ('plank', 3, 1, 42), ('bucket', 3, 2, 27), ('basket', 3, 3, 28),
-                             ('axe', 4, 0, 28), ('hammer', 4, 1, 30), ('rodIcon', 4, 2, 28), ('blueprint', 4, 3, 28), ('drop', 5, 0, 26), ('meat', 5, 1, 26), ('heart', 5, 3, 26)]: thing(name, cell(obj, row, col), size)
+for name, row, col, size in [('fish', 2, 0, 28), ('grill', 2, 1, 28), ('egg', 2, 3, 22), ('log', 3, 0, 48), ('plank', 3, 1, 42), ('bucket', 3, 2, 27), ('basket', 3, 3, 28),
+                             ('hammer', 4, 1, 30), ('rodIcon', 4, 2, 28), ('blueprint', 4, 3, 28), ('drop', 5, 0, 26), ('meat', 5, 1, 26), ('heart', 5, 3, 26)]: thing(name, cell(obj, row, col), size)
 rod = only(cell(obj, 4, 2), [((x - 800) * 1.08, (y - 1424) * 1.08) for x, y in [(845, 1705), (1130, 1455), (1160, 1475), (1002, 1640), (1000, 1732), (862, 1752)]]); keep('rod', rod, .2, .2, 70, 330)
 thing('soup', only(cell(con, 3, 2), [((x - 960) * .9, y * .9) for x, y in [(1146, 200), (1160, 188), (1178, 166), (1200, 156), (1224, 166), (1242, 188), (1254, 200), (1252, 245), (1232, 268), (1200, 276), (1168, 268), (1148, 245)]]), 26)
-milk = cell(obj, 3, 2); r, g, b = milk[..., 0], milk[..., 1], milk[..., 2]; wet = ndimage.binary_dilation(ndimage.binary_opening((b > r + 18) & (b > g - 6), iterations=2), iterations=3) & (b > r - 5); light = milk[..., :3].mean(-1); milk[wet, :3] = (np.array([246, 242, 232]) * np.clip(light / 150, .82, 1.05)[..., None])[wet]; thing('milk', milk, 26)
+for name, row, col, size in [('milk', 4, 0, 27), ('wool', 4, 1, 27), ('rawMeat', 4, 2, 28), ('pick', 5, 0, 28), ('axe', 5, 1, 28), ('roast', 5, 2, 28), ('rock', 5, 3, 26)]: thing(name, cell(tools, row, col), size)
 ripe = cell(con, 4, 1); part = ripe[198:266, 186:229]; r, g, b = part[..., 0], part[..., 1], part[..., 2]; food = ((r > 170) & (g < r * .75) & (b < 90)) | ((g > r * 1.15) & (g > 60)); lab, n = ndimage.label(ndimage.binary_dilation(food, iterations=2)); food = lab == np.bincount(lab[lab > 0]).argmax(); part[..., 3] = food * 255; thing('veg', part, 28)
-sheep = cell(ani, 1, 0); m = Image.new('L', (110, 90)); dm = ImageDraw.Draw(m)
-for x, y, s in [(30, 50, 24), (52, 34, 26), (80, 44, 24), (72, 62, 22), (44, 64, 22)]: dm.ellipse((x - s, y - s, x + s, y + s), fill=255)
-wool = sheep[160:250, 95:205].copy(); inside = np.array(m) > 0; rim = inside & ~ndimage.binary_erosion(inside, iterations=3); wool[..., 3] = inside * 255; wool[rim, :3] = (92, 74, 62); thing('wool', wool, 26)
 seeds = Image.new('RGBA', (120, 100)); ds = ImageDraw.Draw(seeds)
 for x, y in [(30, 60), (58, 74), (88, 58), (48, 34), (76, 30)]: ds.ellipse((x - 13, y - 18, x + 13, y + 18), fill=(72, 46, 30, 255)); ds.ellipse((x - 9, y - 14, x + 9, y + 14), fill=(206, 160, 98, 255)); ds.ellipse((x - 5, y - 10, x + 1, y - 2), fill=(240, 212, 160, 255))
 thing('seeds', np.array(seeds).astype(np.float32), 24)
@@ -153,8 +160,8 @@ N, E, S, O = (215, 96.5), (412, 211), (215, 326), (18.4, 211)
 for col, name, u0, u1, v1 in [(0, 'sand', .33, .70, 1), (1, 'stone', .29, .69, 1), (2, 'planks', .265, .735, .889), (3, 'dirt', .34, .69, 1)]:
     h, w = 176, 88; Y, X = np.mgrid[0:h, 0:w].astype(np.float32); u = u0 + (X + .5) / w * (u1 - u0); v = .03 + (Y + .5) / h * (v1 - .06)
     out = sample(cell(cam, 0, col), N[0] + u * (E[0] - N[0]) + v * (O[0] - N[0]), N[1] + u * (E[1] - N[1]) + v * (O[1] - N[1])); out[..., 3] = 255
-    r, g, b = out[..., 0], out[..., 1], out[..., 2]; grass = g > r * 1.06  # el pasto verde vivo de la hoja se apaga para que combine con nuestro suelo
-    for c, m_ in enumerate((1.02, .8, .62)): out[..., c][grass] = (g * m_)[grass]
+    r, g, b = out[..., 0], out[..., 1], out[..., 2]; grass = g > r * 1.06  # el mismo verde del suelo
+    for c, m_ in enumerate((.8, 1.02, .46)): out[..., c][grass] = (g * m_)[grass]
     pieces['way_' + name] = (pic(out), 0, 0)
 
 # ---------- Senderos del bosque: las mismas piezas de la hoja vistas desde arriba, con su orilla de pasto. Una pieza abarca 5x5 losetas y el camino, 2 ----------
@@ -164,7 +171,7 @@ def ground(row, col=0):
     out = sample(cell(cam, row, col), N[0] + u * (E[0] - N[0]) + v * (O[0] - N[0]), N[1] + u * (E[1] - N[1]) + v * (O[1] - N[1])); r, g, b = out[..., 0], out[..., 1], out[..., 2]
     grass = g > r * 1.03; lab, _ = ndimage.label(~grass & (out[..., 3] > 200)); road = lab == np.bincount(lab[n // 2 - 30:n // 2 + 30, n // 2 - 30:n // 2 + 30].ravel())[1:].argmax() + 1
     road = ndimage.binary_closing(np.pad(road, 20, mode='edge'), iterations=14)[20:-20, 20:-20]; far = ndimage.distance_transform_edt(~road) / P
-    light = (r * .3 + g * .59 + b * .11) / 255; tone = np.clip((light - .22) / .42, 0, 1)[..., None]; olive = np.array([58, 72, 34]) * (1 - tone) + np.array([150, 164, 88]) * tone  # el pasto vivo de la hoja pasa al tono de nuestro suelo
+    light = (r * .3 + g * .59 + b * .11) / 255; tone = np.clip((light - .22) / .42, 0, 1)[..., None]; olive = np.array([58, 94, 44]) * (1 - tone) + np.array([146, 178, 76]) * tone  # al tono del suelo
     k = np.clip((g / np.maximum(r, 1) - 1.0) / .12, 0, 1)[..., None]; out[..., :3] = out[..., :3] * (1 - k) + olive * k
     out[..., 3] = 255 * np.clip((.42 - far + (light - .4) * .5) / .22, 0, 1); return out
 def fade(a, *sides):  # se desvanece hacia esas orillas, para empalmar sin que se note
@@ -179,6 +186,13 @@ end = straight[:160].copy(); end[..., 3] *= np.clip((Y - .5 - np.abs(X - 2.5) **
 crop = slice(56, SPAN * P - 56)
 for name, a in [('trail', loop[:, crop]), ('trailEnd', fade(end, 's')[:, crop]), ('trailTurn', fade(turn, 'o', 's')), ('trailTee', fade(tee, 'n', 's', 'o')), ('trailCross', fade(cross, 'n', 's', 'o', 'e'))]: pieces[name] = (pic(a), 0, 0)
 
+# ---------- Matas de pasto: se recortan de la loseta grande y el juego las reparte por el suelo ----------
+def tuft(name, cx, cy, box):
+    k = 1.152; x0, y0 = int((cx - 55) * k) + box[0], int((cy - 38) * k) + box[1]; a = lawn[y0:y0 + box[3] - box[1], x0:x0 + box[2] - box[0]].copy(); far = np.abs(a[..., :3] - GREEN).max(-1)
+    a[..., 3] = np.clip((far - 10) / 14, 0, 1) * 255; ys, xs = np.nonzero(a[..., 3] > 100); keep(name, a, .3, .3, (xs.min() + xs.max()) / 2, ys.max() - 2)
+for i, (cx, cy, *box) in enumerate([(857, 590, 38, 25, 105, 58), (625, 640, 34, 24, 112, 68), (735, 690, 38, 20, 108, 58), (680, 735, 36, 18, 90, 68), (1025, 560, 30, 22, 96, 66), (1350, 745, 36, 24, 100, 62), (1360, 640, 20, 38, 104, 78),
+                                       (1200, 725, 32, 20, 100, 60), (1015, 510, 36, 30, 88, 58), (1035, 842, 30, 22, 90, 58), (1095, 525, 8, 20, 98, 52), (1110, 828, 40, 34, 84, 62), (885, 532, 8, 18, 124, 82), (590, 695, 0, 14, 98, 87), (1080, 897, 18, 14, 110, 72), (1430, 740, 0, 26, 108, 66)]): tuft(f'tuft{i}', cx, cy, box)
+
 # ---------- Empaquetado por filas ----------
 WIDE, x, y, row, places = 2048, 0, 0, 0, {}
 for name in sorted(pieces, key=lambda n: -pieces[n][0].height):
@@ -190,8 +204,8 @@ for name, at in places.items(): im, ax, ay = pieces[name]; atlas.paste(im, at); 
 buf = io.BytesIO(); atlas.save(buf, 'WEBP', quality=88, alpha_quality=92, method=6)
 (pathlib.Path(__file__).parent.parent / 'src' / 'kit.js').write_text('// Generado por arte/piezas.py. No editar a mano.\n// nombre: [x, y, ancho, alto, apoyo x, apoyo y, escala en pantalla]\n'
     f'export const WALL_TALL = {WALL}, ROOF_TALL = {ROOF};\nexport const KIT = {json.dumps(coords)};\nexport const KIT_URL = \'data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode()}\';\n')
-if len(sys.argv) > 5:
-    back = Image.new('RGBA', atlas.size, (108, 130, 72, 255)); back.alpha_composite(atlas); d = ImageDraw.Draw(back)
+if len(sys.argv) > 9:
+    back = Image.new('RGBA', atlas.size, (108, 143, 62, 255)); back.alpha_composite(atlas); d = ImageDraw.Draw(back)
     for name, (px, py) in places.items(): ax, ay = pieces[name][1:]; d.text((px + 2, py + 2), name, fill='white'); d.line((px + ax - 6, py + ay, px + ax + 6, py + ay), fill='red'); d.line((px + ax, py + ay - 6, px + ax, py + ay + 6), fill='red')
-    back.convert('RGB').save(sys.argv[5])
+    back.convert('RGB').save(sys.argv[9])
 print(f'{len(pieces)} piezas, {atlas.size}, {len(buf.getvalue()) // 1024} KB')

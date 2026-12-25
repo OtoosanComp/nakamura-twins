@@ -13,7 +13,7 @@ import { BEASTS } from '../src/config.js';
 
 test('cada aviso del juego tiene su sonido y ninguno sobra', () => {
   const code = readdirSync(new URL('../src/', import.meta.url)).filter(f => !/atlas|cast|kit|sonidos|voces|musica/.test(f)).map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n');
-  const used = new Set([...code.matchAll(/(?:cue\(s, |sound\.play\(|h\.sound\?\.\(|say\([^\n]*?, )(?:child \? )?'(\w+)'(?: : '(\w+)')?/g)].flatMap(m => [m[1], m[2]]).filter(Boolean)); for (const m of code.matchAll(/'(mine|chop|pick|stepWood|stepGrass|place|remove)'/g)) used.add(m[1]);
+  const used = new Set([...code.matchAll(/(?:cue\(s, |sound\.play\(|h\.sound\?\.\(|say\([^\n]*?, )(?:child \? )?'(\w+)'(?: : '(\w+)')?/g)].flatMap(m => [m[1], m[2]]).filter(Boolean)); for (const m of code.matchAll(/'(mine|chop|pick|step[A-Z][a-z]+|place|remove)'/g)) used.add(m[1]);
   used.delete('voice'); for (const n of Object.values(MEOW)) used.add(n); // las voces van aparte; con ellas apagadas vuelven los maullidos de antes
   for (const kind of ['chicken', 'sheep', 'cow', 'pig']) { assert.ok(BEASTS[kind].farm); used.add(kind); }
   assert.deepEqual([...used].filter(n => !SOUNDS[n]), [], 'avisos sin sonido'); assert.deepEqual(Object.keys(SOUNDS).filter(n => !used.has(n)), [], 'sonidos que nadie usa');
@@ -32,7 +32,7 @@ test('el ambiente sigue la hora, el agua, el fuego y la escena', () => {
 
 test('los pasos suenan distinto en tablas y pasto, y se sabe cuándo hay techo', () => {
   const s = newState(); assert.equal(groundSound(s, 48, 48), 'stepGrass'); s.structures = [{ type: 'floor', x: 48.5, y: 48.5 }, { type: 'floor', x: 50.5, y: 48.5, plan: { need: {}, work: 1 } }, { type: 'way_planks', x: 52.5, y: 48.5 }, { type: 'way_stone', x: 53.5, y: 48.5 }, { type: 'roof', x: 49, y: 49 }];
-  assert.deepEqual([48.2, 50.2, 52.9, 53.1].map(x => groundSound(s, x, 48.9)), ['stepWood', 'stepGrass', 'stepWood', 'stepGrass']); assert.deepEqual([[48.1, 48.1], [49.9, 49.9], [50.1, 49]].map(([x, y]) => underRoof(s, x, y)), [true, true, false]);
+  assert.deepEqual([48.2, 50.2, 52.9, 53.1].map(x => groundSound(s, x, 48.9)), ['stepWood', 'stepGrass', 'stepWood', 'stepStone']); assert.deepEqual([[48.1, 48.1], [49.9, 49.9], [50.1, 49]].map(([x, y]) => underRoof(s, x, y)), [true, true, false]);
 });
 
 test('los volúmenes se guardan y los avisos no se acumulan aunque nadie los escuche', () => {

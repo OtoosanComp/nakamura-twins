@@ -1,8 +1,8 @@
 // Arranque, controles, interfaz y bucle principal.
-import { RECIPES, DISHES, FOOD, BEASTS, ITEM_NAMES, CARE } from './config.js';
+import { RECIPES, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT } from './config.js';
 import { load, save, newState, normalize, serialize } from './state.js';
 import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, craft, canCraft, costText, births, mood, activity, isCritical, fallsAsleep } from './sim.js';
-import { gift, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, childWhyNot, invite, decideScene, finishScene } from './bond.js';
+import { gift, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, whyNotBoth, tooTired, names, childWhyNot, invite, decideScene, finishScene } from './bond.js';
 import { startDuo, duoWhyNot } from './duo.js';
 import { speak } from './talk.js';
 import { NAME_KEYS, NAME_MAX, typeKey, cleanName, randomName } from './names.js';
@@ -10,7 +10,7 @@ import { ATLAS_URL } from './atlas.js';
 import { CAST_URL } from './cast.js';
 import { KIT_URL } from './kit.js';
 import { navOf, dist } from './world.js';
-import { isChild, phaseOf, shownFamily } from './camp.js';
+import { isChild, natureOf, phaseOf, shownFamily } from './camp.js';
 import { GOALS, foodLeft, bestFood, canCook, cook, biting, stockAnimals } from './farm.js';
 import { createRenderer, ZOOM } from './render.js';
 import { createBuilder } from './builder.js';
@@ -62,13 +62,13 @@ function persist(manual) {
 }
 
 // ---------- Panel superior ----------
-const ICONS = { wood: 'plank', stone: 'iconStone', fiber: 'grass2', berries: 'basket', water: 'bucket', fish: 'fish', rope: 'iconRope', rod: 'rodIcon', seeds: 'seeds', veg: 'veg', egg: 'egg', milk: 'milk', wool: 'wool', scarf: '🧣', meat: 'meat', grill: 'grill', roast: 'roast', soup: 'soup' };
+const ICONS = { wood: 'plank', stone: 'rock', fiber: 'grass2', berries: 'basket', water: 'bucket', fish: 'fish', rope: 'iconRope', rod: 'rodIcon', seeds: 'seeds', veg: 'veg', egg: 'egg', milk: 'milk', wool: 'wool', scarf: '🧣', meat: 'rawMeat', grill: 'grill', roast: 'roast', soup: 'soup' };
 const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para construir y hacer cuerda', berries: 'Se comen al momento', water: 'Para beber, regar y cocinar', fish: 'Ásalo en la fogata', rope: 'Para la caña y el tendedero', rod: 'Pesca en el río o el lago', seeds: 'Siémbralas en un huerto', veg: 'Se comen o se hacen sopa', egg: 'Para la sopa de huevo',
   milk: 'Quita hambre y sed', wool: 'Teje una bufanda', scarf: 'Regálasela a alguien', meat: 'Ásala en la fogata', grill: 'A las nekomimis les encanta', roast: 'Llena mucho', soup: 'Quita hambre y algo de sed' };
 const pics = {}, pic = name => (pics[name] ||= /^[a-z]/i.test(name) ? `<img src="${view.icon(name)}" alt="">` : name), item = k => pic(ICONS[k]);
-const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['iconStone', 'Piedra'], boulder: ['iconStone', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
+const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['pick', 'Piedra'], boulder: ['pick', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
   pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'],
-  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], endplay: ['✋', 'Terminar'] };
+  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], swim: ['🏊', 'Nadar'], ashore: ['🏖️', 'Salir'], spray: ['drop', 'Salpicar'], endplay: ['✋', 'Terminar'] };
 function show(t) { // dibujo y texto del botón para cada cosa que se puede hacer
   if (!t) return ['✋', 'Recoger'];
   if (t.kind === 'reel') return ['rodIcon', biting(s.player) ? '¡Jala!' : 'Soltar']; if (t.kind === 'lead') return [t.animal.kind + '1', t.animal.follow ? 'Quedarse' : 'Que siga'];
@@ -78,7 +78,8 @@ function show(t) { // dibujo y texto del botón para cada cosa que se puede hace
 // Lo que hacen los dos botones de acción. El segundo ofrece otra cosa cercana, mimos junto a la cama grande o un abrazo a quien tengas al lado.
 function targets() {
   const near = nearbyTargets(s), [first, second] = near, bed = near.find(t => t.kind === 'bed'); if (s.play || first?.kind === 'reel') return near;
-  if (s.player.bed) return [first, s.player.bed.b.type === 'bed' && !s.scene && { kind: 'cozy', bed: s.player.bed.b }]; if (bed) return first === bed ? [bed, { kind: 'cozy', bed: bed.bed }] : [first, bed];
+  if (s.player.swim) return near; if (s.player.bed) return [first, s.player.bed.b.type === 'bed' && !s.scene && { kind: 'cozy', bed: s.player.bed.b }]; if (bed) return first === bed ? [bed, { kind: 'cozy', bed: bed.bed }] : [first, bed];
+  const swim = near.find(t => t.kind === 'swim'); if (swim && first !== swim) return [first, swim]; // en el lago siempre se ofrece nadar
   if (second) return [first, second];
   const c = household().filter(c => dist(c, s.player) < 2 && !(c.act?.kind === 'sleep' && c.act.there)).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0]; return [first, c && { kind: 'care', c }];
 }
@@ -119,10 +120,11 @@ const household = () => [...s.twins, ...s.children], selected = () => household(
 const write = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }; // los nombres los escribe el jugador: solo como texto
 function card() {
   const c = selected(); $('card').classList.toggle('show', !!c); if (!c) return;
-  $('gkiss').hidden = isChild(c); write('cname', c.name); write('cinfo', `${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
+  $('gkiss').hidden = isChild(c); write('cname', c.name); write('cinfo', `${isChild(c) ? `${c.grown ? 'Joven' : 'Niña'} ${natureOf(c).name} · ` : ''}${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
   put('cbars', bars(c) + bar(pic('heart'), 'Cariño', c.bond));
   const did = givenToday(c), daily = Object.keys(CARE).filter(k => CARE[k].daily), food = bestFood(s, c, true), fresh = s.inventory.fish;
-  put('ctoday', did.length === daily.length ? '<b>⭐ Hoy tuvo toda tu atención</b>' : `Hoy: ${daily.map(k => (did.includes(k) ? `<b>✓ ${CARE[k].name}</b>` : CARE[k].name)).join(' · ')}`);
+  const love = natureOf(c)?.loves, nice = k => CARE[k].name + (k === love ? ' 💗' : ''); // lo que más disfruta cada hija
+  put('ctoday', did.length === daily.length ? '<b>⭐ Hoy tuvo toda tu atención</b>' : `Hoy: ${daily.map(k => (did.includes(k) ? `<b>✓ ${nice(k)}</b>` : nice(k))).join(' · ')}${love === 'dance' ? ' · bailar 💗' : ''}`);
   for (const [id, icon, label, off, kind] of [['gcare', '🤗', 'Abrazar', !!s.duo, 'hug'], ['gkiss', 'heart', 'Besar', !!s.duo || !!duoWhyNot(s, c, 'kiss')], ['gdance', '💃', 'Bailar', !!s.duo], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', '🧣', `Bufanda (${s.inventory.scarf})`, !s.inventory.scarf]]) {
     put(id, `${pic(icon)} ${label}`); $(id).disabled = off; $(id).classList.toggle('did', did.includes(kind));
   }
@@ -152,19 +154,25 @@ const closest = () => shownFamily(s).sort((a, b) => dist(a, s.player) - dist(b, 
 const dream = () => { speak(s, closest(), 'night', { phrase: 0.7 }); blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; sound.play('rooster', null, s.animals.some(a => a.tame && a.kind === 'chicken') ? 1 : 0.5); setTimeout(() => speak(s, closest(), 'hi', { phrase: 0.7 }), 1500); }); }; // sin gallinas, el gallo se oye a lo lejos
 
 // ---------- Mimos en la cama grande ----------
+const tired = kind => { const e = EFFORT[kind]; return `Te cansa: ⚡${e.energy} · hambre ${e.hunger} · sed ${e.thirst}`; };
 function cozyMenu(bed) {
-  modal('Mimos', 'Un rato a solas en la cama grande, con corazones y ronroneos. ¿Con quién?', s.twins.map(c => { const no = whyNot(s, c); return { pic: c.id, label: c.name, note: no || `Cariño: ${Math.round(c.bond)}`, off: !!no, fn: () => { const text = invite(s, c, bed); chosen = null; if (!s.scene) toast(text, 4500); } }; }), true);
+  const go = who => () => { const text = invite(s, who, bed); chosen = null; if (!s.scene) toast(text, 4500); }, both = tooTired(s, 'both') || whyNotBoth(s);
+  modal('Mimos', 'Un rato a solas en la cama grande, con corazones y ronroneos. ¿Con quién?', [
+    ...s.twins.map(c => { const no = tooTired(s, 'cozy') || whyNot(s, c); return { pic: c.id, label: c.name, note: no || `Cariño: ${Math.round(c.bond)}\n${tired('cozy')}`, off: !!no, fn: go(c) }; }),
+    { pic: '💞', label: 'Las dos', note: both || tired('both'), off: !!both, fn: go(s.twins) }], true);
 }
 let sceneKey = '';
 function cozyHud() { // los botones que salen durante la escena
-  const v = s.scene, c = v?.who, no = v && childWhyNot(s, c), key = v ? [v.step, v.ask, v.t > 1, no].join() : ''; if (key === sceneKey) return; if (!v !== !sceneKey) { $('game').classList.toggle('cozy', !!v); view.zoom(v ? 1.9 : s.settings.zoom); } sceneKey = key; if (!v) return;
-  const text = v.step === 'come' ? `${c.name} viene contigo…` : v.step !== 'cozy' ? '' : v.ask ? `¿Tener una hija con ${c.name}? Llega mañana y se queda para siempre.` : `${c.name} se acurruca contigo.`, leave = { label: 'Levantarme', stay: true, fn: () => { s.player.bed = null; } };
-  const ask = on => () => { v.ask = on; cozyHud(); }, pick = want => () => { decideScene(s, want); cozyHud(); };
-  $('mtext').textContent = text; $('mopts').replaceChildren(...(v.step === 'come' ? [leave] : v.step !== 'cozy' || v.t <= 1 ? [] : v.ask ? [{ label: '💞 Sí, una hija', on: true, stay: true, fn: pick('child') }, { label: 'Todavía no', stay: true, fn: ask(false) }]
-    : [{ label: '💗 Solo mimos', on: true, stay: true, fn: pick('hug') }, { label: `👶 Que llegue una hija${no ? `\n${no}` : ''}`, off: !!no, stay: true, fn: ask(true) }, leave]).map(button));
+  const v = s.scene, no = v ? v.with.map(c => childWhyNot(s, c)) : [], key = v ? [v.step, v.ask, v.mother?.id, v.t > 1, no].join() : ''; if (key === sceneKey) return; if (!v !== !sceneKey) { $('game').classList.toggle('cozy', !!v); view.zoom(v ? 1.9 : s.settings.zoom); } sceneKey = key; if (!v) return;
+  const who = names(v.with), many = v.with.length > 1, never = no.every(Boolean) ? no[0] : '', leave = { label: 'Levantarme', stay: true, fn: () => { s.player.bed = null; } };
+  const ask = (step, mother = null) => () => { v.ask = step; v.mother = mother; cozyHud(); }, pick = (want, mother) => () => { decideScene(s, want, mother); cozyHud(); };
+  const text = v.step === 'come' ? `${who} ${many ? 'vienen' : 'viene'} contigo…` : v.step !== 'cozy' ? '' : v.ask === 'who' ? '¿Quién será la mamá?' : v.ask ? `¿Tener una hija con ${v.mother.name}? Llega mañana y se queda para siempre.` : `${who} se ${many ? 'acurrucan' : 'acurruca'} contigo.`;
+  $('mtext').textContent = text; $('mopts').replaceChildren(...(v.step === 'come' ? [leave] : v.step !== 'cozy' || v.t <= 1 ? [] : v.ask === 'who' ? [...v.with.map((c, i) => ({ label: `💞 ${c.name}${no[i] ? `\n${no[i]}` : ''}`, off: !!no[i], stay: true, fn: ask('sure', c) })), { label: 'Todavía no', stay: true, fn: ask('') }]
+    : v.ask ? [{ label: '💞 Sí, una hija', on: true, stay: true, fn: pick('child', v.mother) }, { label: 'Todavía no', stay: true, fn: ask('') }]
+      : [{ label: '💗 Solo mimos', on: true, stay: true, fn: pick('hug') }, { label: `👧 Que llegue una hija${never ? `\n${never}` : ''}`, off: !!never, stay: true, fn: many ? ask('who') : ask('sure', v.with[0]) }, leave]).map(button));
 }
 function arrive() { // tras la escena, pasa la noche y llega la niña
-  let kids = []; const mother = finishScene(s); blackout('Pasa el tiempo…', () => { sleep(s); kids = births(s, mother); s.news.length = 0; }, () => {
+  let kids = []; const { mother } = finishScene(s); blackout('Pasa el tiempo…', () => { sleep(s); kids = births(s, mother); s.news.length = 0; }, () => {
     if (!kids.length) return; const [a, b] = kids, sister = s.children.find(c => !kids.includes(c)); for (const k of kids) delight(s, k, false); delight(s, mother, false); sound.play('arrive');
     const welcome = () => { speak(s, mother, 'born', { phrase: 1 }); if (sister) setTimeout(() => speak(s, sister, 'born', { phrase: 1 }), 3200); };
     if (b) askName(a, `¡Llegaron gemelas de ${mother.name}! La primera`, true, () => askName(b, `Y su gemela, la segunda`, true, welcome)); else askName(a, `¡Llegó una hija de ${mother.name}!`, true, welcome);
@@ -320,5 +328,5 @@ async function boot() {
   toast(turned ? `${hello} Ladea el teléfono: se juega en horizontal. Para volver al vertical, usa Ajustes.` : hello, turned ? 6000 : 2400);
 }
 boot();
-window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, zoomTo, get builder() { return builder; }, sound, // para pruebas
+window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), zoomTo, get builder() { return builder; }, sound, // para pruebas
   screen: (x, y) => { const q = builder.on ? builder.screen(x, y) : view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };

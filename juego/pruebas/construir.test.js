@@ -111,7 +111,7 @@ test('lo que falta juntar se cuenta con lo que ya hay y los troncos del suelo', 
 test('la familia levanta sola un cuarto trazado con el dedo', () => {
   for (const seed of [1, 4]) {
     const s = newState(), r = rng(seed); for (let i = 0; i < 2; i++) familyEvent(s, r); Object.assign(s.inventory, { wood: 60, fiber: 10 }); const v = draw(s, 'room', [52, 43]); assert.equal(v.why, null); let t = 0;
-    while (camp.plansOf(s).length && t < 900) { tick(s, STILL, 0.05, r); t += 0.05; for (const c of [...s.twins, ...s.children]) assert.ok(isFree(s, c.x, c.y, 0.23), c.name); if (s.minute > 1100) s.minute = 500; }
+    while (camp.plansOf(s).length && t < 900) { tick(s, STILL, 0.05, r); t += 0.05; for (const c of [...s.twins, ...s.children]) assert.ok(c.swim || isFree(s, c.x, c.y, 0.23), c.name); if (s.minute > 1100) s.minute = 500; }
     assert.equal(camp.plansOf(s).length, 0, `semilla ${seed}`); if (process.env.TIEMPOS) console.log(`# cuarto de 4 x 4 en ${t.toFixed(0)} s`); assert.ok(t < 420, `${t.toFixed(0)} s`);
   }
 });

@@ -45,7 +45,7 @@ const base = clear(), newLike = () => ({ ...base, children: [], familyEventLog: 
 
 test('abrazo, beso y baile: se acercan, dan cariño y se sueltan si caminas', () => {
   const s = clear(), [t] = s.twins, p = s.player; Object.assign(p, { x: 48, y: 48 }); Object.assign(t, { x: 49.8, y: 48, bond: 70 }); t.act.x = t.x; t.act.y = t.y;
-  for (const kind of ['hug', 'kiss', 'dance']) { const b = t.bond, n = Object.keys(t.today).length; assert.equal(startDuo(s, t, kind), ''); assert.equal(s.duo.kind, kind); run(s, 1.5); assert.equal(s.duo.step, 'on'); assert.ok(Math.hypot(t.x - p.x, t.y - p.y) < 1); for (let i = 0; i < DUO[kind].time * 20 + 10 && s.duo; i++) tick(s, STILL, 0.05); assert.equal(s.duo, null); assert.equal(t.bond - b, CARE[kind].gain[0]); assert.equal(Object.keys(t.today).length, n + 1); assert.notEqual(t.act?.kind, 'duo'); }
+  for (const kind of ['hug', 'kiss', 'dance']) { const b = t.bond, n = Object.keys(t.today).length; assert.equal(startDuo(s, t, kind), ''); assert.equal(s.duo.kind, kind); run(s, 1.5); assert.equal(s.duo.step, 'on'); assert.ok(Math.hypot(t.x - p.x, t.y - p.y) < 1); for (let i = 0; i < (DUO[kind].time + DUO.pat.time) * 20 + 10 && s.duo; i++) tick(s, STILL, 0.05); assert.equal(s.duo, null); assert.equal(t.bond - b, CARE[kind].gain[0]); assert.equal(Object.keys(t.today).length, n + 1); assert.notEqual(t.act?.kind, 'duo'); }
   startDuo(s, t, 'hug'); run(s, 0.8); run(s, 0.3, { x: 1, y: 0 }); assert.equal(s.duo, null, 'al caminar se sueltan'); assert.equal(t.today.hug, 1, 'y no cuenta doble');
 });
 

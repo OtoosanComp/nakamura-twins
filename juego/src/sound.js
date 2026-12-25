@@ -3,21 +3,23 @@
 import { SOUNDS, LOOPS } from './sonidos.js';
 import { VOICES } from './voces.js';
 import { SONGS } from './musica.js';
-import { LANDMARKS, digest, nearestRiver, dist } from './world.js';
+import { LANDMARKS, digest, nearestRiver, waterAt, fordAt, onTrail, dist } from './world.js';
 import { readyBuilds } from './camp.js';
 import { lightAt, tileKey } from './render.js';
 
 export const VOLUMES = [['apagado', 0], ['bajo', 0.3], ['medio', 0.6], ['alto', 1]];
 // Qué tan fuerte va cada sonido; las grabaciones están todas parejas.
-const LEVEL = { chop: 0.8, fall: 0.95, mine: 0.75, pick: 0.45, water: 0.6, hammer: 0.5, place: 0.55, built: 0.6, remove: 0.6, stepGrass: 0.15, stepWood: 0.32, eat: 0.5, drink: 0.7, cook: 0.55, cast: 0.45, bite: 0.9, catch: 0.8,
+const LEVEL = { chop: 0.8, fall: 0.95, mine: 0.75, pick: 0.45, water: 0.6, hammer: 0.5, place: 0.55, built: 0.6, remove: 0.6, stepGrass: 0.15, stepWood: 0.32, stepDirt: 0.24, stepStone: 0.28, stepSand: 0.24, swim: 0.35, splash: 0.6, flop: 0.6, eat: 0.5, drink: 0.7, cook: 0.55, cast: 0.45, bite: 0.9, catch: 0.8,
   nya: 0.55, giggle: 0.45, hearts: 0.4, arrive: 0.8, open: 0.3, tap: 0.3, no: 0.4, goal: 0.7, chicken: 0.4, cow: 0.5, sheep: 0.45, pig: 0.5, rooster: 0.4, doorOpen: 0.4, doorShut: 0.45 };
 const TUNED = new Set(['built', 'goal', 'arrive', 'hearts', 'no', 'tap', 'open', 'rooster']); // con melodía o timbre fijo: siempre en el mismo tono; los demás varían un poco para no cansar
 const REACH = 12, CROWD = 14; // cuadros a los que se oye algo, y cuántos sonidos caben a la vez
 const near01 = (d, reach) => Math.max(0, 1 - d / reach) ** 1.5;
 
-export function groundSound(s, x, y) { // tablas o pasto
-  const d = digest(s); d.wood ||= new Set(s.structures.filter(b => !b.plan && (b.type === 'floor' || b.type === 'way_planks')).map(b => tileKey(b.x, b.y)));
-  return d.wood.has(tileKey(x, y)) ? 'stepWood' : 'stepGrass';
+const GROUND = { floor: 'stepWood', way_planks: 'stepWood', way_stone: 'stepStone', way_dirt: 'stepDirt', way_sand: 'stepSand' };
+export function groundSound(s, x, y) { // según lo que se pisa: lo construido, las piedras de un vado, el sendero, la orilla del agua o pasto
+  const d = digest(s); d.steps ||= new Map(s.structures.filter(b => !b.plan && GROUND[b.type]).map(b => [tileKey(b.x, b.y), GROUND[b.type]]));
+  const made = d.steps.get(tileKey(x, y)); if (made) return made; const { edge } = waterAt(x, y);
+  return edge < 0.2 ? (fordAt(x, y) ? 'stepStone' : 'stepSand') : onTrail(x, y) ? 'stepDirt' : edge < 0.55 ? 'stepSand' : 'stepGrass';
 }
 export function underRoof(s, x, y) {
   const d = digest(s); d.roofed ||= new Set(s.structures.filter(b => !b.plan && b.type === 'roof').flatMap(b => [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([i, j]) => tileKey(b.x + i, b.y + j))));
@@ -62,7 +64,7 @@ export function createSound(h) {
   }
   const pause = () => { if (ctx?.state === 'running') ctx.suspend().catch(() => {}); };
 
-  function play(name, at, k = 1) {
+  function play(name, at, k = 1, wait = 0) { // wait: segundos que tarda en sonar
     if (ctx?.state !== 'running' || !level('sfx') || !SOUNDS[name] || !buffers[name]) return;
     const now = ctx.currentTime; if (now - (last[name] ?? -1) < 0.06 || (name === 'tap' && now - latest < 0.04)) return; // sin repetirse encima; el toque calla si el botón ya sonó
     let v = LEVEL[name] * k, pan = 0;
@@ -71,14 +73,15 @@ export function createSound(h) {
     const takes = buffers[name], i = turnOf[name] = takes.length > 1 ? ((turnOf[name] ?? 0) + 1 + Math.floor(Math.random() * (takes.length - 1))) % takes.length : 0; // nunca la misma toma dos veces seguidas
     const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = takes[i]; if (!TUNED.has(name)) src.playbackRate.value = 0.94 + Math.random() * 0.12; g.gain.value = v; src.connect(g);
     let end = g; if (Math.abs(pan) > 0.05 && ctx.createStereoPanner) { end = ctx.createStereoPanner(); end.pan.value = pan; g.connect(end); } end.connect(fx);
-    voices++; src.onended = () => { voices--; src.disconnect(); g.disconnect(); end.disconnect(); }; src.start();
+    voices++; src.onended = () => { voices--; src.disconnect(); g.disconnect(); end.disconnect(); }; src.start(now + wait);
   }
   // Voces: se preparan la primera vez que hacen falta y se guardan las últimas.
   async function say(q) {
     if (ctx?.state !== 'running') return; if (!level('voz')) { if (MEOW[q.line]) play(MEOW[q.line], q); return; }
     const takes = VOICES[q.who]?.[q.line]; if (!takes) return; const key = q.who + q.line, i = turnOf[key] = takes.length > 1 ? ((turnOf[key] ?? Math.floor(Math.random() * takes.length)) + 1) % takes.length : 0, id = key + i;
     let b = spoken.get(id); if (!b) { try { b = await decode(takes[i]); } catch { return; } if (spoken.size > 40) spoken.delete(spoken.keys().next().value); } spoken.delete(id); spoken.set(id, b); if (ctx.state !== 'running') return;
-    const p = h.state().player, dx = q.x - p.x, dy = q.y - p.y, v = near01(Math.max(0, Math.hypot(dx, dy) - 1.5), REACH); if (v < 0.02) return; const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b; src.playbackRate.value = q.who === 'kid' ? PITCHES[q.tone % PITCHES.length] : 1; g.gain.value = v;
+    const p = h.state().player, dx = q.x - p.x, dy = q.y - p.y, v = near01(Math.max(0, Math.hypot(dx, dy) - 1.5), REACH); if (v < 0.02) return; const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b; src.playbackRate.value = q.who === 'kid' ? PITCHES[q.tone % PITCHES.length] * (q.grown ? 0.93 : 1) : 1; // al crecer, la voz baja un poco
+    g.gain.value = v;
     src.connect(g); g.connect(mouth); until = ctx.currentTime + b.duration; src.onended = () => { src.disconnect(); g.disconnect(); }; src.start(); h.heard?.(`${q.who}:${q.line}`);
   }
   // Música: una canción por momento del día. Suena entera, deja un rato solo el bosque y vuelve; al cambiar el momento, se desvanece y entra la siguiente.
@@ -101,8 +104,8 @@ export function createSound(h) {
   // Una vez por cuadro. steps: pasos que lleva Otoosan según su dibujo.
   function frame(dt, steps, resting) {
     const s = h.state(), p = s.player, cues = s.cues.length ? s.cues.splice(0) : s.cues; if (!ctx || ctx.state !== 'running') return; if (!wanted()) return pause();
-    for (const c of cues) if (c.name === 'voice') say(c); else play(c.name, c.x === undefined ? null : c);
-    if (steps !== foot) { foot = steps; if (p.moving && !resting) play(groundSound(s, p.x, p.y)); }
+    for (const c of cues) if (c.name === 'voice') say(c); else play(c.name, c.x === undefined ? null : c, 1, c.wait);
+    if (steps !== foot) { foot = steps; if (p.moving && !resting) play(p.swim ? 'swim' : groundSound(s, p.x, p.y)); }
     if ((call -= resting ? 0 : dt) < 0) { // de vez en cuando se oye a un animal cercano; de noche duermen
       call = 7 + Math.random() * 11; const some = s.animals.filter(a => SOUNDS[a.kind] && dist(a, p) < 9), a = some[Math.floor(Math.random() * some.length)]; if (a && lightAt(s.minute)[1] > 180) play(a.kind, a, 0.7);
     }

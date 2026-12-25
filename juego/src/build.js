@@ -26,7 +26,7 @@ export const toolOf = id => TOOLS[id] || { name: BUILDS[id].name, how: BUILDS[id
 export const CATALOG = [
   { id: 'casa', name: 'Casa', items: ['room', 'wall', 'door', 'window', 'roof', 'floor'] },
   { id: 'listos', name: 'Ya hechos', items: ['hut', 'home', 'barn', 'yard', 'plots', 'starter'] },
-  { id: 'muebles', name: 'Muebles', items: ['bed', 'cot', 'cradle', 'table', 'bench', 'lamp', 'torch'] },
+  { id: 'muebles', name: 'Muebles', items: ['bed', 'cot', 'table', 'bench', 'lamp', 'torch'] },
   { id: 'corral', name: 'Corral', items: ['pen', 'fence', 'gate'] },
   { id: 'patio', name: 'Patio', items: ['fire', 'chest', 'well', 'garden', 'shelter', 'logpile', 'plankpile', 'clothesline'] },
   { id: 'camino', name: 'Caminos', items: ['way_dirt', 'way_sand', 'way_stone', 'way_planks'] },

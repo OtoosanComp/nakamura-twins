@@ -1,7 +1,7 @@
 // Comida y granja: qué comer, huerto, cocina, pesca y animales. Sin nada de pantalla.
 import { FOOD, DISHES, ITEM_NAMES, SEED_COST, HARVEST, BITE, BEASTS, TRUST, MAX_FARM, MAP, SOLID, BODY } from './config.js';
 import { dist, waterAt, nearestRiver, isFree, freeSpot, walk, follow, findRoute } from './world.js';
-import { cue, add, addBond, near, isChild, willHelp, shownFamily, workers, campOf, readyBuilds, girth, phaseOf } from './camp.js';
+import { cue, add, addBond, near, isChild, isSmall, natureOf, shownFamily, workers, campOf, readyBuilds, girth } from './camp.js';
 
 // ---------- Comida ----------
 export const foodLeft = s => Object.keys(FOOD).reduce((n, k) => n + s.inventory[k], 0);
@@ -162,25 +162,25 @@ function foxStep(s, a, b, dt) {
 // ---------- Quehaceres de la familia ----------
 const busy = (s, c, test) => workers(s).some(o => o !== c && test(o));
 export function choreFor(s, c, rng) {
-  const child = isChild(c), camp = campOf(s), inv = s.inventory, mouths = shownFamily(s).length + 1, reach = child ? 14 : 45;
-  const plots = readyBuilds(s, 'garden').filter(b => dist(b, camp) < 30 && !busy(s, c, o => o.act?.plot === b)), plot = want => near(plots.filter(b => plotNeeds(b) === want), c);
-  const toPlot = (kind, b, time) => ({ kind, plot: b, x: b.x, y: b.y, reach: girth(b) + 0.75, time });
-  const ripe = plot('harvest'); if (ripe) return toPlot('harvest', ripe, 2.5);
-  const dry = inv.water > 0 && plot('wet'); if (dry) return toPlot('wet', dry, 1.5);
-  const bare = inv.seeds >= SEED_COST && plot('sow'); if (bare) return toPlot('sow', bare, 1.5);
-  const cooked = inv.grill + inv.roast + inv.soup, fire = near(readyBuilds(s, 'fire'), c);
-  if (!child && fire && cooked < mouths * 2 && !busy(s, c, o => o.act?.kind === 'cook')) { const dish = Object.keys(DISHES).find(id => canCook(s, id) && !(DISHES[id].cost.water && inv.water <= mouths)); if (dish) return { kind: 'cook', dish, x: fire.x, y: fire.y, reach: SOLID.fire + 0.9, time: 4 }; }
-  const pet = near(s.animals.filter(a => a.tame && a.ready && !a.follow && dist(a, camp) < 30 && (!child || a.kind === 'chicken') && !busy(s, c, o => o.act?.animal === a)), c);
-  if (pet) return { kind: 'collect', animal: pet, follow: pet, reach: 1.2, time: 1.2 };
-  const doing = (kind, item) => busy(s, c, o => o.act?.kind === kind || o.carry?.type === item);
-  if (foodLeft(s) < mouths * 2 && !doing('pick', 'berries')) {
-    const bush = near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && dist(r, camp) < reach), c);
-    if (bush) return { kind: 'pick', id: bush.id, x: bush.x, y: bush.y, reach: 1.2, time: 1.5 };
-  }
-  if (child) return null;
-  if (inv.water < mouths + plots.filter(b => plotNeeds(b) === 'wet').length * 2 && !doing('fetch', 'water')) { const w = nearestRiver(c.x, c.y); return { kind: 'fetch', x: w.x, y: w.y, reach: w.w + 0.7, time: 1.5 }; }
-  if (inv.rod > 0 && inv.fish + inv.grill < mouths && !doing('fish', 'fish')) { const w = nearestRiver(c.x, c.y); return { kind: 'fish', x: w.x, y: w.y, reach: w.w + 0.7, time: 9 }; }
-  if (inv.meat + inv.roast < 2 && rng() < 0.3 && !doing('hunt', 'meat')) { const prey = near(s.animals.filter(a => a.kind === 'rabbit' && dist(a, camp) < 26), c); if (prey) return { kind: 'hunt', animal: prey, follow: prey, reach: 0.9, time: 0.05 }; }
+  const small = isSmall(c), child = isChild(c), camp = campOf(s), inv = s.inventory, mouths = shownFamily(s).length + 1, reach = small ? 14 : 45, likes = natureOf(c)?.likes || [];
+  const plots = readyBuilds(s, 'garden').filter(b => dist(b, camp) < 30 && !busy(s, c, o => o.act?.plot === b)), doing = (kind, item) => busy(s, c, o => o.act?.kind === kind || o.carry?.type === item);
+  const plot = (kind, time) => { const b = near(plots.filter(b => plotNeeds(b) === kind), c); return b && { kind, plot: b, x: b.x, y: b.y, reach: girth(b) + 0.75, time }; }, shore = (kind, time) => { const w = nearestRiver(c.x, c.y); return { kind, x: w.x, y: w.y, reach: w.w + 0.7, time }; };
+  const jobs = {
+    harvest: () => plot('harvest', 2.5), wet: () => inv.water > 0 && plot('wet', 1.5), sow: () => inv.seeds >= SEED_COST && plot('sow', 1.5),
+    cook: () => {
+      const fire = !small && near(readyBuilds(s, 'fire'), c); if (!fire || inv.grill + inv.roast + inv.soup >= mouths * 2 || busy(s, c, o => o.act?.kind === 'cook')) return null;
+      const dish = Object.keys(DISHES).find(id => canCook(s, id) && !(DISHES[id].cost.water && inv.water <= mouths)); return dish && { kind: 'cook', dish, x: fire.x, y: fire.y, reach: SOLID.fire + 0.9, time: 4 };
+    },
+    collect: () => { const pet = near(s.animals.filter(a => a.tame && a.ready && !a.follow && dist(a, camp) < 30 && (!small || a.kind === 'chicken' || likes.includes('collect')) && !busy(s, c, o => o.act?.animal === a)), c); return pet && { kind: 'collect', animal: pet, follow: pet, reach: 1.2, time: 1.2 }; },
+    pick: () => {
+      if (foodLeft(s) >= mouths * 2 || doing('pick', 'berries')) return null;
+      const bush = near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && dist(r, camp) < reach), c); return bush && { kind: 'pick', id: bush.id, x: bush.x, y: bush.y, reach: 1.2, time: 1.5 };
+    },
+    fetch: () => !small && inv.water < mouths + plots.filter(b => plotNeeds(b) === 'wet').length * 2 && !doing('fetch', 'water') && shore('fetch', 1.5),
+    fish: () => !small && inv.rod > 0 && inv.fish + inv.grill < mouths && !doing('fish', 'fish') && shore('fish', 9),
+    hunt: () => { if (child || inv.meat + inv.roast >= 2 || rng() >= 0.3 || doing('hunt', 'meat')) return null; const prey = near(s.animals.filter(a => a.kind === 'rabbit' && dist(a, camp) < 26), c); return prey && { kind: 'hunt', animal: prey, follow: prey, reach: 0.9, time: 0.05 }; },
+  };
+  for (const k of [...likes, ...Object.keys(jobs)]) { const job = jobs[k](); if (job) return job; } // primero lo que más le gusta
   return null;
 }
 // Termina un quehacer. Si queda con algo en las manos, lo llevará al almacén.
@@ -200,7 +200,7 @@ export const CHORES = ['harvest', 'wet', 'sow', 'cook', 'pick', 'fetch', 'fish',
 // ---------- Lo que hacen por el pedido del momento ----------
 export function orderAct(s, c, drinkAct) {
   if (!s.order?.left.includes(c.id) || c.dry > 0) return null;
-  const child = isChild(c), camp = campOf(s);
+  const child = isSmall(c), camp = campOf(s);
   if (s.order.kind === 'food') {
     if (foodLeft(s) > 0) return { kind: 'meal', ...mealSpot(s, c), time: 1.4 };
     const bush = child ? null : near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid), c);
@@ -227,8 +227,10 @@ export const GOALS = [
   ['light', 'Ilumina la noche con una antorcha o un farol', s => has(s, 'torch') || has(s, 'lamp')],
   ['way', 'Traza un camino de 10 cuadros', s => paved(s) >= 10, s => `${paved(s)} de 10`],
   ['day', 'Dale a alguien toda tu atención en un día: abrazo, juego y pescado fresco', s => s.done.attention, s => { const c = [...s.twins, ...s.children].map(c => [c, ['hug', 'play', 'fish'].filter(k => c.today[k]).length]).sort((a, b) => b[1] - a[1])[0]; return `hoy, ${c[0].name}: ${c[1]} de 3`; }],
+  ['swim', 'Nada en el lago con Tsuki o Yami', s => s.done.swim],
+  ['grow', 'Cuida a una hija hasta que sea joven', s => s.children.some(c => c.grown)],
   ['love', 'Que Tsuki y Yami lleguen a 90 de cariño', s => s.twins.every(c => c.bond >= 90), s => s.twins.map(c => `${c.name} ${Math.floor(c.bond)}`).join(' · ')],
 ];
 export function checkGoals(s, quiet) {
-  for (const [id, name, met] of GOALS) if (!s.goals.includes(id) && met(s)) { s.goals.push(id); if (!quiet) { s.news.push(`⭐ Meta cumplida: ${name.toLowerCase()}.`); cue(s, 'goal'); } }
+  for (const [id, name, met] of GOALS) if (!s.goals.includes(id) && met(s)) { s.goals.push(id); if (!quiet) { s.news.push(`⭐ Meta cumplida: ${name[0].toLowerCase()}${name.slice(1)}.`); cue(s, 'goal'); } }
 }

@@ -1,12 +1,14 @@
 """Arma los personajes a partir de sus hojas y genera src/cast.js (una sola imagen WebP + coordenadas).
 
-Uso: python3 juego/arte/personajes.py gemelas.png hijas.png otoosan.png [vista_previa.png]
+Uso: python3 juego/arte/personajes.py gemelas.png hijas.png otoosan.png gemelas_poses.png hijas_poses.png otoosan_herramientas.png bano.png [vista_previa.png]
 Necesita Pillow, numpy y scipy. Las hojas de gemelas e hijas son de 4 columnas x 6 filas:
-frente, espalda y perfil de la lavanda, y lo mismo de la cobriza. La de Otoosan se explica más abajo.
+frente, espalda y perfil de la lavanda, y lo mismo de la cobriza. Las demás se explican más abajo.
 
 Cuadros por personaje: f = frente, b = espalda, s = perfil mirando a la derecha.
   f0 b0 s0 quieta · f1 f2 b1 b2 s1 s2 pasos · s3 paso intermedio de s2 · fz ojos cerrados
-Solo Otoosan: a0-a3 hacha · g0 g1 agachado · t0 tz sentado · c0-c3 perfil con los brazos al frente
+c0-c3 cargando · g0 g1 agachada · t0 tz sentada · z0 dormida en el suelo
+Adultos: h0 h1 martillo · w0 w1 saludo. Otoosan: a0-a3 hacha · p0-p2 pico · k0-k2 azada · r0-r3 caña
+Hijas: j0 j1 salto · d0 d1 beber · e0 e1 comer. Los nombres que terminan en W son los adultos en traje de baño.
 El cuerpo sale siempre del mismo cuadro y solo cambian las piernas: así la ropa y la cola no parpadean al caminar.
 """
 import base64, io, json, pathlib, sys
@@ -14,7 +16,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-W, H, AX, AY = 460, 400, 230, 385  # lienzo de trabajo con los pies siempre en (AX, AY)
+W, H, AX, AY = 620, 400, 310, 385  # lienzo de trabajo con los pies siempre en (AX, AY)
 
 def load(path, low, high):
     px = np.array(Image.open(path).convert('RGBA')).astype(np.float32)
@@ -100,9 +102,9 @@ girl(girls, 3, 'copper', AY - 48, 24, 178)
 oto = load(sys.argv[3], 60, 210)
 cell = lambda row, col: oto[row * 384:(row + 1) * 384, col * 432:(col + 1) * 432]
 HIP = AY - 62
-def swap_legs(a):
+def swap_legs(a, hem=HIP):
     """La hoja trae siempre la misma pierna adelante: para el otro paso, la de adelante pasa a ser la del fondo (más oscura) y al revés."""
-    body, low = split(a, HIP); k = np.ones((H, W, 1), np.float32); k[:, AX:] = .74; k[:, :AX] = 1.3
+    body, low = split(a, hem); k = np.ones((H, W, 1), np.float32); k[:, AX:] = .74; k[:, :AX] = 1.3
     low[..., :3] = np.clip(low[..., :3] * k, 0, 255); return over(body, low)
 def at(piece, cx, bottom):
     """Coloca la figura con un centro medido a mano: con el hacha, los pies y la cabeza no sirven de guía."""
@@ -116,15 +118,56 @@ def side(row):
     return passing(s[0], HIP, 30, 200), s[0], s[1], passing(s[1], HIP, 30, 200)
 S, C = side(2), side(5)
 sit = place(cell(4, 2), False)
-EYES, SIT_EYES = [(194, 136, 220, 159), (240, 136, 267, 159)], [(194, 191, 222, 214), (240, 191, 268, 214)]
+shift = lambda boxes: [(x0 + AX - 230, y0, x1 + AX - 230, y1) for x0, y0, x1, y1 in boxes]
+EYES, SIT_EYES = shift([(194, 136, 220, 159), (240, 136, 267, 159)]), shift([(194, 191, 222, 214), (240, 191, 268, 214)])
 cast['otoosan'] = dict(f0=F[0], f1=F[1], f2=F[2], fz=closed_eyes(F[0], EYES), b0=B[0], b1=B[1], b2=B[2], s0=S[0], s1=S[1], s2=S[2], s3=S[3],
                        a0=at(cell(3, 0)[:, ::-1], 219, 371), a1=at(cell(3, 1), 194, 371), a2=at(cell(3, 2), 195, 371), a3=at(cell(3, 3), 192, 371),
                        g0=place(cell(4, 0), False), g1=place(cell(4, 1), False), t0=sit, tz=closed_eyes(sit, SIT_EYES),
                        c0=C[0], c1=C[1], c2=C[2], c3=C[3])
 
+# ---------- Poses de trabajo y de descanso ----------
+def picker(path): sheet = load(path, 60, 210); return lambda row, col: sheet[row * 384:(row + 1) * 384, col * 432:(col + 1) * 432]
+def strut(a, b, hem):
+    """Como stand, pero la cola se queda en su lugar: solo se cambian las piernas."""
+    y, x = np.mgrid[0:H, 0:W]; zone = (y >= hem) & (np.abs(x - AX) < np.where(y < AY - 48, 44, 105))  # la cola queda a los lados, por encima de las botas
+    body, la, lb = a.copy(), a.copy(), b.copy(); body[zone, 3] = 0; la[~zone, 3] = 0; lb[~zone, 3] = 0
+    r, g, bl = lb[..., 0], lb[..., 1], lb[..., 2]; tail = ndimage.binary_dilation(((bl > g + 14) & (r > g)) | ((r > 105) & (r > g * 1.7)), iterations=4) & (x - AX > 32) & (y < AY - 42); lb[tail, 3] = 0
+    lab, _ = ndimage.label(lb[..., 3] > 0); size = np.bincount(lab.ravel()); lb[size[lab] < 90, 3] = 0  # sin restos de la otra cola
+    return [over(body, l) for l in (halves(lb, la) if la[AY - 4, AX:, 3].sum() > lb[AY - 4, AX:, 3].sum() else halves(la, lb), la, lb)]
+def feet(piece):
+    """Centro de los pies y altura del suelo de una figura de pie."""
+    rows, cols = np.nonzero(piece[..., 3] > 128); low = rows.max() + 1; z = cols[rows > low - 14]; return round((z.min() + z.max()) / 2), low
+def stood(piece): return at(piece, *feet(piece))
+
+pose = picker(sys.argv[4])  # de cada una: cargar (2) y martillar (2) · agacharse (2) y sentarse (2) · dormir (2) y saludar (2)
+for name, r, spots in [('tsuki', 0, (198, 178, 229, 190)), ('yami', 3, (180, 171, 229, 213))]:
+    C = strut(place(pose(r, 1), False), place(pose(r, 0), False), AY - 82); sit = place(pose(r + 1, 2), False)
+    cast[name].update(c0=C[0], c1=C[1], c2=C[2], h0=at(pose(r, 2), spots[0], 371), h1=at(pose(r, 3), spots[1], 371), g0=at(pose(r + 1, 0), spots[2], 370), g1=at(pose(r + 1, 1), spots[3], 369),
+                      t0=sit, tz=closed_eyes(sit, green_eyes(sit, 170)), z0=at(pose(r + 2, 0), 218, 341), w0=place(pose(r + 2, 2), False), w1=place(pose(r + 2, 3), False))
+pose = picker(sys.argv[5])  # de cada una: cargar (2) y sentarse (2) · dormir (2) y saltar (2) · vaso, beber y comer (2)
+for name, r in [('lavender', 0), ('copper', 3)]:
+    c = at(pose(r, 0), 228, 367); d = swap_legs(c, AY - 48)
+    cast[name].update(c0=passing(c, AY - 48, 24), c1=c, c2=d, c3=passing(d, AY - 48, 24), t0=place(pose(r, 2), False), tz=place(pose(r, 3), False), z0=at(pose(r + 1, 0), 221, 345),
+                      j0=at(pose(r + 1, 2), 214, 371), j1=at(pose(r + 1, 3), 212, 371), d0=stood(pose(r + 2, 0)), d1=stood(pose(r + 2, 1)), e0=stood(pose(r + 2, 2)), e1=stood(pose(r + 2, 3)))
+pose = picker(sys.argv[6])  # pico, martillo, caña y azada, cuatro cuadros de cada uno
+rod2, rod3 = pose(2, 2).copy(), pose(2, 3).copy(); rod2[137:, 372:, 3] = 0; rod2[345:, 330:, 3] = 0; rod3[50:, 351:, 3] = 0  # el juego dibuja el hilo hasta el agua
+cast['otoosan'].update(p0=at(pose(0, 0), 220, 372), p1=at(pose(0, 1), 175, 371), p2=at(pose(0, 3), 172, 372), h0=at(pose(1, 0), 207, 372), h1=at(pose(1, 1), 175, 371),
+                       r0=at(pose(2, 0), 242, 372), r1=at(pose(2, 1), 168, 372), r2=at(rod2, 181, 373), r3=at(rod3, 190, 372), k0=at(pose(3, 0), 228, 371), k1=at(pose(3, 1), 174, 371), k2=at(pose(3, 2), 175, 371))
+def patting(turn, long):
+    """Caricia en la cabeza: el brazo del fondo, tomado del cuadro de cargar, estirado hacia arriba por detrás del cuerpo de perfil."""
+    y, x = np.mgrid[0:H, 0:W]; arm = cast['otoosan']['c0'].copy(); arm[~((x > AX + 4) & (y > AY - 172) & (y < AY - 118)), 3] = 0
+    px, py, c, s_ = AX - 2, AY - 152, np.cos(turn), np.sin(turn); up = warp(arm, lambda x, y: (px + ((x - px) * c - (y - py) * s_) / long, py - 6 + ((x - px) * s_ + (y - py) * c) / 1.12)); return over(S[0], up)
+cast['otoosan'].update({n: patting(np.deg2rad(d), 1.55) for n, d in (('y0', 33), ('y1', 38), ('u0', 10), ('u1', 15))})  # y: a una adulta sentada; u: a una niña
+pose = picker(sys.argv[7])  # traje de baño: caminar de frente y de perfil, espalda, saludo y dos formas de sentarse
+def bather(name, r, front, side_, back):
+    f = [place(pose(r + a, b), False) for a, b in front]; F = strut(f[0], f[1], HIP) if len(f) > 1 else [f[0]] * 3; s = [place(pose(r + a, b), True) for a, b in side_]
+    cast[name] = dict(f0=F[0], f1=F[1], f2=F[2], b0=place(pose(r + back[0], back[1]), False), s1=s[0], s2=s[1], s0=passing(s[0], HIP, 28, 200), s3=passing(s[1], HIP, 28, 200),
+                      w0=place(pose(r + 1, 1), False), t0=place(pose(r + 1, 2), False), t1=place(pose(r + 1, 3), False))
+bather('otoosanW', 0, [(0, 0), (0, 1)], [(0, 2), (0, 3)], (1, 0)); bather('tsukiW', 2, [(0, 0)], [(0, 2), (0, 3)], (1, 0)); bather('yamiW', 4, [(0, 0), (0, 1)], [(0, 2), (0, 3)], (1, 0))
+
 # Tamaño en pantalla de cada quien (píxeles de pantalla por píxel de la hoja) y cuánto más grande se guarda, para que se vea nítido con la cámara cercana.
 DENSITY = 2.6
-SCALE = {'tsuki': .25, 'yami': .25, 'otoosan': .276, 'lavender': .18, 'copper': .18}
+SCALE = {'tsuki': .25, 'yami': .25, 'otoosan': .276, 'lavender': .18, 'copper': .18, 'tsukiW': .25, 'yamiW': .25, 'otoosanW': .276}
 pieces, same = {}, {}
 for who, frames in cast.items():
     k = SCALE[who] * DENSITY
@@ -145,9 +188,9 @@ for name, twin in same.items(): coords[name] = coords[twin]
 buf = io.BytesIO(); atlas.save(buf, 'WEBP', quality=90, alpha_quality=95, method=6)
 (pathlib.Path(__file__).parent.parent / 'src' / 'cast.js').write_text('// Generado por arte/personajes.py. No editar a mano.\n// personaje_cuadro: [x, y, ancho, alto, pies x, pies y]\n'
     f'export const CAST_DENSITY = {DENSITY};\nexport const CAST = {json.dumps(coords)};\nexport const CAST_URL = \'data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode()}\';\n')
-if len(sys.argv) > 4:
-    sheet_ = Image.new('RGBA', (max(map(len, cast.values())) * 230, len(cast) * 205), (108, 130, 72, 255))
+if len(sys.argv) > 8:
+    sheet_ = Image.new('RGBA', (max(map(len, cast.values())) * 230, len(cast) * 205), (110, 144, 62, 255))
     for j, who in enumerate(cast):
-        for i, n in enumerate(cast[who]): sheet_.alpha_composite(Image.fromarray(cast[who][n].astype(np.uint8)).resize((W // 2, H // 2), Image.LANCZOS), (i * 230, j * 205))
-    sheet_.convert('RGB').save(sys.argv[4])
+        for i, n in enumerate(cast[who]): sheet_.alpha_composite(Image.fromarray(cast[who][n].astype(np.uint8)).crop((AX - 230, 0, AX + 230, H)).resize((230, H // 2), Image.LANCZOS), (i * 230, j * 205))
+    sheet_.convert('RGB').save(sys.argv[8])
 print(f'{len(pieces)} cuadros, {atlas.size}, {len(buf.getvalue()) // 1024} KB')

@@ -41,9 +41,20 @@ def cut(point):
     piece[ndimage.binary_dilation(labels[box] == n, iterations=2) == 0, 3] = 0  # sin restos de las piezas vecinas
     return piece
 
+# El pasto de la lámina es verde oliva y el del suelo, verde vivo: se lleva al mismo tono, sin tocar troncos, piedras ni copas.
+RAMP = np.array([[30, 52, 34], [62, 98, 46], [108, 143, 62], [152, 172, 72], [196, 206, 104]], float)  # de sombra a luz
+GRASSY = {'oak0': .8, 'oak1': .82, 'pine0': .84, 'pine1': .82, 'giant': .78, 'sapling': .84, 'dead': .82}  # en los árboles, solo desde esta altura hacia abajo
+SAME = ('icon', 'shelter', 'fire', 'waterfall', 'berry')
+def greener(name, p):
+    if name.startswith(SAME) and name != 'waterfall': return p
+    r, g, b = p[..., 0], p[..., 1], p[..., 2]; h = p.shape[0]; y = np.mgrid[0:h, 0:p.shape[1]][0] / h; low = GRASSY.get(name, -1)
+    k = np.clip((g / np.maximum(r, 1) - .9) / .1, 0, 1) * np.clip((g / np.maximum(b, 1) - 1.2) / .25, 0, 1) * np.clip((y - low) / .05, 0, 1)
+    tone = np.clip((r * .3 + g * .59 + b * .11) / 255 * 1.05 - .1, 0, .62) / .62 * 4; i = np.minimum(tone.astype(int), 3); f = (tone - i)[..., None]
+    out = p.copy(); out[..., :3] = p[..., :3] * (1 - k[..., None]) + (RAMP[i] * (1 - f) + RAMP[i + 1] * f) * k[..., None]; return out
+
 pieces = {}
 for name, (point, scale, lift) in PIECES.items():
-    p = cut(point)
+    p = greener(name, cut(point))
     h, w = p.shape[:2]
     base = p[int(h * .82):, :, 3] > 128
     ax = float(np.mean(np.nonzero(base)[1])) if name not in ('log0', 'log1', 'log2', 'log3', 'shelter', 'waterfall') else w / 2

@@ -1,12 +1,18 @@
 // Cariño: la atención de cada día, el pescado fresco, jugar con una pluma y los mimos en la cama grande. Sin nada de pantalla.
-import { CARE, CARE_BONUS, CHILD_BOND, MAX_CHILDREN, MAX_MEMORIES, SOLID, NEKO } from './config.js';
+import { CARE, CARE_BONUS, EFFORT, CHILD_BOND, MAX_CHILDREN, MAX_MEMORIES, SOLID } from './config.js';
 import { dist, isFree, freeSpot, walk, walled } from './world.js';
-import { isChild, add, addBond, willHelp, satisfy, putDown, cue, pop } from './camp.js';
+import { isChild, traits, natureOf, add, addBond, willHelp, satisfy, putDown, cue, pop } from './camp.js';
 import { speak } from './talk.js';
 
 const asleepNow = c => c.act?.kind === 'sleep' && c.act.there;
 export function delight(s, c, loud = true, moment = 'nya') { // se le nota contenta: corazones y un maullido; las hijas, risas y notas
   pop(s, c, isChild(c) ? 'note' : 'heart'); if (loud) speak(s, c, moment);
+}
+
+// ---------- Lo que te cansa ----------
+export function spend(s, kind) { const p = s.player, e = EFFORT[kind]; add(p, 'energy', -e.energy); add(p, 'hunger', e.hunger); add(p, 'thirst', e.thirst); }
+export function tooTired(s, kind) { // por qué no tienes fuerzas para eso, o null si sí. Un abrazo siempre se puede
+  const n = s.player.needs, e = EFFORT[kind]; return n.energy - e.energy < 5 ? 'Estás muy cansado. Duerme o recuéstate un rato.' : n.thirst + e.thirst > 95 ? 'Tienes mucha sed. Primero bebe.' : n.hunger + e.hunger > 95 ? 'Tienes mucha hambre. Primero come.' : null;
 }
 
 // ---------- Atención del día ----------
@@ -15,7 +21,7 @@ export const givenToday = c => DAILY.filter(k => c.today[k]);
 export const missingToday = c => DAILY.filter(k => !c.today[k]).map(k => CARE[k].name);
 // Cada atención da cariño; la primera del día es la que más. Con las tres en un mismo día hay premio. Si está molesta, todas cuentan completas: así siempre se puede arreglar.
 export function attend(s, c, kind) {
-  const n = c.today[kind] = (c.today[kind] || 0) + 1, gain = CARE[kind].gain[willHelp(c) ? n - 1 : 0] || 0; addBond(c, gain); delight(s, c, true, kind === 'fish' ? 'fish' : kind === 'play' ? 'got' : 'nya');
+  const n = c.today[kind] = (c.today[kind] || 0) + 1, base = CARE[kind].gain[willHelp(c) ? n - 1 : 0] || 0, gain = base && natureOf(c)?.loves === kind ? base + 2 : base; addBond(c, gain); c.cheer = 1.1; delight(s, c, true, kind === 'fish' ? 'fish' : kind === 'play' ? 'got' : 'nya');
   if (n === 1 && CARE[kind].daily && !missingToday(c).length) { addBond(c, CARE_BONUS); s.done.attention = true; s.news.push(`${c.name} tuvo hoy toda tu atención: está feliz.`); for (let i = 0; i < 3; i++) delight(s, c, false); }
   return gain;
 }
@@ -43,8 +49,8 @@ export function treat(s, c) { // pescado fresco: lo que más les gusta
 // ---------- Jugar: persiguen una pluma atada al hilo de la caña ----------
 const PLAY = { time: 20, line: 3.2, call: 7, crowd: 4 }; // segundos, largo del hilo, desde dónde se unen y cuántas juegan
 export function startPlay(s, c, rng = Math.random) {
-  const p = s.player; if (s.play) return ''; if (dist(c, p) > PLAY.call) return nope(s, `Acércate a ${c.name} para jugar.`);
-  if (asleepNow(c)) return nope(s, `${c.name} está dormida.`); if (c.needs.energy < 12) return nope(s, `${c.name} está muy cansada para jugar.`); if (p.carry) return nope(s, 'Primero deja los troncos.');
+  const p = s.player; if (s.play) return ''; if (p.swim || c.swim) return nope(s, 'Primero salgan del agua.'); if (dist(c, p) > PLAY.call) return nope(s, `Acércate a ${c.name} para jugar.`);
+  if (asleepNow(c)) return nope(s, `${c.name} está dormida.`); if (c.needs.energy < 12) return nope(s, `${c.name} está muy cansada para jugar.`); if (p.carry) return nope(s, 'Primero deja los troncos.'); if (tooTired(s, 'play')) return nope(s, tooTired(s, 'play'));
   p.bed = p.fishing = null; const near = s.children.slice(0, s.settings.visibleChildren).filter(k => k !== c && dist(k, p) < PLAY.call && !asleepNow(k) && k.needs.energy > 12).slice(0, PLAY.crowd - 1), who = [c, ...near];
   for (const k of who) { putDown(s, k); k.act = { kind: 'toy', x: k.x, y: k.y, reach: 9, time: Infinity }; k.route = null; k.wait = 0.3; }
   s.play = { t: 0, who, caught: 0, turn: 0, toy: { x: p.x, y: p.y, from: { x: p.x, y: p.y }, to: { x: p.x, y: p.y }, k: 1, rest: 0 } }; toss(s, rng); cue(s, 'cast', p); speak(s, c, 'play');
@@ -60,7 +66,7 @@ export function tug(s, aim, rng = Math.random) { if (s.play) { toss(s, rng, aim)
 export function stopPlay(s) {
   const g = s.play; if (!g) return ''; s.play = null; const fun = g.t > 4 || g.caught > 0, n = g.caught, times = `${n} ${n > 1 ? 'veces' : 'vez'}`;
   for (const c of g.who) { if (c.act?.kind === 'toy') c.act = null; c.leap = 0; if (fun) { attend(s, c, 'play'); add(c, 'fun', -60); add(c, 'social', -15); add(c, 'energy', -3); remember(c, 'Jugó con la pluma'); } }
-  if (!fun || !g.who.length) return ''; s.done.toy = true;
+  if (!fun || !g.who.length) return ''; s.done.toy = true; spend(s, 'play');
   return g.who.length > 1 ? `${n ? `¡La atraparon ${times}! ` : ''}Se divirtieron mucho.` : `${n ? `¡${g.who[0].name} la atrapó ${times}! ` : ''}Se divirtió mucho.`;
 }
 export function updatePlay(s, dt, rng) {
@@ -74,7 +80,7 @@ export function updatePlay(s, dt, rng) {
     if (d < 0.62 && t.k >= 1) { // ¡lo atrapó!
       g.caught++; c.leap = 0.45; c.wait = 0.7; delight(s, c, g.caught % 2 === 1, 'got'); add(c, 'fun', -4); if (g.t < PLAY.time) toss(s, rng); break;
     }
-    const pace = (NEKO[c.id] || NEKO.child).run * (d > 2.2 ? 1 : d > 1.2 ? 0.62 : 0.4) * dt; c.moving = walk(s, c, dx, dy, Math.min(pace, d)) > pace * 0.2;
+    const pace = traits(c).run * (d > 2.2 ? 1 : d > 1.2 ? 0.62 : 0.4) * dt; c.moving = walk(s, c, dx, dy, Math.min(pace, d)) > pace * 0.2;
     if (!c.moving && t.rest > 1.5) { toss(s, rng); break; } // algo le estorba: que caiga en otro lado
   }
   if (t.rest > 2.6) toss(s, rng); if (g.t > PLAY.time) s.news.push(stopPlay(s));
@@ -87,41 +93,51 @@ export function whyNot(s, c) { // por qué prefiere otro momento, o null si acep
 export const childWhyNot = (s, c) => (s.children.length >= MAX_CHILDREN ? 'La familia ya está completa.' : c.bond < CHILD_BOND ? `Con ${CHILD_BOND} de cariño (tiene ${Math.round(c.bond)}).` : null);
 const inRoom = (c, b, far) => dist(c, b) < far;
 export const sleepingKid = (s, b) => s.children.slice(0, s.settings.visibleChildren).find(k => asleepNow(k) && inRoom(k, b, 8) && !walled(s, k, b)) || null; // si una hija duerme en ese cuarto, no es el momento
-const others = (s, v) => [...s.twins, ...s.children.slice(0, s.settings.visibleChildren)].filter(c => c !== v.who);
+const others = (s, v) => [...s.twins, ...s.children.slice(0, s.settings.visibleChildren)].filter(c => !v.with.includes(c));
 const nosy = (s, v) => others(s, v).filter(c => inRoom(c, v.bed, 7) && !walled(s, c, v.bed));
 export function awayFrom(s, c, rng = Math.random) { // un lugar lejos de la cama, para que las demás anden por su lado
   const b = s.scene.bed, turn = Math.atan2(c.y - b.y, c.x - b.x) + (rng() - 0.5) * 1.6; for (let i = 0; i < 10; i++) { const a = turn + i * 0.63, at = freeSpot(s, b.x + Math.cos(a) * 11, b.y + Math.sin(a) * 11); if (at && dist(at, b) > 8) return at; } return { x: c.x, y: c.y };
 }
 export const goAway = (s, c, rng) => ({ kind: isChild(c) ? 'play' : 'explore', ...awayFrom(s, c, rng), reach: 0.8, time: 14 });
+export const names = list => list.map(c => c.name).join(' y ');
+export const whyNotBoth = s => { for (const c of s.twins) { const no = whyNot(s, c); if (no) return `${c.name}: ${no}`; } return null; }; // las dos tienen que querer
 const lieDown = v => ({ kind: 'cuddle', bed: v.bed, slot: 0, x: v.bed.x, y: v.bed.y, reach: SOLID.bed + 0.95, time: Infinity });
-export function invite(s, c, bed, rng = Math.random) {
-  const no = whyNot(s, c) || (sleepingKid(s, bed) && `${sleepingKid(s, bed).name} está dormida aquí. Esperen a la mañana o pon la cama en otro cuarto.`); if (no) return no;
-  if (s.play) stopPlay(s); const p = s.player; putDown(s, p); putDown(s, c); p.fishing = null; p.bed = { b: bed, time: 0 };
-  const v = s.scene = { who: c, bed, step: 'come', t: 0, beat: 0, beats: 0, want: null, ask: false }; // ask: se está confirmando si llega una hija
-  c.act = lieDown(v); c.route = null;
-  for (const o of nosy(s, v)) { putDown(s, o); o.act = goAway(s, o, rng); o.route = null; } return `${c.name} viene contigo.`;
+export function invite(s, who, bed, rng = Math.random) { // who: Tsuki, Yami o las dos
+  const list = [].concat(who), kind = list.length > 1 ? 'both' : 'cozy', kid = sleepingKid(s, bed), no = tooTired(s, kind) || (list.length > 1 ? whyNotBoth(s) : whyNot(s, who)) || (kid && `${kid.name} está dormida aquí. Esperen a la mañana o pon la cama en otro cuarto.`); if (no) return no;
+  if (s.play) stopPlay(s); const p = s.player; putDown(s, p); p.fishing = null; if (p.bed?.b !== bed) { p.bed = { b: bed, time: 0 }; cue(s, 'flop', bed, { wait: 0.45 }); }
+  const v = s.scene = { with: list, kind, bed, step: 'come', t: 0, beat: 0, beats: 0, want: null, ask: '', mother: null }; // ask: 'who' o 'sure', mientras se decide si llega una hija
+  for (const c of list) { putDown(s, c); c.act = lieDown(v); c.route = null; }
+  for (const o of nosy(s, v)) { putDown(s, o); o.act = goAway(s, o, rng); o.route = null; } return `${names(list)} ${list.length > 1 ? 'vienen' : 'viene'} contigo.`;
 }
-export function decideScene(s, want) { const v = s.scene; if (v?.step !== 'cozy' || (want === 'child' && childWhyNot(s, v.who))) return; v.want = want; v.step = 'end'; v.t = 0; }
-export function endScene(s) { const c = s.scene?.who; s.scene = null; if (c?.act?.kind === 'cuddle') { c.act = null; c.route = null; } }
-export function finishScene(s) { // da el cariño y termina. Devuelve con quién fue
-  const c = s.scene.who; s.done.cozy = true; attend(s, c, 'cozy'); add(c, 'social', -50); add(c, 'fun', -20); remember(c, 'Mimos con Otoosan'); endScene(s); s.player.bed.time = 0; return c;
+// Una hija tiene una sola mamá: con las dos, primero se elige quién.
+// Mientras dura, el cuarto es solo de ustedes: quien iba para allá, aunque fuera a dormir, espera a que terminen.
+function keepOut(s, v, rng) {
+  for (const o of others(s, v)) {
+    if (o.act && inRoom(o.act, v.bed, 7) && !walled(s, o.act, v.bed)) { putDown(s, o); o.act = goAway(s, o, rng); o.route = null; }
+    if (v.step !== 'come' && inRoom(o, v.bed, 7) && !walled(s, o, v.bed)) Object.assign(o, awayFrom(s, o, rng), { act: null, route: null });
+  }
+}
+export function decideScene(s, want, mother = s.scene?.with[0]) { const v = s.scene; if (v?.step !== 'cozy' || (want === 'child' && childWhyNot(s, mother))) return; v.want = want; v.mother = want === 'child' ? mother : null; v.step = 'end'; v.t = 0; }
+export function endScene(s) { const v = s.scene; s.scene = null; for (const c of v?.with || []) if (c.act?.kind === 'cuddle') { c.act = null; c.route = null; } }
+export function finishScene(s) { // da el cariño, cansa y termina. Devuelve cómo fue
+  const v = s.scene; s.done.cozy = true; for (const c of v.with) { attend(s, c, 'cozy'); add(c, 'social', -50); add(c, 'fun', -20); add(c, 'energy', -8); remember(c, 'Mimos con Otoosan'); } spend(s, v.kind); endScene(s); s.player.bed.time = 0; return v;
 }
 export function updateScene(s, dt, rng) {
-  const v = s.scene; if (!v) return; const c = v.who, b = v.bed, p = s.player; v.t += dt;
-  if (p.bed?.b !== b || !s.structures.includes(b)) { endScene(s); return; }
-  if (c.act?.kind !== 'cuddle') { c.act = lieDown(v); c.route = null; v.t = Math.max(v.t, 9); } // algo la distrajo en el camino
+  const v = s.scene; if (!v) return; const b = v.bed, p = s.player; v.t += dt;
+  if (p.bed?.b !== b || !s.structures.includes(b)) { endScene(s); return; } keepOut(s, v, rng);
+  for (const c of v.with) if (c.act?.kind !== 'cuddle') { c.act = lieDown(v); c.route = null; v.t = Math.max(v.t, 9); } // algo la distrajo en el camino
   if (v.step === 'come') {
-    if (!c.act.there && v.t > 10) { // no halló por dónde: ya está junto a la cama
+    if (v.t > 10) for (const c of v.with) if (!c.act.there) { // no halló por dónde: ya está junto a la cama
       for (let i = 0; i < 16; i++) { const a = i * 0.39, x = b.x + Math.cos(a) * 1.7, y = b.y + Math.sin(a) * 1.7; if (isFree(s, x, y) && !walled(s, { x, y }, b)) { Object.assign(c, { x, y, route: null }); break; } } c.act.there = true;
     }
-    if (!c.act.there) return; const near = nosy(s, v); if (near.length && v.t < 14) return;
-    for (const o of near) Object.assign(o, awayFrom(s, o, rng), { act: null, route: null }); v.step = 'cozy'; v.t = 0; v.beat = 0.4; cue(s, 'hearts', b); return;
+    if (v.with.some(c => !c.act.there)) return; const near = nosy(s, v); if (near.length && v.t < 14) return;
+    for (const o of near) Object.assign(o, awayFrom(s, o, rng), { act: null, route: null }); v.step = 'cozy'; v.t = 0; v.beat = 0.9; cue(s, 'hearts', b); return; // el primer corazón espera a que caigan en la cama
   }
-  c.act.there = true; v.beat -= dt; const end = v.step === 'end';
+  for (const c of v.with) c.act.there = true; v.beat -= dt; const end = v.step === 'end';
   if (v.beat <= 0) {
-    v.beat = end ? 0.26 : 0.75; const n = v.beats++; pop(s, n % 2 ? p : c, 'heart');
-    if (n % 3 === 0) speak(s, c, 'cozy');
+    v.beat = end ? 0.26 : 0.75 / Math.sqrt(v.with.length); const n = v.beats++, all = [...v.with, p]; pop(s, all[n % all.length], 'heart');
+    if (n % 3 === 0) speak(s, v.with[(n / 3) % v.with.length], 'cozy');
   }
   if (v.step === 'cozy') { if (v.t > 25 && !v.ask) decideScene(s, 'hug'); return; } // sin elegir nada: solo mimos
-  if (v.step === 'end' && v.t > 2.6) { if (v.want === 'child') v.step = 'fade'; else s.news.push(`${finishScene(s).name} ronronea a tu lado.`); } // fade: la pantalla funde a negro y pasa el tiempo
+  if (v.step === 'end' && v.t > 2.6) { if (v.want === 'child') v.step = 'fade'; else { const w = finishScene(s).with; s.news.push(`${names(w)} ${w.length > 1 ? 'ronronean' : 'ronronea'} a tu lado.`); } } // fade: la pantalla funde a negro y pasa el tiempo
 }

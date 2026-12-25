@@ -1,12 +1,15 @@
 // El campamento: momentos del día, pedidos de la familia, planos, troncos, almacén y tareas. Sin nada de pantalla.
-import { PHASES, BUILDS, SOLID, HOME, NEKO, HELP_BOND, LOG_WOOD, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, YIELD, MAP } from './config.js';
+import { PHASES, BUILDS, SOLID, HOME, NEKO, NATURES, HELP_BOND, LOG_WOOD, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, YIELD, MAP } from './config.js';
 import { LANDMARKS, dist, waterAt, nearestRiver, resourcesNear, alongX, isFree, freeSpot, unstamp, setAmount, digest, rebuilt, onTrail } from './world.js';
 
-export const isChild = c => c.id.startsWith('child');
+export const isChild = c => c.id.startsWith('child'); // una hija, niña o joven
+export const isSmall = c => isChild(c) && !c.grown;  // todavía niña
+export const traits = c => NEKO[c.id] || (c.grown ? NEKO.young : NEKO.child);
+export const natureOf = c => NATURES[c.nature] || null; // solo las hijas; Tsuki y Yami ya son como son
 export const shownFamily = s => [...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
 const clamp = v => Math.max(0, Math.min(100, v));
 export const add = (c, need, v) => { c.needs[need] = clamp(c.needs[need] + v); };
-const strengthOf = c => (NEKO[c.id] || NEKO.child).strength;
+const strengthOf = c => traits(c).strength;
 export const addBond = (c, v) => { if ('bond' in c) c.bond = clamp(c.bond + v); };
 export const willHelp = c => c.bond >= HELP_BOND;
 // Lo que se ve y se oye. Las reglas solo lo anotan; el dibujo y el sonido lo recogen.
@@ -45,12 +48,12 @@ const refreshBeds = s => { const beds = assignBeds(s); s.order.left = shownFamil
 // Detalles que hacen acogedor el campamento: cada uno suma un poco de cariño por noche.
 export const comfort = s => Math.min(3, ['roof', 'table', 'bench', 'clothesline', 'lamp'].filter(t => s.structures.some(b => b.type === t && !b.plan)).length);
 
-// Reparte lugares para dormir. La cama grande es de los adultos (el centro queda para Otoosan) y cada camita o cuna, de una hija.
+// Reparte lugares para dormir. La cama grande es de los adultos (el centro queda para Otoosan) y cada camita, de una hija.
 export function assignBeds(s) {
   const spots = [];
   for (const b of s.structures) if (!b.plan) {
     if (b.type === 'bed') spots.push({ b, slot: 0, who: 'adult' }, { b, slot: 2, who: 'adult' });
-    if (b.type === 'cot' || b.type === 'cradle') spots.push({ b, slot: 0, who: 'child' });
+    if (b.type === 'cot') spots.push({ b, slot: 0, who: 'child' });
     if (b.type === 'shelter') spots.push({ b, slot: 0 }, { b, slot: 1 });
   }
   const out = new Map();
@@ -65,7 +68,7 @@ export function assignBeds(s) {
 // ---------- Construcciones ----------
 const spec = type => BUILDS[type] || { size: [1, 1] };
 export const layerOf = type => { const k = spec(type); return k.ground ? 'ground' : k.edge ? 'edge' : k.roof ? 'roof' : 'thing'; }; // en una loseta cabe una cosa de cada capa
-export const TURNS = ['bed', 'cot', 'cradle', 'table', 'bench', 'clothesline', 'chest', 'logpile', 'plankpile', 'roof', 'shelter']; // las que se pueden girar
+export const TURNS = ['bed', 'cot', 'table', 'bench', 'clothesline', 'chest', 'logpile', 'plankpile', 'roof', 'shelter']; // las que se pueden girar
 export const halfOf = b => { const [w, h] = spec(b.type).size; return alongX(b) ? [h / 2, w / 2] : [w / 2, h / 2]; }; // medio ancho en x y en y
 export const girth = b => Math.max(...halfOf(b));
 export function snap(type, x, y, flip) {
@@ -158,7 +161,7 @@ export const needsLeft = plan => Object.entries(plan.need).filter(([, n]) => n >
 export function finishBuild(s, b) {
   delete b.plan; rebuilt(s);
   if (BUILDS[b.type].ground) return;
-  for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME); // que nadie quede dentro
+  for (const c of [s.player, ...s.twins, ...s.children]) if (!c.swim && !isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME); // que nadie quede dentro
   for (const o of s.items) if (!isFree(s, o.x, o.y, 0.1)) Object.assign(o, freeSpot(s, o.x, o.y, 0.1) || HOME);
   if (!BUILDS[b.type].edge) { s.news.push(`¡Listo! ${BUILDS[b.type].name}.`); cue(s, 'built', b); } // las paredes son muchas: no se avisa de cada una
 }
@@ -222,10 +225,10 @@ export function haulAct(s, c) { // con las manos llenas: al plano que lo necesit
   return { kind: 'haul', ...storeOf(s, c, key), time: 0.4 };
 }
 export function jobFor(s, c) {
-  const child = isChild(c), camp = campOf(s), reach = child ? 14 : 45, plans = plansOf(s), strong = strengthOf(c);
+  const child = isSmall(c), camp = campOf(s), reach = child ? 14 : 45, plans = plansOf(s), strong = strengthOf(c);
   const ready = near(plans.filter(b => !needsLeft(b.plan).length), c);
   if (ready && !child) return { kind: 'build', target: ready, x: ready.x, y: ready.y, reach: girth(ready) + 0.8, time: 60 };
-  if (child) { const busy = s.children.find(o => o !== c && o.carry?.type === 'log' && !s.children.some(h => h.act?.follow === o) && dist(o, c) < 9); if (busy) return { kind: 'help', follow: busy, reach: 1.15, time: 60 }; }
+  if (child) { const busy = s.children.find(o => o !== c && isSmall(o) && o.carry?.type === 'log' && !s.children.some(h => h.act?.follow === o) && dist(o, c) < 9); if (busy) return { kind: 'help', follow: busy, reach: 1.15, time: 60 }; }
   const taken = new Set(workers(s).map(o => o.act?.item)), log = near(s.items.filter(o => !taken.has(o) && dist(o, camp) < reach), c);
   if (log) return { kind: 'log', item: log, x: log.x, y: log.y, reach: 0.8, time: 0.6 };
   for (const key of ['wood', 'stone', 'fiber', 'rope']) {

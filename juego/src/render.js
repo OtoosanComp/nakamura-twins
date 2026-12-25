@@ -21,12 +21,18 @@ export function lightAt(minute) {
   return [1, 2, 3].map(n => Math.round(a[n] + (b[n] - a[n]) * k));
 }
 const WISH = { water: 'drop', food: 'meat', bed: 'bed' }, HOLD = { stone: 'iconStone', fiber: 'grass2', berries: 'basket', water: 'bucket', rope: 'iconRope' };
-const TOOL = { build: 'hammer', harvest: 'basket', pick: 'basket', wet: 'bucket', fetch: 'bucket', sow: 'seeds', cook: 'soup', collect: 'bucket' }; // lo que llevan en la mano al trabajar
+const TOOL = { build: 'hammer', harvest: 'basket', pick: 'basket', wet: 'bucket', fetch: 'bucket', sow: 'seeds', cook: 'soup', collect: 'bucket' }; // lo que llevan en la mano al trabajar, si su dibujo no lo trae ya
+// Cuadros de cada quehacer. Tsuki y Yami martillan (h) y se agachan (g); las hijas comen (e) y beben (d).
+const WORK = { build: 'h', harvest: 'g', pick: 'g', sow: 'g', wet: 'g', fetch: 'g', collect: 'g', drink: 'g', eat: 'g' }, KID_WORK = { meal: 'e', eat: 'e', sip: 'd', drink: 'd' }, RHYTHM = { h: 4.4, g: 1.5, e: 2.4, d: 1.3 };
+const SWING = { axe: ['a', 0.22, 0.42, 0.75], mine: ['p', 0.3, 0.5], hammer: ['h', 0.4], hoe: ['k', 0.3, 0.5], pick: ['g', 0.5] }; // golpes de Otoosan: cuadros y en qué momento pasa al siguiente
+const HAND = { otoosan: [21, 38], child: [13, 21], twin: [24, 36] }; // dónde quedan las manos al cargar
+const ROD_TIP = { r2: [55, 66], r3: [44, 89] }; // punta de la caña en los dibujos de Otoosan pescando
+const GROWN = 1.17; // cuánto más alta es una hija joven
 const CADENCE = { adult: 3.6, child: 4.4 }; // ritmo de los pasos
 const STRIDE = { cow: 1.3, deer: 1.4, boar: 1.1, sheep: 1, pig: 0.9, fox: 1.1, chicken: 0.5, rabbit: 1.2 }; // cuadros que avanza un animal en un ciclo de pasos
 const SHADE = { chest: [25, 12], well: [36, 17], fire: [34, 16], lamp: [11, 6], torch: [7, 4], table: [40, 18], bench: [34, 15], logpile: [38, 17], plankpile: [38, 17], cow: [38, 13], deer: [27, 10], boar: [31, 11], sheep: [26, 10], pig: [25, 9], fox: [23, 8], chicken: [11, 5], rabbit: [12, 5] };
-// Dónde queda la cabeza de quien duerme, según el mueble y su lugar.
-const PILLOW = { bed: [[-32, -35], [-19, -42], [-6, -49]], cot: [[15, -36]], cradle: [[12, -33]] };
+const HEADS = { tsuki: [-34, -40], otoosan: [-16, -52], yami: [4, -57], cot: [15, -30] }; // dónde queda la cabeza de quien está acostado: cada quien tiene su lugar en la cama grande
+const HOP_TIME = 0.5, BOUNCE = 0.45; // segundos que dura el brinco a la cama y lo que rebota el colchón
 const FLAMES = 8, FIRE_AT = { fire: ['hearthFire', 0, -6.6], torch: ['torchFire', 18.2, -30.7] }; // cuadros de la llama y dónde va, según lo que arde
 const LEAF = 0.92, WIDE = 1.45; // largo de la hoja de una puerta, en cuadros, y cuánto se abre (radianes)
 const CAST_SCALE = 1 / CAST_DENSITY;
@@ -122,21 +128,30 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   // px: pone el lienzo en píxeles del mundo; world: en losetas. X, Y, w, h: lo que abarca, en píxeles del mundo.
   function paintGround(g, px, world, { X, Y, w, h: tall }, near, list, plain) {
     // El pasto es difuminado: se pinta a media resolución, con un margen para que no se note la unión, y luego se amplía. Así cuesta mucho menos.
-    const lawn = document.createElement('canvas'), l = lawn.getContext('2d', { alpha: false }), edge = 8, bw = w + edge * 2, bh = tall + edge * 2; lawn.width = bw / 2; lawn.height = bh / 2; l.setTransform(0.5, 0, 0, 0.5, (edge - X) / 2, (edge - Y) / 2); l.fillStyle = '#6f8246'; l.fillRect(X - edge, Y - edge, bw, bh);
+    const lawn = document.createElement('canvas'), l = lawn.getContext('2d', { alpha: false }), edge = 8, bw = w + edge * 2, bh = tall + edge * 2; lawn.width = bw / 2; lawn.height = bh / 2; l.setTransform(0.5, 0, 0, 0.5, (edge - X) / 2, (edge - Y) / 2); l.fillStyle = '#6c8f3e'; l.fillRect(X - edge, Y - edge, bw, bh);
     const dab = (color, x, y, w, h, a, to = l) => { to.globalAlpha = a; to.drawImage(tint(color).c, x - w / 2, y - h / 2, w, h); };
     for (let y = Math.floor(Y / 26) - 3; y * 26 < Y + tall + 60; y++) for (let x = Math.floor(X / 44) - 3; x * 44 < X + w + 90; x++) {
       const px = (x + hash(x, y, 60)) * 44, py = (y + hash(x, y, 61)) * 26, wx = (px / HW + py / HH) / 2, wy = (py / HH - px / HW) / 2;
       const f = noise(wx / 11, wy / 11, 3), v = hash(x, y, 62), out = Math.max(-wx, -wy, wx - MAP, wy - MAP);
       if (out > 1) { dab('#26351f', px, py, 190, 110, Math.min(1, out / 7)); continue; }
-      dab(f > 0.5 ? (v < 0.5 ? '#566a35' : '#5f6a3a') : v < 0.5 ? '#87974f' : '#7a8f4a', px, py, 110 + v * 70, 60 + v * 34, 0.5);
+      dab(f > 0.5 ? (v < 0.5 ? '#567733' : '#5f8238') : v < 0.5 ? '#7b9e47' : '#739643', px, py, 110 + v * 70, 60 + v * 34, 0.42);
     }
-    const h = toScreen(HOME.x, HOME.y); dab('#98a35c', h.x, h.y, CLEARING * 85, CLEARING * 42, 0.7); px(); g.drawImage(lawn, X - edge, Y - edge, bw, bh);
+    const h = toScreen(HOME.x, HOME.y); dab('#7fa24a', h.x, h.y, CLEARING * 85, CLEARING * 42, 0.5); px(); g.drawImage(lawn, X - edge, Y - edge, bw, bh); if (!plain) blades(g, near, X, Y, w, tall);
     trails(g, world, near); world(); g.lineCap = g.lineJoin = 'round';
     if (RIVER.some(p => near(toScreen(p.x, p.y), 330))) for (const [p, color] of water) { g.fillStyle = color; g.fill(p); }
     px();
     for (const f of FORDS) { const [a, b] = f.line, n = Math.round(Math.hypot(a.x - b.x, a.y - b.y) / 0.62); for (let i = 0; i <= n; i++) { const q = toScreen(a.x + (b.x - a.x) * i / n + (hash(i, 4, 64) - 0.5) * 0.3, a.y + (b.y - a.y) * i / n + (hash(i, 5, 64) - 0.5) * 0.3); if (near(q, 60)) { blob(g, '#2b4d4c66', q.x, q.y + 4, 22, 9); stampAt(g, piece('step' + (i % 3), 1.1), q); } } }
     if (!plain) for (const o of scenery.flat) { const q = o.q; if (near(q, 50)) { g.globalAlpha = o.alpha || 1; stampAt(g, piece(o.name, Math.round((o.size || 1) * 10) / 10), q); } }
     g.globalAlpha = 1; laid(g, px, world, list, plain);
+  }
+  // Matas de pasto, tréboles y florecitas sobre el suelo. Van debajo de senderos, agua y pisos.
+  function blades(g, near, X, Y, w, tall) {
+    for (let j = Math.floor(Y / 21) - 1; j * 21 < Y + tall + 30; j++) for (let i = Math.floor(X / 38) - 1; i * 38 < X + w + 38; i++) {
+      const u = hash(i, j, 90); if (u > 0.46) continue; const q = { x: (i + hash(i, j, 91)) * 38, y: (j + hash(i, j, 92)) * 21 }; if (!near(q, 40)) continue;
+      const wx = (q.x / HW + q.y / HH) / 2, wy = (q.y / HH - q.x / HW) / 2, v = hash(i, j, 93); if (wx < 0 || wy < 0 || wx > MAP || wy > MAP) continue;
+      const wild = noise(wx / 11, wy / 11, 3), name = u < 0.012 ? 11 : u < 0.03 && wild > 0.45 ? 12 + Math.floor(v * 3) : wild > 0.52 && v < 0.35 ? 8 + (v < 0.17 ? 0 : 1) : u > 0.42 ? 10 : Math.floor(v * 8); g.globalAlpha = 0.9; stampAt(g, kit('tuft' + name), q);
+    }
+    g.globalAlpha = 1;
   }
   const stampAt = (g, s, q) => g.drawImage(s.c, q.x - s.ax, q.y - s.ay, s.w, s.h);
   // Senderos del bosque: primero los tramos rectos y encima las esquinas, los cruces y las puntas, que se desvanecen hacia el tramo.
@@ -276,30 +291,41 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     });
   }
 
-  function person(look, frame) {
-    const [sx, sy, w, h, ax, ay] = CAST[`${look}_${frame}`], k = CAST_SCALE, pad = 8;
-    return sprite(`c${look}${frame}`, w * k + pad * 2, h * k + pad * 2, ax * k + pad, ay * k + pad, g => {
-      const tall = CAST[`${look}_f0`][3] * k; blob(g, '#0004', 0, -1, tall * 0.21, tall * 0.085);
+  function person(look, frame, size = 1) {
+    const [sx, sy, w, h, ax, ay] = CAST[`${look}_${frame}`], k = CAST_SCALE * size, pad = 8;
+    return sprite(`c${look}${frame}${size === 1 ? '' : 'j'}`, w * k + pad * 2, h * k + pad * 2, ax * k + pad, ay * k + pad, g => {
+      const tall = CAST[`${look}_f0`][3] * k, flat = frame === 'z0' || frame[0] === 't' ? 1.6 : 1; blob(g, '#0004', 0, -1, tall * 0.21 * flat, tall * 0.085); // acostada o sentada, la sombra es más ancha
       g.drawImage(castArt, sx, sy, w, h, -ax * k, -ay * k, w * k, h * k);
     });
   }
+
+  // Nadando solo se ve de los hombros para arriba; lo demás queda bajo el agua.
+  function bather(look, frame) {
+    const [sx, sy, w, h, ax] = CAST[`${look}_${frame}`], k = CAST_SCALE, cut = Math.round(CAST[`${look}_f0`][3] * 0.55);
+    return sprite(`v${look}${frame}`, w * k + 4, cut * k + 4, ax * k + 2, cut * k + 2, g => {
+      g.drawImage(castArt, sx, sy, w, cut, -ax * k, -cut * k, w * k, cut * k); g.globalCompositeOperation = 'source-atop'; const f = g.createLinearGradient(0, -11, 0, 0); f.addColorStop(0, '#4b7f7c00'); f.addColorStop(1, '#4b7f7ce6'); g.fillStyle = f; g.fillRect(-60, -11, 120, 12);
+    });
+  }
+  const SUIT = { fz: 'f0', b1: 'b0', b2: 'b0', w1: 'w0' }, dressed = (c, child, frame) => { const f = SUIT[frame] || frame, suit = c.suit && /^[fbsw]/.test(f); return suit ? [c.id + 'W', f] : [child ? c.hair : c.id, frame]; }; // en traje de baño solo caminan, saludan y nadan
 
   // Elige el cuadro. El ritmo de los pasos sigue la velocidad real, así los pies casi no patinan.
   function poseOf(c, child, time) {
     let g = gait.get(c.id); if (!g) { g = { x: c.x, y: c.y, time, step: 0, view: 'f', flip: false, seed: gait.size * 1.7 }; gait.set(c.id, g); }
     const d = Math.hypot(c.x - g.x, c.y - g.y), dt = Math.max(0, time - g.time); g.x = c.x; g.y = c.y; g.time = time;
-    if ((c.act?.kind === 'rest' || c.act?.kind === 'sleep') && c.act.there) { g.view = 'f'; g.flip = false; return [g, 'fz']; }
+    const job = c.act?.there ? c.act.kind : null, turn = (frames, speed) => frames + Math.floor(time * speed + g.seed) % 2;
+    if (job === 'sleep') { g.view = 'f'; g.flip = g.seed % 3.4 > 1.7; return [g, 'z0']; } if (job === 'rest') { g.view = 'f'; g.flip = false; return [g, (time + g.seed) % 7 < 5.6 ? 'tz' : 't0']; }
     const f = c.face || { x: 1, y: 1 }, dx = (f.x - f.y) * HW, dy = (f.x + f.y) * HH, side = Math.abs(dx), up = Math.abs(dy) * (g.view === 's' ? 0.85 : 1.25); // margen: en diagonal no cambia de vista a cada rato
     const blink = (time + g.seed) % 4.3 < 0.13;
-    if (c.swing) { // golpes y agacharse: solo Otoosan tiene estos cuadros
-      if (side > 2) g.flip = dx < 0; g.view = 's'; const n = c.swing.t / 0.5;
-      return [g, c.swing.kind === 'axe' ? 'a' + (n < 0.22 ? 0 : n < 0.42 ? 1 : n < 0.75 ? 2 : 3) : 'g' + (n < 0.5 ? 0 : 1)];
-    }
+    const aim = frame => { if (side > 2) g.flip = dx < 0; g.view = 's'; return [g, frame]; };
+    if (c.swing) { const [name, ...at] = SWING[c.swing.kind], n = c.swing.t / 0.5; return aim(name + at.filter(k => n >= k).length); }
+    if (c.fishing) return aim(c.fishing.t < 0.22 ? 'r0' : c.fishing.t < 0.5 ? 'r1' : biting(c) ? 'r3' : 'r2');
+    const move = !c.moving && !c.carry && (child ? KID_WORK : c.id !== 'otoosan' && WORK)?.[job]; if (move) return aim(turn(move, RHYTHM[move]));
+    if (!c.moving && !c.carry && c.cheer > 0) { g.view = 'f'; g.flip = false; return [g, turn(child ? 'j' : 'w', 5)]; }
     if (c.idle > 14) { g.view = 'f'; g.flip = false; return [g, blink || (time + g.seed) % 9 < 1.2 ? 'tz' : 't0']; }
-    g.view = side > up ? 's' : dy < 0 ? 'b' : 'f'; g.flip = g.view === 's' && dx < 0; const hands = g.view === 's' && c.carry && c.id === 'otoosan' ? 'c' : g.view;
+    g.view = side > up ? 's' : dy < 0 ? 'b' : 'f'; g.flip = g.view === 's' && dx < 0; const twin = !child && c.id !== 'otoosan', hands = c.carry && (g.view === 's' || (twin && g.view === 'f')) ? 'c' : g.view; if (hands === 'c') g.flip = dx < 0;
     if (!c.moving) { g.step = 0; return [g, g.view === 'f' && blink ? 'fz' : hands + '0']; }
     if (d < 2) g.step += Math.sqrt(d * dt) * (child ? CADENCE.child : CADENCE.adult);
-    return [g, hands + (g.view === 's' ? '1023' : '1020')[Math.floor(g.step) % 4]];
+    return [g, hands + (g.view === 's' && !(twin && hands === 'c') ? '1023' : '1020')[Math.floor(g.step) % 4]];
   }
   function creature(a, q, time) {
     const id = 'a' + a.id; let g = gait.get(id); if (!g || g.kind !== a.kind) { g = { kind: a.kind, x: a.x, y: a.y, step: a.id, flip: a.id % 2 === 1, seed: a.id * 1.3 }; gait.set(id, g); }
@@ -338,15 +364,18 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     else { const name = HOLD[l.type] || l.type; put(KIT[name] ? kit(name) : piece(name, 0.45), x, y + 12); }
   }
 
-  // Quien duerme en cama: solo se asoma la cabeza, y la manta va encima.
-  function sleeper(c, x, y, angle, frame = 'fz') {
-    const look = isChild(c) ? c.hair : c.id, [sx, sy, w, h, ax] = CAST[look + '_' + frame], cut = Math.round(h * 0.47), k = CAST_SCALE * 0.82, tall = cut * k;
-    touchable.push({ c, x, y: y + tall / 2, w: 20, h: tall + 10 });
-    turned(sprite('h' + look + frame, w * k + 4, tall + 4, ax * k + 2, tall / 2 + 2, g => g.drawImage(castArt, sx, sy, w, cut, -ax * k, -tall / 2, w * k, tall)), x, y, false, angle);
+  // Quien está acostado se dibuja sobre la cama, ya tapado con la manta. Antes de caer en ella da un brinco.
+  const inBed = c => c.bed || ((c.act?.kind === 'sleep' || c.act?.kind === 'cuddle') && c.act.there && c.act.bed), bedOf = c => c.bed?.b || (inBed(c) ? c.act.bed : null);
+  const pillow = (b, c) => { const p = b.type === 'cot' ? HEADS.cot : b.type === 'bed' && HEADS[c.id]; return p ? { x: b.flip ? -p[0] : p[0], y: p[1] } : { x: (c.act?.slot || 0) * 24 - 12, y: -50 }; };
+  const hops = new Map(), hopping = c => { const h = hops.get(c.id), t = h?.bed ? (clock - h.at) / HOP_TIME : 1; return t < 1 ? t : 1; }; // de dónde salta cada quien, y por dónde va (1 = ya cayó)
+  function noteHops(people) { for (const c of people) { const b = bedOf(c), h = hops.get(c.id); if (!b) hops.set(c.id, { x: c.x, y: c.y }); else if (h?.bed !== b) hops.set(c.id, { x: h?.x ?? c.x, y: h?.y ?? c.y, bed: b, at: h && !h.bed && b.type !== 'shelter' && Math.hypot(h.x - b.x, h.y - b.y) < 4 ? clock : -9 }); } }
+  function tucked(b, q, s, mirror) {
+    const cozy = s.scene?.bed === b, lay = (name, c) => { const h = pillow(b, c); touchable.push({ c, x: q.x + h.x, y: q.y + h.y + 16, w: 18, h: 40 }); put(kit(name, 1, mirror), q.x, q.y); };
+    if (b.type === 'cot') { const c = s.children.find(c => bedOf(c) === b); if (c && hopping(c) === 1) lay(`lie_${c.hair}${Math.sin(clock * 1.7 + b.x) > 0 ? 1 : 0}`, c); return; }
+    for (const [k, c] of [s.twins[1], s.player, s.twins[0]].entries()) if (bedOf(c) === b && hopping(c) === 1) { // de atrás hacia adelante
+      const up = cozy ? s.scene.step === 'come' || (clock + k * 1.3) % 5.2 < 3.2 : c === s.player && c.bed.time < 1.6; lay(`lie_${c.id}${up ? 1 : 0}`, c); // sonríe, o cierra los ojos
+    }
   }
-  const inBed = c => c.bed || ((c.act?.kind === 'sleep' || c.act?.kind === 'cuddle') && c.act.there && c.act.bed);
-  const bedOf = c => c.bed?.b || (inBed(c) ? c.act.bed : null), slotOf = (s, c) => (c.bed ? (s.scene ? 2 : 1) : c.act.slot); // Otoosan, al centro; durante los mimos, a un lado
-  const pillow = (b, slot) => { const p = PILLOW[b.type]?.[b.type === 'bed' ? slot : 0]; return p ? { x: b.flip ? -p[0] : p[0], y: p[1] } : { x: slot * 24 - 12, y: -50 }; };
 
   const mirrored = b => (BUILDS[b.type].edge ? alongX(b) : !!b.flip), imageOf = (b, name = lookFor(b)) => (KIT[name] ? kit(name, 1, mirrored(b)) : piece(name));
   const STANDING = { gate: 'gatePosts', torch: 'torchStick' }; // en el mundo, la hoja y la llama se dibujan aparte porque se mueven
@@ -357,13 +386,11 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     if (b.type === 'garden') return put(plot(b), q.x, q.y);
     if (!KIT[name]) return turned(piece(name), q.x, q.y, mirror);
     if (b.type === 'torch') flame(b, q, clock);
-    put(STANDING[b.type] ? kit(STANDING[b.type], 1, mirror) : base(), q.x, q.y); if (b.type === 'fire') flame(b, q, clock); if (!KIT[b.type + 'Top']) return;
-    const cozy = s.scene?.bed === b, lean = mirror ? 0.35 : -0.35; // cozy: se recargan uno en el otro y a ratos cierran los ojos
-    for (const [c, slot] of [s.player, ...s.twins, ...s.children].filter(c => bedOf(c) === b).map(c => [c, slotOf(s, c)]).sort((a, b) => b[1] - a[1])) {
-      const at = pillow(b, slot), side = slot > 1 !== mirror ? 1 : -1; if (!cozy) { sleeper(c, q.x + at.x, q.y + at.y, lean); continue; }
-      sleeper(c, q.x + at.x, q.y + at.y, lean * 0.4 - side * (0.12 + Math.sin(clock * 1.6) * 0.03), s.scene.step !== 'come' && (clock + slot * 0.6) % 3.4 < 1.6 ? 'fz' : 'f0');
+    if (b.type === 'bed' || b.type === 'cot') { // el colchón rebota cuando alguien cae
+      const late = Math.min(...[...hops.values()].filter(h => h.bed === b).map(h => clock - h.at - HOP_TIME).filter(v => v >= 0), 9), give = late < BOUNCE ? Math.sin(late / BOUNCE * Math.PI * 2) * 0.06 * (1 - late / BOUNCE) : 0;
+      cx.save(); cx.translate(q.x, q.y); cx.scale(1 + give * 0.5, 1 - give); put(base(), 0, 0); const n = touchable.length; tucked(b, { x: 0, y: 0 }, s, mirror); cx.restore(); for (const o of touchable.slice(n)) { o.x += q.x; o.y += q.y; } return;
     }
-    put(kit(b.type + 'Top', 1, mirror), q.x, q.y);
+    put(STANDING[b.type] ? kit(STANDING[b.type], 1, mirror) : base(), q.x, q.y); if (b.type === 'fire') flame(b, q, clock);
   }
 
   // Hoja de una puerta: gira sobre sus bisagras. at: dónde queda en pantalla el centro del marco.
@@ -386,12 +413,12 @@ export function createRenderer(canvas, art, castArt, kitArt) {
 
   // Pose de los dos durante un abrazo, un beso o un baile: dónde va cada quien, qué cuadro usa y cuánto se inclina.
   function pairUp(s, time) {
-    const d = s.duo; if (d?.step !== 'on') return null; const p = s.player, c = d.who, kid = isChild(c), mid = { x: (p.x + c.x) / 2, y: (p.y + c.y) / 2 }, ease = Math.min(1, d.t * 2.2, (DUO[d.kind].time - d.t) * 3), pair = new Map();
+    const d = s.duo; if (d?.step !== 'on') return null; const p = s.player, c = d.who, kid = isChild(c), mid = { x: (p.x + c.x) / 2, y: (p.y + c.y) / 2 }, ease = Math.min(1, d.t * 2.2 + (d.kind === 'pat' ? 0.4 : 0), (DUO[d.kind].time - d.t) * 3), pair = new Map();
     if (d.kind === 'dance') { // giran uno alrededor del otro, primero para un lado y luego para el otro
       const a = Math.atan2(c.y - p.y, c.x - p.x) + Math.sin(d.t / DUO.dance.time * Math.PI) * 9.4, r = 0.34 + Math.sin(time * 1.7) * 0.05; for (const [o, k] of [[c, 1], [p, -1]]) pair.set(o, { x: mid.x + Math.cos(a) * r * k, y: mid.y + Math.sin(a) * r * k, face: { x: -Math.cos(a) * k, y: -Math.sin(a) * k }, moving: true, up: Math.abs(Math.sin(time * 4.4)) * 3 * ease, lean: Math.sin(time * 4.4) * 0.05 * ease }); return pair;
     }
-    const kiss = d.kind === 'kiss', far = DUO[d.kind].gap * HW / Math.SQRT2, near = kiss ? 11.2 : kid ? 8 : 9.4, sway = Math.sin(time * 2) * 0.025, half = (far + (near - far) * ease) / (HW * 2); // medio cuerpo entre los dos
-    for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: -k, y: k }, moving: false, arms: o === p, up: 0, lean: (-k * (kiss ? 0.09 : 0.05) + sway) * ease });
+    const kiss = d.kind === 'kiss', pat = d.kind === 'pat', far = DUO[d.kind].gap * HW / Math.SQRT2, near = pat ? (kid && !c.grown ? 14 : 15) : kiss ? 11.2 : kid ? 8 : 9.4, sway = Math.sin(time * 2) * 0.025, half = (far + (near - far) * ease) / (HW * 2); // medio cuerpo entre los dos
+    for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: -k, y: k }, moving: false, arms: !pat, frame: !pat ? null : o === c ? 'tz' : (kid && !c.grown ? 'u' : 'y') + (Math.sin(time * 6.5) > 0 ? 1 : 0), front: o === p, up: 0, lean: (-k * (kiss ? 0.09 : 0.05) + sway) * ease });
     return pair;
   }
 
@@ -409,10 +436,10 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     cx.globalAlpha = 1;
   }
 
-  // Caña, hilo y flotador. out: a dónde cae el anzuelo, ya en pantalla.
-  function fishing(q, out, time, pull) {
-    const left = out.x < q.x, hx = q.x + (left ? -10 : 10), hy = q.y - 30; turned(kit('rod', 0.85), hx, hy, left, pull ? -0.12 : 0);
-    const tip = { x: hx + (left ? -50 : 50), y: hy - 47 }, y = out.y + Math.sin(time * (pull ? 22 : 2.4)) * (pull ? 3 : 1); cx.strokeStyle = '#f4f1e6cc'; cx.lineWidth = 0.8; cx.beginPath(); cx.moveTo(tip.x, tip.y); cx.quadraticCurveTo((tip.x + out.x) / 2, Math.max(tip.y, y) - 4, out.x, y); cx.stroke();
+  // Caña, hilo y flotador. out: a dónde cae el anzuelo, ya en pantalla. held: punta de la caña, si el dibujo ya la trae.
+  function fishing(q, out, time, pull, held) {
+    const left = out.x < q.x, hx = q.x + (left ? -10 : 10), hy = q.y - 30; if (!held) turned(kit('rod', 0.85), hx, hy, left, pull ? -0.12 : 0);
+    const tip = held ? { x: q.x + (left ? -held[0] : held[0]), y: q.y - held[1] } : { x: hx + (left ? -50 : 50), y: hy - 47 }, y = out.y + Math.sin(time * (pull ? 22 : 2.4)) * (pull ? 3 : 1); cx.strokeStyle = '#f4f1e6cc'; cx.lineWidth = 0.8; cx.beginPath(); cx.moveTo(tip.x, tip.y); cx.quadraticCurveTo((tip.x + out.x) / 2, Math.max(tip.y, y) - 4, out.x, y); cx.stroke();
     cx.strokeStyle = '#e6f3ee99'; cx.lineWidth = 1; cx.beginPath(); cx.ellipse(out.x, out.y + 2, pull ? 11 : 6, pull ? 5 : 3, 0, 0, 7); cx.stroke(); blob(cx, '#fff', out.x, y, 3); blob(cx, '#d9483b', out.x, y - 1.6, 3, 2);
   }
 
@@ -424,6 +451,13 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     const left = to.x < q.x, hx = q.x + (left ? -10 : 10), hy = q.y - 32, up = toy.k < 1 ? Math.sin(toy.k * Math.PI) * 24 : Math.abs(Math.sin(time * 5)) * 2.5, y = to.y - 5 - up, tip = { x: hx + (left ? -30 : 30), y: hy - 26 };
     blob(cx, '#0003', to.x, to.y, 7, 3); cx.lineCap = 'round'; cx.strokeStyle = '#6b4323'; cx.lineWidth = 2.6; cx.beginPath(); cx.moveTo(hx, hy); cx.lineTo(tip.x, tip.y); cx.stroke();
     cx.strokeStyle = '#f4f1e6dd'; cx.lineWidth = 0.9; cx.beginPath(); cx.moveTo(tip.x, tip.y); cx.quadraticCurveTo((tip.x + to.x) / 2, Math.max(tip.y, y) + 2, to.x, y - 8); cx.stroke(); turned(feather(), to.x, y, left, Math.sin(time * 7) * 0.3);
+  }
+
+  function swimming(c, q, g, look, frame, time) {
+    if (c.swim.go) { const t = c.swim.go.t; turned(person(look, 's1'), q.x, q.y - Math.sin(t * Math.PI) * 24, c.swim.go.to.x - c.swim.go.from.x < c.swim.go.to.y - c.swim.go.from.y, 0); return; }
+    const y = q.y + Math.sin(time * 2.4 + g.seed) * 1.6; cx.strokeStyle = '#d8ece6'; cx.lineWidth = 1.3; const back = c.moving ? (g.flip ? 6 : -6) : 0; blob(cx, '#2b4d4c55', q.x, q.y + 1, 19, 7);
+    turned(bather(look, frame), q.x, y, g.flip, c.moving && g.view === 's' ? (g.flip ? -1 : 1) * 0.12 : 0);
+    for (let i = 0; i < 2; i++) { const t = (time * (c.moving ? 0.9 : 0.45) + i / 2 + g.seed) % 1; cx.globalAlpha = (1 - t) * 0.75; cx.beginPath(); cx.ellipse(q.x + back * t * 2, q.y + 1, 14 + t * 17, 5 + t * 6.5, 0, i ? 0.2 : 0, i ? 6 : 7); cx.stroke(); } cx.globalAlpha = 1;
   }
 
   // Quién tapa a quién: comparar solo los centros falla junto a paredes y muebles largos.
@@ -490,11 +524,15 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (const a of s.animals) { const q = at(a); if (seen(q)) items.push({ z: depth(a, solids), q, a }); }
     const people = [p, ...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
     const pair = pairUp(s, time); // abrazo, beso o baile
-    for (const c of people) { const o = pair?.get(c), q = at(o || c); if (seen(q) && !inBed(c)) items.push({ z: depth(o || c, solids), q, c, o }); }
+    noteHops(people);
+    for (const c of people) {
+      const o = pair?.get(c), q = at(o || c), b = bedOf(c); if (!b) { if (seen(q)) items.push({ z: c.swim ? c.x + c.y : depth(o || c, solids) + (o?.front ? 0.01 : 0), q, c, o }); continue; }
+      const t = hopping(c); if (t < 1) { const h = hops.get(c.id), a = at(h), e = at(b), k = pillow(b, c); items.push({ z: b.x + b.y + 0.7, q: { x: a.x + (e.x + k.x * 0.6 - a.x) * t, y: a.y + (e.y - 14 - a.y) * t - Math.sin(t * Math.PI) * 34 }, c, fly: t, left: e.x < a.x }); }
+    }
     items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
 
     const lights = [];
-    for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff, leaf, hung, o } of items) {
+    for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff, leaf, hung, o, fly, left } of items) {
       if (leaf) { if (ids?.some(id => veiled.has(id ?? leaf)) && z > pz) cx.globalAlpha = 0.3; doorLeaf(q, leaf, hung, state); cx.globalAlpha = 1; continue; }
       if (b || v) {
         const faint = ids?.some(id => veiled.has(id ?? b)); if (faint && z > pz) cx.globalAlpha = 0.3;
@@ -506,7 +544,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       }
       if (log) { put(kit('log'), q.x, q.y + 10); continue; }
       if (fall) { const k = Math.min(1, fall.t / 0.7); cx.save(); cx.translate(q.x, q.y); cx.rotate(k * k * 1.5); cx.globalAlpha = fall.t > 0.7 ? Math.max(0, 1 - (fall.t - 0.7) / 0.2) : 1; put(piece(fall.look), 0, 0); cx.restore(); continue; }
-      if (puff) { cx.globalAlpha = 0.8 * (1 - puff.t / 0.6); for (let i = 0; i < 5; i++) blob(cx, '#f3efe4', q.x + Math.cos(i * 1.26) * puff.t * 34, q.y - 14 + Math.sin(i * 1.26) * puff.t * 20, 9 - puff.t * 6); cx.globalAlpha = 1; continue; }
+      if (puff) { cx.globalAlpha = 0.8 * (1 - puff.t / 0.6); for (let i = 0; i < 5; i++) puff.wet ? blob(cx, '#e4f5f1', q.x + Math.cos(i * 1.26 + 0.4) * puff.t * 46, q.y - 12 - Math.sin(puff.t * 5.2) * (16 + i * 3), 3.4 - puff.t * 3) : blob(cx, '#f3efe4', q.x + Math.cos(i * 1.26) * puff.t * 34, q.y - 14 + Math.sin(i * 1.26) * puff.t * 20, 9 - puff.t * 6); cx.globalAlpha = 1; continue; }
       if (a) { creature(a, q, time); continue; }
       if (name) {
         const sp = piece(name, size ? Math.round(size * 10) / 10 : 1), up = q.y - pp.y;
@@ -514,19 +552,23 @@ export function createRenderer(canvas, art, castArt, kitArt) {
         if (hides) cx.globalAlpha = 0.4;
         put(sp, q.x, q.y); cx.globalAlpha = 1; continue;
       }
-      const child = isChild(c), [g, frame] = poseOf(o ? { id: c.id, x: o.x, y: o.y, face: o.face, moving: o.moving, carry: o.arms } : c, child, time), sp = person(child ? c.hair : c.id, frame); if (c.leap > 0) q.y -= Math.sin(c.leap / 0.45 * Math.PI) * 15; // salto al atrapar la pluma
+      const child = isChild(c), grow = c.grown ? GROWN : 1, high = child ? 60 * grow : 88; if (fly !== undefined) { turned(person(child ? c.hair : c.id, child ? 'j1' : 's1', grow), q.x, q.y, left, fly * 0.7); continue; } // brinca a la cama
+      const [g, pose] = poseOf(o ? { id: c.id, x: o.x, y: o.y, face: o.face, moving: o.moving, carry: o.arms } : c, child, time), [look, frame] = dressed(c, child, o?.frame || pose);
+      if (c !== p) touchable.push({ c, x: q.x, y: q.y, w: child ? 20 : 26, h: high });
+      if (c.swim) { swimming(c, q, g, look, frame, time); continue; } const sp = person(look, frame, grow); if (c.leap > 0) q.y -= Math.sin(c.leap / 0.45 * Math.PI) * 15; // salto al atrapar la pluma
       const breath = c.moving || c.swing ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
-      if (c !== p) touchable.push({ c, x: q.x, y: q.y, w: child ? 20 : 26, h: child ? 60 : 88 });
       if (c.id === chosen) { cx.strokeStyle = '#d9c8ff'; cx.lineWidth = 2.5; cx.beginPath(); cx.ellipse(q.x, q.y, child ? 17 : 24, child ? 8 : 11, 0, 0, 7); cx.stroke(); }
-      const hand = c.carry && { x: q.x + (g.view === 's' ? (g.flip ? -15 : 15) : 0), y: q.y - (child ? 18 : 30) };
+      const [hx, hy] = HAND[child ? 'child' : c === p ? 'otoosan' : 'twin'], hand = c.carry && { x: q.x + (frame[0] === 'c' ? (g.flip ? -hx : hx) * grow : 0), y: q.y - hy * grow + 2 };
       if (c.helper) { const h = at(c.helper); hand.x = (q.x + h.x) / 2; hand.y = (q.y + h.y) / 2 - 30; } // cargan entre dos
       if (hand && g.view === 'b') carried(c.carry, hand.x, hand.y);
-      if (o) turned(sp, q.x, q.y - o.up, g.flip, g.flip ? -o.lean : o.lean, breath); else if (g.flip || breath !== 1) turned(sp, q.x, q.y, g.flip, 0, breath); else put(sp, q.x, q.y);
+      const flip = o?.frame ? (c === p ? o.face.x - o.face.y < 0 : false) : g.flip;
+      if (o) turned(sp, q.x, q.y - o.up, flip, flip ? -o.lean : o.lean, breath); else if (flip || breath !== 1) turned(sp, q.x, q.y, flip, 0, breath); else put(sp, q.x, q.y);
+      if (o?.frame && c === p) { const k = Math.sin(time * 6.5), x = q.x + (flip ? -1 : 1) * (27 + k * 2), y = q.y - (frame[0] === 'u' ? 58 : 76); cx.strokeStyle = '#fffbe9cc'; cx.lineWidth = 1.4; for (const n of [-1, 1]) { cx.beginPath(); cx.arc(x, y + 9, 13 + n, n < 0 ? 3.5 : 5.4, n < 0 ? 4 : 5.9); cx.stroke(); } } // rayitas de la caricia
       if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
-      const job = c.act?.there && c.act.kind, tool = c.swing?.kind === 'hammer' ? 'hammer' : !c.carry && TOOL[job], side = g.flip ? -1 : 1;
-      if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 : c.swing ? 18 : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
+      const job = c.act?.there && c.act.kind, tool = !c.carry && !/^[hged]/.test(frame) && TOOL[job], side = g.flip ? -1 : 1;
+      if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 * grow : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
       if (c === p && s.play) toyLine(q, at(s.play.toy), s.play.toy, time);
-      if (c.fishing) fishing(q, at(c.fishing), time, biting(c)); else if (job === 'fish') { const w = nearestRiver(c.x, c.y), l = Math.max(0.1, w.d), far = Math.min(l, w.edge + 0.8); fishing(q, at({ x: c.x + (w.x - c.x) / l * far, y: c.y + (w.y - c.y) / l * far }), time, c.act.time < 0.8); }
+      if (c.fishing) { if (ROD_TIP[frame]) fishing(q, at(c.fishing), time, biting(c), ROD_TIP[frame]); } else if (job === 'fish') { const w = nearestRiver(c.x, c.y), l = Math.max(0.1, w.d), far = Math.min(l, w.edge + 0.8); fishing(q, at({ x: c.x + (w.x - c.x) / l * far, y: c.y + (w.y - c.y) / l * far }), time, c.act.time < 0.8); }
     }
     // Luz del momento: un solo tinte sobre toda la escena, y encima el resplandor de fogatas, antorchas y faroles.
     const light = lightAt(s.minute), dark = 1 - light[1] / 255;
@@ -549,12 +591,12 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     }
     if (p.fishing && biting(p)) tag(label('¡Pica! Toca ya', 14, true), pp.x, pp.y - 100);
     const doze = (x, y, t) => { cx.globalAlpha = Math.sin(t * Math.PI); tag(label('z', 12, true), x + t * 8, y - t * 18); cx.globalAlpha = 1; };
-    for (const c of people) if (inBed(c) && bedOf(c) !== s.scene?.bed) { const b = bedOf(c), slot = slotOf(s, c), q = at(b); if (seen(q)) { const h = pillow(b, slot); doze(q.x + h.x + 6, q.y + h.y - 20, (time * 0.4 + slot / 3) % 1); } }
+    for (const c of people) if (inBed(c) && bedOf(c) !== s.scene?.bed && hopping(c) === 1) { const b = bedOf(c), q = at(b); if (seen(q)) { const h = pillow(b, c); doze(q.x + h.x + 6, q.y + h.y - 18, (time * 0.4 + h.x / 57 + 1) % 1); } }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const near = people.filter(c => isChild(c) && far(c) < 3).sort((a, b) => far(a) - far(b))[0];
-    const top = c => (isChild(c) ? 62 : c.idle > 14 ? 74 : 92), named = c => !isChild(c) || c === near;
+    const posed = c => (c.act?.there && c.act.kind) || (c === p && c.idle > 14 ? 'rest' : ''), top = c => (c.swim && !c.swim.go ? 54 : posed(c) === 'sleep' ? 50 : (isChild(c) ? 62 : 92) * (c.grown ? GROWN : 1) - (posed(c) === 'rest' ? (isChild(c) ? 3 : 14) : 0)), named = c => !isChild(c) || c === near;
     for (const { q, c } of items) if (c) {
-      if ((c.act?.kind === 'rest' || c.act?.kind === 'sleep') && c.act.there) for (let i = 0; i < 2; i++) doze(q.x + 20, q.y - (isChild(c) ? 44 : 66), (time * 0.45 + gait.get(c.id).seed + i / 2) % 1);
+      if ((c.act?.kind === 'rest' || c.act?.kind === 'sleep') && c.act.there) for (let i = 0; i < 2; i++) doze(q.x + 20, q.y - top(c) + 20, (time * 0.45 + (gait.get(c.id)?.seed || 0) + i / 2) % 1);
       if (s.order?.left.includes(c.id) && !(c.act?.kind === 'sleep' && c.act.there)) tag(bubble(WISH[s.order.kind]), q.x, q.y - top(c) - (named(c) ? 12 : -4) / Z + bob(q)); // el globito, arriba del nombre
     }
     for (const { q, c } of items) if (c && named(c)) { // los nombres, encima de los globitos de las demás
@@ -562,7 +604,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       if (c !== p && !isChild(c) && s.duo?.who !== c && !(c.act?.follow === 'player' && c.act.there)) tag(label(activity(c), 9, false), q.x, q.y + 16 / Z);
     }
     for (const f of s.fx) { // corazones, notas y maullidos que suben y se desvanecen
-      const c = f.who, bed = bedOf(c); if (!people.includes(c)) continue; const q = at(bed || c), h = bed && pillow(bed, slotOf(s, c)); if (!seen(q)) continue;
+      const c = f.who, bed = bedOf(c); if (!people.includes(c)) continue; const q = at(bed || c), h = bed && pillow(bed, c); if (!seen(q)) continue;
       if (f.kind === 'say') { const sg = phrase(f.text), half = sg.w / 2 / Z + 6, x = Math.max(half, Math.min(vw - half, q.x + (h ? h.x : 0))), y = Math.max((sg.h + 58) / Z, q.y + (h ? h.y - 20 : -top(c)) - 10 / Z); cx.globalAlpha = Math.min(1, f.t * 6, (f.life - f.t) * 3); tag(sg, x, y); cx.globalAlpha = 1; continue; } // se queda quieta y completa en pantalla
       const word = f.kind === 'word', x = q.x + (h ? h.x : 0) + f.dx * (word ? 26 : 16) + Math.sin(f.t * 4 + f.dx * 5) * 2.5, y = q.y + (h ? h.y - 14 : 12 - top(c)) - f.t * (word ? 17 : 24);
       cx.globalAlpha = Math.max(0, Math.min(1, f.t * 7, (FLOAT - f.t) * 2)); tag(word ? cry(f.text) : f.kind === 'note' ? cry('♪') : love(), x, y); cx.globalAlpha = 1;
@@ -574,7 +616,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     if (!scenery) prepare(s);
     const w = 720, g = target.getContext('2d'), k = w / (MAP * HW * 2), at = o => { const q = toScreen(o.x, o.y); return { x: q.x * k + w / 2, y: q.y * k }; };
     target.width = w; target.height = w / 2;
-    iso(g, k, w / 2, 0); g.fillStyle = '#7f9150'; g.fillRect(0, 0, MAP, MAP); g.save(); g.beginPath(); g.rect(0, 0, MAP, MAP); g.clip();
+    iso(g, k, w / 2, 0); g.fillStyle = '#7c9f4a'; g.fillRect(0, 0, MAP, MAP); g.save(); g.beginPath(); g.rect(0, 0, MAP, MAP); g.clip();
     g.fillStyle = '#4b6236'; for (const r of s.resources) if (r.type === 'tree' && r.amount > 0) { g.beginPath(); g.arc(r.x, r.y, 0.95, 0, 7); g.fill(); }
     g.strokeStyle = '#c0a76f'; g.lineWidth = 1.7; g.lineCap = g.lineJoin = 'round'; for (const [a, b] of TRAIL_MAP.runs) { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
     g.fillStyle = '#5f9a96'; g.fill(riverPath(0.3)); g.restore();
@@ -609,15 +651,14 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   // A quién se tocó: la más cercana al dedo, con un poco de margen.
   const personAt = (sx, sy) => { const x = sx / Z, y = sy / Z, m = 6 / Z; return touchable.filter(t => t.c.id !== 'otoosan' && Math.abs(x - t.x) < t.w + m && y > t.y - t.h - m && y < t.y + 12).sort((a, b) => Math.abs(x - a.x) - Math.abs(x - b.x) || b.y - a.y)[0]?.c.id || null; };
   // Lo que usa la vista de construir.
-  const ARTS = { bed: ['bed', 'bedTop'], cot: ['cot', 'cotTop'], cradle: ['cradle', 'cradleTop'] };
   const plan = createPlan({
     cx, piece, kit, lookOf, size: () => ({ W, H, D, Z }), person: look => person(look, 'f0'),
     page: (s, x, y, n, q, list) => { if (!scenery) prepare(s); survey(s); return paintPage(x, y, n, q, list); },
     floors: s => { const d = digest(s); return (d.floors ||= s.structures.filter(b => BUILDS[b.type].ground && !b.plan).sort((a, b) => a.x + a.y - b.x - b.y)); },
-    art: b => { const name = lookFor(b), [, , w, h, ax, ay, k] = KIT[name] || ATLAS[name]; return [(ARTS[b.type] || [name]).map(n => (KIT[n] ? kit(n) : piece(n))), { x: -ax * k, y: -ay * k, w: w * k, h: h * k }]; },
+    art: b => { const name = lookFor(b), [, , w, h, ax, ay, k] = KIT[name] || ATLAS[name]; return [[KIT[name] ? kit(name) : piece(name)], { x: -ax * k, y: -ay * k, w: w * k, h: h * k }]; },
     tag: (text, x, y) => { const g = label(text, 15, true); cx.drawImage(g.c, x - g.ax, y - g.ay, g.w, g.h); },
   });
   const copy = () => { const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height; c.getContext('2d', { alpha: false }).drawImage(canvas, 0, 0); return c; }; // lo que se ve ahora mismo
 
-  return { pick, screen, personAt, resize, zoom, draw, drawMap, icon, plan, copy, focus: () => ({ x: cam.x, y: cam.y }), steps: id => Math.floor((gait.get(id)?.step || 0) / 2), recenter: () => { cam.x = null; gait.clear(); known = null; counted = new Set(); cleared = new Set(); } };
+  return { pick, screen, personAt, resize, zoom, draw, drawMap, icon, plan, copy, focus: () => ({ x: cam.x, y: cam.y }), steps: id => Math.floor((gait.get(id)?.step || 0) / 2), recenter: () => { cam.x = null; gait.clear(); hops.clear(); known = null; counted = new Set(); cleared = new Set(); } };
 }
