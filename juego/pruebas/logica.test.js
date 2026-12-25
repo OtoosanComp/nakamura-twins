@@ -6,6 +6,7 @@ import { tick, sleep, applyOffline, advanceClock, gather, eat, drink, care, fami
 import { isFree, nearestRiver, screenToWorldDir, toScreen, walk, findRoute, setAmount, navOf, SIGHTS, FORDS, LANDMARKS } from '../src/world.js';
 import { NEKO, PLAYER_SPEED, HOME, MAP, BUILDS } from '../src/config.js';
 import * as camp from '../src/camp.js';
+import { topAt } from '../src/build.js';
 
 const STILL = { x: 0, y: 0 };
 function rng(seed = 7) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
@@ -112,16 +113,16 @@ test('la familia recoge troncos, lleva materiales y termina los planos sola', ()
 
 test('dónde se puede construir', () => {
   const s = newState(), w = nearestRiver(HOME.x, HOME.y); assert.match(camp.cannotPlace(s, 'floor', Math.floor(w.x) + 0.5, Math.floor(w.y) + 0.5), /agua/); assert.match(camp.cannotPlace(s, 'floor', 0.5, 40.5), /termina/);
-  const t = s.resources.find(r => r.type === 'tree'); assert.match(camp.cannotPlace(s, 'floor', Math.floor(t.x) + 0.5, Math.floor(t.y) + 0.5), /estorba/);
-  const e = clear(); assert.match(camp.placePlan(e, 'bed', 50, 46), /piso/); deck(e, 49, 45, 2, 2); assert.equal(camp.placePlan(e, 'bed', 50, 46), null); assert.match(camp.placePlan(e, 'cot', 49.5, 45.5), /ocupado/); assert.match(camp.placePlan(e, 'floor', 49.5, 45.5), /ocupado/);
+  const t = s.resources.find(r => r.type === 'tree' && r.amount > 0 && r.look === 'oak1'); assert.equal(camp.placePlan(s, 'floor', Math.floor(t.x) + 0.5, Math.floor(t.y) + 0.5), null, 'los árboles no estorban'); assert.equal(t.amount, 0); assert.equal(s.items.length, 3, 'y su madera no se pierde'); assert.match(camp.cannotPlace(s, 'floor', LANDMARKS[1].x, LANDMARKS[1].y), /Ahí está: El Gran Roble/);
+  const e = clear(); assert.match(camp.placePlan(e, 'bed', 50, 46), /piso/); deck(e, 49, 45, 2, 2); assert.equal(camp.placePlan(e, 'bed', 50, 46), null); assert.match(camp.placePlan(e, 'cot', 49.5, 45.5), /Ahí ya hay: Cama/); assert.match(camp.placePlan(e, 'floor', 49.5, 45.5), /Ahí ya hay: Piso/);
   assert.ok(isFree(e, 50, 46), 'un plano no estorba el paso');
 });
 
 test('quitar devuelve los materiales y libera el paso', () => {
   const s = clear(); deck(s, 49, 45, 2, 2); const bed = built(s, 'bed', 50, 46), wood = s.inventory.wood; findRoute(s, HOME, { x: 50, y: 40 }, 0.5); assert.ok(!isFree(s, 50, 46));
-  assert.match(camp.removeBuild(s, camp.buildAt(s, 49.5, 45.5)), /Cama/); assert.equal(s.inventory.wood, wood + 6); assert.ok(isFree(s, 50, 46)); assert.equal(findRoute(s, { x: 50, y: 49 }, { x: 50, y: 43 }, 0.3).length, 1);
-  assert.ok(!s.structures.includes(bed)); assert.match(camp.removeBuild(s, camp.buildAt(s, 49.5, 45.5)), /Piso/);
-  assert.equal(camp.placePlan(s, 'chest', 45.5, 45.5), null); const before = s.inventory.wood; camp.removeBuild(s, camp.buildAt(s, 45.5, 45.5)); assert.equal(s.inventory.wood, before, 'un plano sin material no regala nada');
+  assert.equal(topAt(s, 49.5, 45.5), bed); assert.equal(camp.removeBuild(s, bed), null); assert.equal(s.inventory.wood, wood + 6); assert.ok(isFree(s, 50, 46)); assert.equal(findRoute(s, { x: 50, y: 49 }, { x: 50, y: 43 }, 0.3).length, 1);
+  assert.ok(!s.structures.includes(bed)); assert.equal(topAt(s, 49.5, 45.5).type, 'floor'); assert.equal(camp.removeBuild(s, topAt(s, 49.5, 45.5)), null);
+  assert.equal(camp.placePlan(s, 'chest', 45.5, 45.5), null); const before = s.inventory.wood; camp.removeBuild(s, topAt(s, 45.5, 45.5)); assert.equal(s.inventory.wood, before, 'un plano sin material no regala nada');
 });
 
 test('construir encima de alguien lo aparta y no lo encierra', () => {
@@ -173,11 +174,11 @@ test('construir limpia un cuadro alrededor y guarda lo que había; con la herram
   const s = clear(), on = put(s, 'berry', 50.5, 46.4), beside = put(s, 'berry', 51.8, 46.5), away = put(s, 'berry', 53.4, 46.5), grass = put(s, 'grass', 50.5, 45.3), stump = put(s, 'tree', 51.6, 47, { amount: 0 }); navOf(s);
   const { berries, fiber } = s.inventory; assert.equal(camp.placePlan(s, 'floor', 50.5, 46.5), null);
   assert.deepEqual([on, beside, away, grass].map(r => r.amount), [-1, -1, 3, -1]); assert.deepEqual([s.inventory.berries, s.inventory.fiber], [berries + 6, fiber + 3]); assert.ok(isFree(s, 50.5, 46.5)); sameNav(s);
-  assert.match(camp.uproot(s, camp.plantAt(s, 53.2, 46.6)), /arbusto.*3 bayas/); assert.equal(camp.plantAt(s, 53.2, 46.6), undefined || null); sleep(s); assert.equal(away.amount, -1, 'no vuelve al día siguiente'); assert.equal(stump.amount, 0); sameNav(s);
+  camp.fellAt(s, away); assert.deepEqual([away.amount, s.inventory.berries], [-1, berries + 9]); camp.fellAt(s, away); assert.equal(s.inventory.berries, berries + 9, 'no se cobra dos veces'); sleep(s); assert.equal(away.amount, -1, 'no vuelve al día siguiente'); assert.equal(stump.amount, 0); sameNav(s);
 });
 
 test('un campamento de la versión anterior también queda limpio, y lo quitado se guarda', () => {
-  const s = newState(), bush = s.resources.find(r => r.type === 'berry'), other = s.resources.filter(r => r.type === 'berry')[5]; camp.uproot(s, other);
+  const s = newState(), bush = s.resources.find(r => r.type === 'berry'), other = s.resources.filter(r => r.type === 'berry')[5]; camp.fellAt(s, other);
   const raw = JSON.parse(serialize(s)); raw.structures.push({ type: 'floor', x: Math.floor(bush.x) + 0.5, y: Math.floor(bush.y) + 0.5 });
   const n = normalize(raw), get = (s, r) => s.resources.find(o => o.id === r.id).amount; assert.equal(get(n, bush), -1); assert.equal(get(n, other), -1);
   const again = normalize(JSON.parse(serialize(n))); assert.deepEqual(again.inventory, n.inventory, 'no regala bayas cada vez que cargas');

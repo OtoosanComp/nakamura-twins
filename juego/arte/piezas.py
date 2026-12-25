@@ -126,6 +126,28 @@ for col, name, u0, u1, v1 in [(0, 'sand', .33, .70, 1), (1, 'stone', .29, .69, 1
     for c, m_ in enumerate((1.02, .8, .62)): out[..., c][grass] = (g * m_)[grass]
     pieces['way_' + name] = (pic(out), 0, 0)
 
+# ---------- Senderos del bosque: las mismas piezas de la hoja vistas desde arriba, con su orilla de pasto. Una pieza abarca 5x5 losetas y el camino, 2 ----------
+SPAN, P = 5, 64  # losetas por pieza y píxeles por loseta
+def ground(row, col=0):
+    n = SPAN * P; Y, X = np.mgrid[0:n, 0:n].astype(np.float32); u = (X + .5) / n; v = (Y + .5) / n; m = .012; u = m + u * (1 - 2 * m); v = m + v * (1 - 2 * m)
+    out = sample(cell(cam, row, col), N[0] + u * (E[0] - N[0]) + v * (O[0] - N[0]), N[1] + u * (E[1] - N[1]) + v * (O[1] - N[1])); r, g, b = out[..., 0], out[..., 1], out[..., 2]
+    grass = g > r * 1.03; lab, _ = ndimage.label(~grass & (out[..., 3] > 200)); road = lab == np.bincount(lab[n // 2 - 30:n // 2 + 30, n // 2 - 30:n // 2 + 30].ravel())[1:].argmax() + 1
+    road = ndimage.binary_closing(np.pad(road, 20, mode='edge'), iterations=14)[20:-20, 20:-20]; far = ndimage.distance_transform_edt(~road) / P
+    light = (r * .3 + g * .59 + b * .11) / 255; tone = np.clip((light - .22) / .42, 0, 1)[..., None]; olive = np.array([58, 72, 34]) * (1 - tone) + np.array([150, 164, 88]) * tone  # el pasto vivo de la hoja pasa al tono de nuestro suelo
+    k = np.clip((g / np.maximum(r, 1) - 1.0) / .12, 0, 1)[..., None]; out[..., :3] = out[..., :3] * (1 - k) + olive * k
+    out[..., 3] = 255 * np.clip((.42 - far + (light - .4) * .5) / .22, 0, 1); return out
+def fade(a, *sides):  # se desvanece hacia esas orillas, para empalmar sin que se note
+    n, m = a.shape[:2]; y, x = np.mgrid[0:n, 0:m]; d = {'n': y, 's': n - 1 - y, 'o': x, 'e': m - 1 - x}; a = a.copy()
+    for s in sides: a[..., 3] *= np.clip(d[s] / (.45 * P), 0, 1)
+    return a
+straight, turn, cross = ground(0), ground(2), ground(4)
+lap = 48; ramp = np.linspace(0, 1, lap)[:, None, None]; loop = straight[lap:].copy(); loop[-lap:] = loop[-lap:] * (1 - ramp) + straight[:lap] * ramp  # la recta se repite sin costura
+tee = cross.copy(); half = np.clip((np.mgrid[0:SPAN * P, 0:SPAN * P][1] / P - 2.1) / .8, 0, 1)[..., None]; tee = tee * (1 - half) + straight * half  # cruce sin el brazo de la derecha
+rough = ndimage.gaussian_filter(np.random.default_rng(4).random((160, SPAN * P)), 5); rough = (rough - rough.min()) / np.ptp(rough); Y, X = np.mgrid[0:160, 0:SPAN * P] / P
+end = straight[:160].copy(); end[..., 3] *= np.clip((Y - .5 - np.abs(X - 2.5) ** 2 * .5 - rough * .7) / .5, 0, 1)
+crop = slice(56, SPAN * P - 56)
+for name, a in [('trail', loop[:, crop]), ('trailEnd', fade(end, 's')[:, crop]), ('trailTurn', fade(turn, 'o', 's')), ('trailTee', fade(tee, 'n', 's', 'o')), ('trailCross', fade(cross, 'n', 's', 'o', 'e'))]: pieces[name] = (pic(a), 0, 0)
+
 # ---------- Empaquetado por filas ----------
 WIDE, x, y, row, places = 2048, 0, 0, 0, {}
 for name in sorted(pieces, key=lambda n: -pieces[n][0].height):

@@ -4,10 +4,11 @@ import { MAP, HOME, HW, HH, CLEARING, ITEM_NAMES, BUILDS, BEASTS } from './confi
 import { ATLAS } from './atlas.js';
 import { CAST, CAST_DENSITY } from './cast.js';
 import { KIT, WALL_TALL } from './kit.js';
-import { RIVER, FORDS, TRAILS, LANDMARKS, CELL, hash, noise, resourcesNear, toScreen, digest, alongX, nearestRiver } from './world.js';
+import { RIVER, FORDS, TRAIL_MAP, LANDMARKS, CELL, hash, noise, resourcesNear, toScreen, digest, alongX, nearestRiver } from './world.js';
 import { makeScenery } from './scenery.js';
+import { createPlan } from './plan.js';
 import { activity } from './sim.js';
-import { isChild, nearBuild, inCamp, needsLeft, campOf, halfOf, layerOf } from './camp.js';
+import { isChild, nearBuild, inCamp, needsLeft, campOf, halfOf } from './camp.js';
 import { biting, plotNeeds } from './farm.js';
 
 const MARK = { tsuki: '#b9a2e2', yami: '#bb5a36' }; // color de cada una en el mapa
@@ -35,7 +36,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   let W = 0, H = 0, D = 1, Z = 1, goal = 1, R = 0, vw = 0, vh = 0; // Z: acercamiento. R: píxeles reales por píxel del mundo. vw, vh: lo que se ve, en píxeles del mundo
   let sprites = new Map(), stale = new Map(), signs = new Map(), chunks = new Map(), spare = 0, scenery = null, buckets = null;
   const cam = { x: null, y: null, ox: 0, oy: 0 }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada quien
-  let touchable = [], shown = []; // dónde quedó dibujado cada quien y cada cosa, para poder tocarlos
+  let touchable = []; // dónde quedó dibujado cada quien, para poder tocarlo
 
   function resize(quality, width, height) {
     const d = Math.min(window.devicePixelRatio || 1, quality);
@@ -54,11 +55,11 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     const g = c.getContext('2d'); g.scale(r, r); g.translate(ax, ay); g.lineCap = g.lineJoin = 'round'; g.imageSmoothingQuality = 'high'; paint(g);
     return { c, w, h, ax, ay };
   }
-  function sprite(key, w, h, ax, ay, paint) {
+  function sprite(key, w, h, ax, ay, paint, fixed) {
     let s = sprites.get(key); if (s) return s;
     const old = stale.get(key); if (old && --spare < 0) return old;
     if (sprites.size > 700) sprites.clear();
-    s = paintTo(w, h, ax, ay, R, paint); sprites.set(key, s); return s;
+    s = paintTo(w, h, ax, ay, fixed || R, paint); sprites.set(key, s); return s;
   }
   function sign(key, w, h, ax, ay, paint) { // letreros: siempre del mismo tamaño, aunque la cámara se acerque
     let s = signs.get(key); if (!s) { if (signs.size > 300) signs.clear(); s = paintTo(w, h, ax, ay, D, paint); signs.set(key, s); } return s;
@@ -87,14 +88,13 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     });
   }
   const any = (name, size) => (KIT[name] ? kit(name, size) : piece(name, size));
-  function dyed(key, s, color) { // el mismo dibujo teñido: azul si todavía es un plano, rojo si se va a quitar
+  function dyed(key, s, color) { // el mismo dibujo teñido: así se ve lo que todavía es un plano
     return sprite(color + key, s.w, s.h, s.ax, s.ay, g => { g.drawImage(s.c, -s.ax, -s.ay, s.w, s.h); g.globalCompositeOperation = 'source-atop'; g.fillStyle = color; g.fillRect(-s.ax, -s.ay, s.w, s.h); });
   }
 
   // ---------- Suelo ----------
   const tint = color => sprite('tint' + color, 128, 128, 64, 64, g => { const f = g.createRadialGradient(0, 0, 0, 0, 0, 64); f.addColorStop(0, color); f.addColorStop(1, color + '00'); g.fillStyle = f; g.fillRect(-64, -64, 128, 128); });
   const line = pts => { const p = new Path2D(); pts.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); return p; };
-  const trailPaths = TRAILS.map(line);
   function riverPath(grow) { // contorno del río con ancho variable
     const a = [], b = [];
     RIVER.forEach((p, i) => { const q = RIVER[i + 1] || p, o = RIVER[i - 1] || p, l = Math.hypot(q.x - o.x, q.y - o.y) || 1, w = Math.max(0.05, p.w + grow + (hash(i, 0, 50) - 0.5) * 0.12), nx = -(q.y - o.y) / l * w, ny = (q.x - o.x) / l * w; a.push({ x: p.x + nx, y: p.y + ny }); b.push({ x: p.x - nx, y: p.y - ny }); });
@@ -104,33 +104,53 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const iso = (g, k, ox, oy) => g.setTransform(k * HW, k * HH, -k * HW, k * HH, ox, oy);
 
   function paintChunk(ci, cj) {
-    const k = Math.min(R, 2), c = document.createElement('canvas'); c.width = c.height = Math.round(CHUNK * k);
-    const g = c.getContext('2d', { alpha: false }), X = ci * CHUNK, Y = cj * CHUNK, flat = () => g.setTransform(k, 0, 0, k, -X * k, -Y * k);
+    const k = Math.min(R, 2), c = document.createElement('canvas'), g = c.getContext('2d', { alpha: false }), X = ci * CHUNK, Y = cj * CHUNK; c.width = c.height = Math.round(CHUNK * k);
+    paintGround(g, () => g.setTransform(k, 0, 0, k, -X * k, -Y * k), () => iso(g, k, -X * k, -Y * k), { X, Y, w: CHUNK, h: CHUNK }, (q, m) => q.x > X - m && q.x < X + CHUNK + m && q.y > Y - m && q.y < Y + CHUNK + m, tiles.get(ci + ',' + cj) || []);
+    return c;
+  }
+  // Una hoja de suelo visto desde arriba: n x n losetas desde (x, y), a q píxeles por loseta. Es el mismo suelo, sin flores ni hierbas, que de lado se verían torcidas.
+  function paintPage(x, y, n, q, list) {
+    const c = document.createElement('canvas'), g = c.getContext('2d', { alpha: false }), a = q / (2 * HW), b = q / (2 * HH); c.width = c.height = n * q;
+    const near = (p, m) => { const u = (p.x / HW + p.y / HH) / 2, v = (p.y / HH - p.x / HW) / 2, far = m / 26; return u > x - far && u < x + n + far && v > y - far && v < y + n + far; };
+    paintGround(g, () => g.setTransform(a, -a, b, b, -x * q, -y * q), () => g.setTransform(q, 0, 0, q, -x * q, -y * q), { X: (x - y - n) * HW, Y: (x + y) * HH, w: n * 2 * HW, h: n * 2 * HH }, near, list, true);
+    return c;
+  }
+  // px: pone el lienzo en píxeles del mundo; world: en losetas. X, Y, w, h: lo que abarca, en píxeles del mundo.
+  function paintGround(g, px, world, { X, Y, w, h: tall }, near, list, plain) {
     // El pasto es difuminado: se pinta a media resolución, con un margen para que no se note la unión, y luego se amplía. Así cuesta mucho menos.
-    const lawn = document.createElement('canvas'), l = lawn.getContext('2d', { alpha: false }), edge = 8; lawn.width = lawn.height = (CHUNK + edge * 2) / 2; l.setTransform(0.5, 0, 0, 0.5, (edge - X) / 2, (edge - Y) / 2); l.fillStyle = '#6f8246'; l.fillRect(X - edge, Y - edge, CHUNK + edge * 2, CHUNK + edge * 2);
+    const lawn = document.createElement('canvas'), l = lawn.getContext('2d', { alpha: false }), edge = 8, bw = w + edge * 2, bh = tall + edge * 2; lawn.width = bw / 2; lawn.height = bh / 2; l.setTransform(0.5, 0, 0, 0.5, (edge - X) / 2, (edge - Y) / 2); l.fillStyle = '#6f8246'; l.fillRect(X - edge, Y - edge, bw, bh);
     const dab = (color, x, y, w, h, a, to = l) => { to.globalAlpha = a; to.drawImage(tint(color).c, x - w / 2, y - h / 2, w, h); };
-    for (let y = Math.floor(Y / 26) - 3; y * 26 < Y + CHUNK + 60; y++) for (let x = Math.floor(X / 44) - 3; x * 44 < X + CHUNK + 90; x++) {
+    for (let y = Math.floor(Y / 26) - 3; y * 26 < Y + tall + 60; y++) for (let x = Math.floor(X / 44) - 3; x * 44 < X + w + 90; x++) {
       const px = (x + hash(x, y, 60)) * 44, py = (y + hash(x, y, 61)) * 26, wx = (px / HW + py / HH) / 2, wy = (py / HH - px / HW) / 2;
       const f = noise(wx / 11, wy / 11, 3), v = hash(x, y, 62), out = Math.max(-wx, -wy, wx - MAP, wy - MAP);
       if (out > 1) { dab('#26351f', px, py, 190, 110, Math.min(1, out / 7)); continue; }
       dab(f > 0.5 ? (v < 0.5 ? '#566a35' : '#5f6a3a') : v < 0.5 ? '#87974f' : '#7a8f4a', px, py, 110 + v * 70, 60 + v * 34, 0.5);
     }
-    const h = toScreen(HOME.x, HOME.y); dab('#98a35c', h.x, h.y, CLEARING * 85, CLEARING * 42, 0.7); flat(); g.drawImage(lawn, X - edge, Y - edge, CHUNK + edge * 2, CHUNK + edge * 2);
-    const near = (q, m) => q.x > X - m && q.x < X + CHUNK + m && q.y > Y - m && q.y < Y + CHUNK + m, touches = (pts, m) => pts.some(p => near(toScreen(p.x, p.y), m));
-    iso(g, k, -X * k, -Y * k); g.lineCap = g.lineJoin = 'round';
-    const trails = trailPaths.filter((_, i) => touches(TRAILS[i], 130));
-    if (trails.length) for (const [w, color, a] of [[1.7, '#7d7a48', 0.35], [1.25, '#8d7b50', 0.6], [0.8, '#9c8a60', 0.6]]) { g.globalAlpha = a; g.strokeStyle = color; g.lineWidth = w; for (const p of trails) g.stroke(p); }
-    g.globalAlpha = 1;
-    if (touches(RIVER, 330)) for (const [p, color] of water) { g.fillStyle = color; g.fill(p); }
-    flat();
-    for (const t of TRAILS) t.forEach((p, i) => { const q = toScreen(p.x + (hash(i, 1, 63) - 0.5) * 1.5, p.y + (hash(i, 2, 63) - 0.5) * 1.5); if (near(q, 60)) dab(hash(i, 3, 63) < 0.5 ? '#75864a' : '#a3936a', q.x, q.y, 60, 26, 0.55, g); });
-    g.globalAlpha = 1;
+    const h = toScreen(HOME.x, HOME.y); dab('#98a35c', h.x, h.y, CLEARING * 85, CLEARING * 42, 0.7); px(); g.drawImage(lawn, X - edge, Y - edge, bw, bh);
+    trails(g, world, near); world(); g.lineCap = g.lineJoin = 'round';
+    if (RIVER.some(p => near(toScreen(p.x, p.y), 330))) for (const [p, color] of water) { g.fillStyle = color; g.fill(p); }
+    px();
     for (const f of FORDS) { const [a, b] = f.line, n = Math.round(Math.hypot(a.x - b.x, a.y - b.y) / 0.62); for (let i = 0; i <= n; i++) { const q = toScreen(a.x + (b.x - a.x) * i / n + (hash(i, 4, 64) - 0.5) * 0.3, a.y + (b.y - a.y) * i / n + (hash(i, 5, 64) - 0.5) * 0.3); if (near(q, 60)) { blob(g, '#2b4d4c66', q.x, q.y + 4, 22, 9); stampAt(g, piece('step' + (i % 3), 1.1), q); } } }
-    for (const o of scenery.flat) { const q = o.q; if (near(q, 50)) { g.globalAlpha = o.alpha || 1; stampAt(g, piece(o.name, Math.round((o.size || 1) * 10) / 10), q); } }
-    g.globalAlpha = 1; laid(g, k, X, Y, tiles.get(ci + ',' + cj) || []);
-    return c;
+    if (!plain) for (const o of scenery.flat) { const q = o.q; if (near(q, 50)) { g.globalAlpha = o.alpha || 1; stampAt(g, piece(o.name, Math.round((o.size || 1) * 10) / 10), q); } }
+    g.globalAlpha = 1; laid(g, px, world, list, plain);
   }
   const stampAt = (g, s, q) => g.drawImage(s.c, q.x - s.ax, q.y - s.ay, s.w, s.h);
+  // Senderos del bosque: primero los tramos rectos y encima las esquinas, los cruces y las puntas, que se desvanecen hacia el tramo.
+  const PX = 64, trailArt = name => { const [x, y, w, h] = KIT[name]; return sprite('s' + name, w / PX, h / PX, 0, 0, g => g.drawImage(kitArt, x, y, w, h, 0, 0, w / PX, h / PX), PX); }; // aparte: usar la lámina entera en cada trozo daba tirones
+  function trails(g, world, near) {
+    const spin = (x, y, turns) => { world(); g.translate(x, y); g.rotate(turns * Math.PI / 2); }, seen = (x, y, m) => near(toScreen(x, y), m * 60 + 40);
+    const { c, w, h } = trailArt('trail'), scale = c.width / w, under = k => (k.on.filter(Boolean).length > 1 ? 2 : 0); // en esquinas y cruces, el tramo termina bajo la pieza
+    for (const [a, b] of TRAIL_MAP.runs) {
+      const upright = a.x === b.x, whole = upright ? b.y - a.y : b.x - a.x, long = whole - under(b); if (!seen((a.x + b.x) / 2, (a.y + b.y) / 2, whole / 2 + 2)) continue;
+      spin(a.x, a.y, upright ? 0 : 3); for (let d = under(a); d < long; d += h) { const n = Math.min(h, long - d), over = n < h ? 0 : 0.02; if (seen(a.x + (upright ? 0 : d + n / 2), a.y + (upright ? d + n / 2 : 0), 4)) g.drawImage(c, 0, 0, c.width, n * scale, -w / 2, d, w, n + over); }
+    }
+    for (const { x, y, on } of TRAIL_MAP.knots) {
+      if (!seen(x, y, 3)) continue; const n = on.filter(Boolean).length;
+      if (n === 1) { const e = trailArt('trailEnd'); spin(x, y, on.indexOf(true) + 2); g.drawImage(e.c, -e.w / 2, 0.45 - e.h, e.w, e.h); continue; } // la punta asoma más allá del final
+      const e = trailArt(n === 2 ? 'trailTurn' : n === 3 ? 'trailTee' : 'trailCross'), turns = n === 2 ? [0, 1, 2, 3].find(r => on[r] && on[(r + 3) % 4]) - 3 : n === 3 ? on.indexOf(false) - 1 : 0;
+      spin(x, y, turns); g.drawImage(e.c, -e.w / 2, -e.h / 2, e.w, e.h);
+    }
+  }
 
   // Pisos y caminos terminados: van pintados en el suelo, así que no cuestan nada por cuadro.
   let tiles = new Map(), laidAt = new Map(), known = null, cleared = new Set(), counted = new Set(), stumps = new Map();
@@ -152,13 +172,13 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   }
   // Una loseta de camino vista desde arriba, ya a su tamaño: reducir la lámina entera en cada trozo de suelo daba tirones.
   const texture = type => sprite('t' + type, 36, 72, 0, 0, g => { const [x, y, w, h] = KIT[type]; g.drawImage(kitArt, x, y, w, h, 0, 0, 36, 72); }).c;
-  function laid(g, k, X, Y, list) {
+  function laid(g, px, world, list, plain) {
     if (!list.length) return;
-    const flat = () => g.setTransform(k, 0, 0, k, -X * k, -Y * k), type = (i, j) => laidAt.get(i * 1000 + j);
+    const type = (i, j) => laidAt.get(i * 1000 + j);
     for (const b of list) if (b.type !== 'floor') {
       const i = Math.floor(b.x), j = Math.floor(b.y), rough = b.type === 'way_planks' ? 0 : 1, n = [type(i, j - 1), type(i + 1, j), type(i, j + 1), type(i - 1, j)].map(Boolean); // arriba, derecha, abajo, izquierda
       const across = (n[1] || n[3]) && !(n[0] || n[2]), tex = texture(b.type), w = tex.width;
-      iso(g, k, -X * k, -Y * k); g.save(); g.beginPath();
+      world(); g.save(); g.beginPath();
       const inset = (side, m) => (n[side] ? -0.02 : 0.05 + rough * hash(i * 7 + m, j * 5 + side, 80) * 0.11), corner = (a, z) => (n[a] || n[z] ? 0 : rough * 0.1);
       for (let m = 0; m <= 4; m++) g.lineTo(i + Math.max(corner(3, 0), Math.min(1 - corner(1, 0), m / 4)), j + inset(0, m));
       for (let m = 0; m <= 4; m++) g.lineTo(i + 1 - inset(1, m), j + Math.max(corner(0, 1), Math.min(1 - corner(2, 1), m / 4)));
@@ -168,16 +188,16 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const [u, v, before, after] = across ? [j, i, n[0], n[2]] : [i, j, n[3], n[1]]; if (across) g.transform(0, 1, 1, 0, 0, 0);
       const a = before ? 0.12 : 0, z = after ? 0.12 : 0; g.drawImage(tex, 0, (v & 1) * w, w, w, u - a, v - 0.01, 1 + a + z, 1.02); g.restore();
     }
-    const floors = list.filter(b => b.type === 'floor'); if (!floors.length) { flat(); return; }
-    flat(); const face = (color, x0, y0, x1, y1) => { const a = toScreen(x0, y0), b = toScreen(x1, y1); g.fillStyle = color; g.beginPath(); g.moveTo(a.x, a.y - 1); g.lineTo(b.x, b.y - 1); g.lineTo(b.x, b.y + 5); g.lineTo(a.x, a.y + 5); g.closePath(); g.fill(); g.strokeStyle = '#2b1a0e'; g.lineWidth = 0.8; g.stroke(); };
-    for (const b of floors) { const i = Math.floor(b.x), j = Math.floor(b.y); if (type(i, j + 1) !== 'floor') face('#6d4426', i, j + 1, i + 1, j + 1); if (type(i + 1, j) !== 'floor') face('#573519', i + 1, j, i + 1, j + 1); }
-    const plank = kit('floor'), drawn = new Set(); g.save(); iso(g, k, -X * k, -Y * k); g.beginPath();
-    for (const b of floors) g.rect(b.x - 0.54, b.y - 0.54, 1.045, 1.045); g.fillStyle = '#2b1a0e'; g.fill(); g.clip(); flat(); // el borde oscuro asoma bajo las paredes, en vez de pasto
+    const floors = list.filter(b => b.type === 'floor'); if (!floors.length) { px(); return; }
+    px(); const face = (color, x0, y0, x1, y1) => { const a = toScreen(x0, y0), b = toScreen(x1, y1); g.fillStyle = color; g.beginPath(); g.moveTo(a.x, a.y - 1); g.lineTo(b.x, b.y - 1); g.lineTo(b.x, b.y + 5); g.lineTo(a.x, a.y + 5); g.closePath(); g.fill(); g.strokeStyle = '#2b1a0e'; g.lineWidth = 0.8; g.stroke(); };
+    if (!plain) for (const b of floors) { const i = Math.floor(b.x), j = Math.floor(b.y); if (type(i, j + 1) !== 'floor') face('#6d4426', i, j + 1, i + 1, j + 1); if (type(i + 1, j) !== 'floor') face('#573519', i + 1, j, i + 1, j + 1); }
+    const plank = kit('floor'), drawn = new Set(); g.save(); world(); g.beginPath();
+    for (const b of floors) g.rect(b.x - 0.54, b.y - 0.54, 1.045, 1.045); g.fillStyle = '#2b1a0e'; g.fill(); g.clip(); px(); // el borde oscuro asoma bajo las paredes, en vez de pasto
     for (const b of floors) { // la lámina de piso mide 2x2: a cada loseta le toca su cuarto
       const i = Math.floor(b.x / 2), j = Math.floor(b.y / 2), key = i * 1000 + j; if (drawn.has(key)) continue; drawn.add(key);
       stampAt(g, plank, toScreen(i * 2 + 1, j * 2 + 1));
     }
-    g.restore(); flat();
+    g.restore(); px();
   }
 
   // Pinta lo visible y adelanta como mucho un trozo por cuadro, para que caminar no dé tirones.
@@ -316,9 +336,9 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const pillow = (b, slot) => { const p = PILLOW[b.type]?.[b.type === 'bed' ? slot : 0]; return p ? { x: b.flip ? -p[0] : p[0], y: p[1] } : { x: slot * 24 - 12, y: -50 }; };
 
   const mirrored = b => (BUILDS[b.type].edge ? alongX(b) : !!b.flip), imageOf = (b, name = lookFor(b)) => (KIT[name] ? kit(name, 1, mirrored(b)) : piece(name));
-  function structure(b, q, s, state, dye = b.plan && '#3f6bffb0') {
+  function structure(b, q, s, state) {
     const mirror = mirrored(b), name = lookFor(b), base = () => imageOf(b);
-    if (dye) { cx.globalAlpha = 0.75; const c = dyed(name + (mirror ? 'm' : ''), base(), dye); mirror && !KIT[name] ? turned(c, q.x, q.y, true) : put(c, q.x, q.y); cx.globalAlpha = 1; return; }
+    if (b.plan) { cx.globalAlpha = BUILDS[b.type].roof ? 0.2 : BUILDS[b.type].edge ? 0.5 : 0.75; const c = dyed(name + (mirror ? 'm' : ''), base(), '#3f6bffb0'); mirror && !KIT[name] ? turned(c, q.x, q.y, true) : put(c, q.x, q.y); cx.globalAlpha = 1; return; }
     if (state === 'low') { if (b.type !== 'door') put(low('wall0', mirror), q.x, q.y); return; }
     if (b.type === 'garden') return put(plot(b), q.x, q.y);
     if (!KIT[name]) return turned(piece(name), q.x, q.y, mirror);
@@ -360,7 +380,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   }
   const rhomb = (q, hx, hy) => { cx.beginPath(); for (const [a, b] of [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]]) cx.lineTo(q.x + (a - b) * HW, q.y + (a + b) * HH); cx.closePath(); };
 
-  function draw(s, dt, time, ghost, chosen) {
+  function draw(s, dt, time, chosen) {
     const p = s.player, k = cam.x === null ? 1 : 1 - Math.exp(-dt * 9);
     if (Z !== goal) { Z += (goal - Z) * (1 - Math.exp(-dt * 10)); if (Math.abs(goal - Z) < 0.004) { Z = goal; sharpen(); } }
     vw = W / Z; vh = H / Z; spare = 5; const scale = D * Z;
@@ -383,20 +403,19 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (const b of LANDMARKS) add(b, b.type);
 
     // Construcciones. Adentro de un cuarto se quitan su techo y sus paredes de enfrente; si la casa te tapa por fuera, se aclara.
-    const peek = ghost && ghost.type !== 'remove' && !['edge', 'roof'].includes(layerOf(ghost.type)), here = room.get(tileKey(p.x, p.y)), veiled = new Set(), house = [];
-    const open = id => id !== undefined && (peek || id === here);
+    const here = room.get(tileKey(p.x, p.y)), veiled = new Set(), house = [], open = id => id !== undefined && id === here;
     for (const b of s.structures) {
       const q = at(b); if (!seen(q)) continue; const { ground: flat, edge, roof } = BUILDS[b.type];
       if (flat) { if (b.plan) { rhomb(q, 0.47, 0.47); cx.fillStyle = '#3f6bff99'; cx.fill(); cx.strokeStyle = '#b9ccff'; cx.lineWidth = 1; cx.stroke(); } continue; }
       const [hx, hy] = halfOf(b), it = { z: b.x + b.y + (roof ? 1.56 : 0), q, b };
       if (!b.plan && roof) { const ids = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([i, j]) => room.get(tileKey(b.x + i, b.y + j))); if (ids.some(open)) continue; it.ids = ids; }
-      else if (!b.plan && edge && b.type !== 'fence' && b.type !== 'gate') { const id = behind(room, b); if (open(id)) it.state = 'low'; else it.ids = [id ?? before(room, b)]; }
+      else if (!b.plan && edge && b.type !== 'fence' && b.type !== 'gate') { const id = behind(room, b); if (open(id)) it.state = 'low'; else it.ids = [id ?? before(room, b) ?? b]; }
       items.push(it); if (!b.plan) solids.push({ x: b.x, y: b.y, hx: Math.max(0, hx - 0.05), hy: Math.max(0, hy - 0.05), z: it.z, over: roof });
       if (it.ids) house.push(it);
     }
     for (const v of postsOf(s)) {
       const q = at(v); if (!seen(q)) continue; const wall = v.post === 'wallPost', it = { z: v.x + v.y + 0.51, q, v };
-      if (wall) { const ids = v.edges.map(b => behind(room, b)); if (ids.every(open)) it.state = 'low'; else { it.ids = v.edges.map(b => behind(room, b) ?? before(room, b)); house.push(it); } }
+      if (wall) { const ids = v.edges.map(b => behind(room, b)); if (ids.every(open)) it.state = 'low'; else { it.ids = v.edges.map(b => behind(room, b) ?? before(room, b) ?? b); house.push(it); } }
       items.push(it); solids.push({ x: v.x, y: v.y, hx: 0, hy: 0, z: it.z });
     }
     if (here === undefined) for (const { z, q, b, ids } of house) { // ¿algo de la casa tapa a Otoosan?
@@ -409,7 +428,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (const a of s.animals) { const q = at(a); if (seen(q)) items.push({ z: depth(a, solids), q, a }); }
     const people = [p, ...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
     for (const c of people) { const q = at(c); if (seen(q) && !inBed(c)) items.push({ z: depth(c, solids), q, c }); }
-    items.sort((a, b) => a.z - b.z); shown = items; // lo que está más abajo tapa a lo que está detrás
+    items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
 
     const lights = [];
     for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff } of items) {
@@ -452,25 +471,6 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       for (const [x, y, k] of lights.sort((a, b) => Math.hypot(a[0] - pp.x, a[1] - pp.y) - Math.hypot(b[0] - pp.x, b[1] - pp.y)).slice(0, 9)) cx.drawImage(l.c, x - l.ax * k, y - l.ay * k, l.w * k, l.h * k);
       cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     }
-    if (ghost) {
-      const q = at(ghost), edge = BUILDS[ghost.type]?.edge, [hx, hy] = ghost.type === 'remove' ? [0.5, 0.5] : halfOf(ghost);
-      if (BUILDS[ghost.type]) { // cuadrícula, para alinear
-        cx.strokeStyle = '#ffffff30'; cx.lineWidth = 1; const i = Math.floor(ghost.x), j = Math.floor(ghost.y); cx.beginPath();
-        for (let n = -3; n <= 4; n++) for (const [a, b] of [[{ x: i + n, y: j - 3 }, { x: i + n, y: j + 4 }], [{ x: i - 3, y: j + n }, { x: i + 4, y: j + n }]]) { const u = at(a), w = at(b); cx.moveTo(u.x, u.y); cx.lineTo(w.x, w.y); } cx.stroke();
-      }
-      cx.globalAlpha = 0.6 + Math.sin(time * 5) * 0.15;
-      if (ghost.type === 'remove') {
-        const b = ghost.build, [mx, my] = b ? halfOf(b) : [0.5, 0.5]; rhomb(b ? at(b) : q, Math.max(mx, 0.1), Math.max(my, 0.1));
-        if (b && BUILDS[b.type].ground) { cx.fillStyle = '#ff3a2080'; cx.fill(); } cx.strokeStyle = ghost.why ? '#ffffff80' : '#ff8a70'; cx.lineWidth = 3; cx.stroke();
-        if (b && !BUILDS[b.type].ground) structure(b, at(b), s, null, '#ff3a20a0');
-      }
-      else {
-        if (!BUILDS[ghost.type].ground) structure({ ...ghost, plan: {} }, q, s);
-        cx.globalAlpha = 0.6 + Math.sin(time * 5) * 0.15; rhomb(q, edge ? Math.max(hx, 0.07) : hx, edge ? Math.max(hy, 0.07) : hy); cx.fillStyle = ghost.why ? '#ff4a30' : '#7fa4ff80'; cx.fill(); // rojo: ahí no se puede
-      }
-      cx.globalAlpha = 1;
-    }
-
     // Letreros y globitos: encima de todo y siempre del mismo tamaño.
     cx.setTransform(D, 0, 0, D, 0, 0);
     const tag = (sg, x, y) => cx.drawImage(sg.c, x * Z - sg.ax, y * Z - sg.ay, sg.w, sg.h), far = c => Math.hypot(c.x - p.x, c.y - p.y), bob = q => Math.sin(time * 3 + q.x / 50) * 1.5;
@@ -505,7 +505,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     target.width = w; target.height = w / 2;
     iso(g, k, w / 2, 0); g.fillStyle = '#7f9150'; g.fillRect(0, 0, MAP, MAP); g.save(); g.beginPath(); g.rect(0, 0, MAP, MAP); g.clip();
     g.fillStyle = '#4b6236'; for (const r of s.resources) if (r.type === 'tree' && r.amount > 0) { g.beginPath(); g.arc(r.x, r.y, 0.95, 0, 7); g.fill(); }
-    g.strokeStyle = '#b39f72'; g.lineWidth = 1; for (const p of trailPaths) g.stroke(p);
+    g.strokeStyle = '#c0a76f'; g.lineWidth = 1.7; g.lineCap = g.lineJoin = 'round'; for (const [a, b] of TRAIL_MAP.runs) { g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
     g.fillStyle = '#5f9a96'; g.fill(riverPath(0.3)); g.restore();
     g.setTransform(1, 0, 0, 1, 0, 0); g.textAlign = 'center'; g.lineJoin = 'round';
     const taken = [], font = '600 20px system-ui,sans-serif';
@@ -537,19 +537,16 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const screen = (x, y) => { const q = toScreen(x, y); return { x: (q.x + cam.ox) * Z, y: (q.y + cam.oy) * Z }; };
   // A quién se tocó: la más cercana al dedo, con un poco de margen.
   const personAt = (sx, sy) => { const x = sx / Z, y = sy / Z, m = 6 / Z; return touchable.filter(t => t.c.id !== 'otoosan' && Math.abs(x - t.x) < t.w + m && y > t.y - t.h - m && y < t.y + 12).sort((a, b) => Math.abs(x - a.x) - Math.abs(x - b.x) || b.y - a.y)[0]?.c.id || null; };
-  // Qué construcción se ve bajo el dedo: la de más adelante con color en ese punto y, si no hay, la que pase rozando.
-  const lens = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  function buildUnder(sx, sy) {
-    const x = sx / Z, y = sy / Z;
-    for (const m of [0, 7 / Z]) for (let i = shown.length - 1; i >= 0; i--) {
-      const { b, v, q, state } = shown[i]; if (!b && !v) continue;
-      const cut = state === 'low', sp = v ? (cut ? low(v.post) : kit(v.post)) : cut ? b.type !== 'door' && low('wall0', mirrored(b)) : imageOf(b); if (!sp) continue;
-      const left = (b?.flip && !KIT[lookFor(b)] ? q.x - x : x - q.x) + sp.ax - m, top = y - q.y + sp.ay - m, n = Math.max(1, Math.round(m * 2)); if (left < -n || top < -n || left > sp.w || top > sp.h) continue;
-      lens.canvas.width = lens.canvas.height = n; lens.drawImage(sp.c, -left, -top, sp.w, sp.h);
-      if (lens.getImageData(0, 0, n, n).data.some((a, i) => i % 4 === 3 && a > 90)) return b || v.edges[0]; // las sombras no cuentan
-    }
-    return null;
-  }
+  // Lo que usa la vista de construir.
+  const ARTS = { bed: ['bed', 'bedTop'], cot: ['cot', 'cotTop'], cradle: ['cradle', 'cradleTop'] };
+  const plan = createPlan({
+    cx, piece, kit, lookOf, size: () => ({ W, H, D, Z }), person: look => person(look, 'f0'),
+    page: (s, x, y, n, q, list) => { if (!scenery) prepare(s); survey(s); return paintPage(x, y, n, q, list); },
+    floors: s => { const d = digest(s); return (d.floors ||= s.structures.filter(b => BUILDS[b.type].ground && !b.plan).sort((a, b) => a.x + a.y - b.x - b.y)); },
+    art: b => { const name = lookFor(b), [, , w, h, ax, ay, k] = KIT[name] || ATLAS[name]; return [(ARTS[b.type] || [name]).map(n => (KIT[n] ? kit(n) : piece(n))), { x: -ax * k, y: -ay * k, w: w * k, h: h * k }]; },
+    tag: (text, x, y) => { const g = label(text, 15, true); cx.drawImage(g.c, x - g.ax, y - g.ay, g.w, g.h); },
+  });
+  const copy = () => { const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height; c.getContext('2d', { alpha: false }).drawImage(canvas, 0, 0); return c; }; // lo que se ve ahora mismo
 
-  return { pick, screen, personAt, buildUnder, resize, zoom, draw, drawMap, icon, recenter: () => { cam.x = null; gait.clear(); known = null; counted = new Set(); cleared = new Set(); } };
+  return { pick, screen, personAt, resize, zoom, draw, drawMap, icon, plan, copy, focus: () => ({ x: cam.x, y: cam.y }), recenter: () => { cam.x = null; gait.clear(); known = null; counted = new Set(); cleared = new Set(); } };
 }

@@ -10,12 +10,11 @@ export function makeScenery(s) {
     if (u > 0.3 || waterAt(x, y).edge < 0.7 || LANDMARKS.some(l => Math.hypot(l.x - x, l.y - y) < 2.6)) continue;
     let busy = false; for (const r of resourcesNear(s, x, y, 1)) if (Math.hypot(r.x - x, r.y - y) < 0.75) { busy = true; break; }
     if (busy) continue;
-    const forest = noise(x / 11, y / 11, 3), trail = trailDistance(x, y) < 1.1;
-    if (trail) { if (u < 0.05) flat.push({ x, y, name: 'rock2', size: 0.3 }); continue; }
+    const forest = noise(x / 11, y / 11, 3), trail = trailDistance(x, y); if (trail < 1.3) continue;
     if (u < 0.1) flat.push({ x, y, name: ['grass0', 'grass2'][v < 0.5 ? 0 : 1], size: 0.5 + v * 0.3, alpha: 0.8 });
     else if (forest < 0.45 && u < 0.2) flat.push({ x, y, name: 'flower' + Math.floor(noise(x / 5, y / 5, 9) * 3.99), size: 0.8 + v * 0.3 });
     else if (forest > 0.5 && u < 0.14) flat.push({ x, y, name: 'shroom' + Math.floor(v * 3), size: 0.9 });
-    else if (forest > 0.4 && u < 0.24 && Math.hypot(x - HOME.x, y - HOME.y) > 6) tall.push({ x, y, name: v < 0.6 ? 'fern' : 'leaf' });
+    else if (forest > 0.4 && u < 0.24 && trail > 1.8 && Math.hypot(x - HOME.x, y - HOME.y) > 6) tall.push({ x, y, name: v < 0.6 ? 'fern' : 'leaf' });
   }
   RIVER.forEach((p, i) => { // orillas: piedras y juncos
     const q = RIVER[i + 1]; if (!q || p.x > MAP + 6) return;

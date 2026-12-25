@@ -47,20 +47,37 @@ export const RIVER = curve([[19.4, 24, 1.5], [24, 24.6, 1.2], [29, 31, 1], [33, 
 export const nearestRiver = (x, y) => { const n = nearestOn(RIVER, x, y); n.edge = n.d - n.w; return n; }; // edge: distancia a la orilla
 
 export const FORDS = [[34.5, 47], [54, 61], [73, 67]].map(([x, y]) => {
-  const n = nearestRiver(x, y), a = RIVER[n.i - 1], b = RIVER[n.i], l = Math.hypot(b.x - a.x, b.y - a.y);
-  const nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l, r = n.w + 1, ends = [{ x: n.x + nx * r, y: n.y + ny * r }, { x: n.x - nx * r, y: n.y - ny * r }];
-  ends.sort((p, q) => Math.hypot(p.x - HOME.x, p.y - HOME.y) - Math.hypot(q.x - HOME.x, q.y - HOME.y));
-  return { x: n.x, y: n.y, line: ends }; // line[0] es la orilla del campamento
+  const n = nearestRiver(x, y), a = RIVER[n.i - 1], b = RIVER[n.i], l = Math.hypot(b.x - a.x, b.y - a.y), r = (n.w + 1) / l, dx = (b.y - a.y) * r, dy = (a.x - b.x) * r;
+  return { x: n.x, y: n.y, line: [{ x: n.x + dx, y: n.y + dy }, { x: n.x - dx, y: n.y - dy }] }; // line[0] es la orilla del campamento
 });
-const xy = p => [p.x, p.y];
+// Senderos rectos de dos losetas de ancho, sobre la cuadrícula. Llegan a los vados y a todos los lugares, y dejan libre el claro para construir.
 export const TRAILS = [
-  [xy(HOME), [51, 54], xy(FORDS[1].line[0]), xy(FORDS[1].line[1]), [56, 70], [49, 80], [38, 86]],
-  [xy(HOME), [42, 48], xy(FORDS[0].line[0]), xy(FORDS[0].line[1]), [24, 54], [15, 66]],
-  [xy(HOME), [43, 40], [35, 28], [27, 21], [22, 20.5]],
-  [xy(HOME), [57, 45], [68, 37], [76, 27], [79, 22.5]],
-  [[57, 45], [67, 52], xy(FORDS[2].line[0]), xy(FORDS[2].line[1]), [68, 80]],
-].map(t => curve(t.map(p => [...p, 0]), 8));
+  [[42, 47], [37, 47]], [[32, 47], [22, 47], [22, 60], [14, 60]],
+  [[54, 54], [54, 58.5]], [[54, 63.5], [54, 74], [44, 74], [44, 86]],
+  [[46, 41], [46, 31], [34, 31], [34, 21], [24, 21]],
+  [[56, 45], [68, 45], [68, 33], [79, 33], [79, 24]],
+  [[68, 45], [68, 54], [76, 54], [76, 64.5]], [[76, 54], [84, 54], [84, 70]],
+  [[70, 70], [70, 74], [54, 74]], [[70, 74], [70, 86]],
+].map(l => l.map(([x, y]) => ({ x, y, w: 0 })));
+// Piezas de los senderos: cada esquina o cruce según sus ramas (arriba, derecha, abajo, izquierda) y los tramos rectos entre ellas.
+export const TRAIL_MAP = (() => {
+  const arms = new Map(), at = p => { const k = p.x + ',' + p.y; if (!arms.has(k)) arms.set(k, { ...p, on: [false, false, false, false] }); return arms.get(k); };
+  for (const l of TRAILS) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], side = a.x === b.x ? (b.y > a.y ? 2 : 0) : b.x > a.x ? 1 : 3; at(a).on[side] = at(b).on[(side + 2) % 4] = true; }
+  const knots = [...arms.values()], runs = [];
+  for (const l of TRAILS) for (let i = 1; i < l.length; i++) { // un cruce a media recta la parte en dos
+    const a = l[i - 1], b = l[i], along = k => (a.x === b.x ? k.x === a.x && (k.y - a.y) * (k.y - b.y) < 0 : k.y === a.y && (k.x - a.x) * (k.x - b.x) < 0), mid = knots.filter(along);
+    for (const k of mid) { if (a.x === b.x) k.on[0] = k.on[2] = true; else k.on[1] = k.on[3] = true; }
+    const stops = [at(a), ...mid, at(b)].sort((p, q) => p.x - q.x || p.y - q.y); for (let n = 1; n < stops.length; n++) runs.push([stops[n - 1], stops[n]]);
+  }
+  return { knots, runs };
+})();
 export const SIGHTS = [...LANDMARKS.map(l => ({ name: l.name, ...l.visit })), { name: 'El lago', x: 84, y: 71.5 }, { name: 'El vado', ...FORDS[1].line[0] }];
+
+// Por dónde iban los senderos hasta la 0.8: ahí sigue sin haber árboles, para que en las partidas guardadas no aparezca ninguno donde ya construiste.
+const OLD_TRAILS = [
+  [[48, 48], [51, 54], [53.67, 58.75], [54.33, 63.21], [56, 70], [49, 80], [38, 86]], [[48, 48], [42, 48], [36.29, 46.6], [32.27, 47.5], [24, 54], [15, 66]],
+  [[48, 48], [43, 40], [35, 28], [27, 21], [22, 20.5]], [[48, 48], [57, 45], [68, 37], [76, 27], [79, 22.5]], [[57, 45], [67, 52], [70.67, 68.78], [75.03, 65.45], [68, 80]],
+].map(t => curve(t.map(p => [...p, 0]), 8));
 
 // Losetas cercanas al agua y a los senderos: evita medir contra todo el río en cada paso.
 const inMap = (x, y) => x >= 0 && y >= 0 && x < MAP && y < MAP;
@@ -72,9 +89,13 @@ function tilesAlong(lines, reach) {
   }
   return grid;
 }
-const nearWater = tilesAlong([RIVER], 2.6), nearTrail = tilesAlong(TRAILS, 2.6), FAR = { edge: 9 };
+const nearWater = tilesAlong([RIVER], 2.6), nearOld = tilesAlong(OLD_TRAILS, 2.6), FAR = { edge: 9 };
 export const waterAt = (x, y) => (inMap(x, y) && !nearWater[Math.floor(y) * MAP + Math.floor(x)] ? FAR : nearestRiver(x, y));
-export const trailDistance = (x, y) => (inMap(x, y) && nearTrail[Math.floor(y) * MAP + Math.floor(x)] ? Math.min(...TRAILS.map(t => nearestOn(t, x, y).d)) : 9);
+const oldTrail = (x, y) => (inMap(x, y) && nearOld[Math.floor(y) * MAP + Math.floor(x)] ? Math.min(...OLD_TRAILS.map(t => nearestOn(t, x, y).d)) : 9);
+export const trailDistance = (x, y) => Math.min(...TRAILS.map(t => nearestOn(t, x, y).d)); // al centro del sendero, que mide 1 a cada lado
+const trailGrid = new Uint8Array(MAP * MAP); // losetas que son sendero
+for (const [a, b] of TRAIL_MAP.runs) for (let y = Math.floor(a.y - 1); y < b.y + 1; y++) for (let x = Math.floor(a.x - 1); x < b.x + 1; x++) if (trailDistance(x + 0.5, y + 0.5) < 0.9) trailGrid[y * MAP + x] = 1;
+export const onTrail = (x, y) => inMap(x, y) && trailGrid[Math.floor(y) * MAP + Math.floor(x)] === 1;
 export const fordAt = (x, y) => FORDS.find(f => nearestOn(f.line, x, y).d < FORD_HALF);
 
 // ---------- Recursos ----------
@@ -87,7 +108,7 @@ function growForest() {
     const x = (i + 0.5 + (hash(i, j, 1) - 0.5) * 0.6) * cell, y = (j + 0.5 + (hash(i, j, 2) - 0.5) * 0.6) * cell;
     const home = Math.hypot(x - HOME.x, y - HOME.y);
     if (home < 3.5 || waterAt(x, y).edge < 1 || LANDMARKS.some(l => Math.hypot(l.x - x, l.y - y) < SOLID[l.type] + 1.6)) continue;
-    if (trailDistance(x, y) < 1.15 || SIGHTS.some(v => Math.hypot(v.x - x, v.y - y) < 1.5)) continue;
+    if (oldTrail(x, y) < 1.15 || SIGHTS.some(v => Math.hypot(v.x - x, v.y - y) < 1.5)) continue;
     const forest = noise(x / 11, y / 11, 3), rocky = noise(x / 9, y / 9, 4), open = home < CLEARING;
     const p = { // probabilidad de cada cosa en esta celda
       tree: open ? 0.06 : forest > 0.42 ? Math.min(0.62, 0.16 + (forest - 0.42) * 1.5) : 0.04,
@@ -103,7 +124,7 @@ function growForest() {
       : { stone: () => pick('rock0', 'rock1', 'rock2', 'rock3'), boulder: () => pick('boulder0', 'boulder1'), log: () => pick('log0', 'log1', 'log2', 'log3'), berry: () => 'berry', grass: () => pick('grass0', 'grass1', 'grass2') }[type]();
     out.push({ id: `c${i}_${j}`, x, y, type, look, amount: AMOUNT[type], max: AMOUNT[type] });
   }
-  return openPockets(out);
+  return openPockets(out).filter(r => trailDistance(r.x, r.y) > 1.35 + (SOLID[r.type] || 0));
 }
 // Quita lo que encierra huecos sin salida, para que nadie quede atrapado entre árboles.
 function openPockets(list) {

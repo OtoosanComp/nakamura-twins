@@ -1,6 +1,6 @@
 // El campamento: momentos del día, pedidos de la familia, planos, troncos, almacén y tareas. Sin nada de pantalla.
-import { PHASES, BUILDS, SOLID, HOME, NEKO, HELP_BOND, LOG_WOOD, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, MAP } from './config.js';
-import { LANDMARKS, dist, waterAt, nearestRiver, resourcesNear, radiusOf, alongX, isFree, freeSpot, unstamp, setAmount, digest, rebuilt } from './world.js';
+import { PHASES, BUILDS, SOLID, HOME, NEKO, HELP_BOND, LOG_WOOD, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, YIELD, MAP } from './config.js';
+import { LANDMARKS, dist, waterAt, nearestRiver, resourcesNear, alongX, isFree, freeSpot, unstamp, setAmount, digest, rebuilt, onTrail } from './world.js';
 
 export const isChild = c => c.id.startsWith('child');
 export const shownFamily = s => [...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
@@ -72,11 +72,12 @@ export function snap(type, x, y, flip) {
   const [hx, hy] = halfOf({ type, flip }), at = (v, h) => (Number.isInteger(h) ? Math.round(v) : Math.floor(v) + 0.5);
   return { x: at(x, hx), y: at(y, hy) };
 }
-const touches = (a, b) => { const [ax, ay] = halfOf(a), [bx, by] = halfOf(b); return Math.abs(a.x - b.x) < ax + bx - 0.01 && Math.abs(a.y - b.y) < ay + by - 0.01; };
+export const touches = (a, b) => { const [ax, ay] = halfOf(a), [bx, by] = halfOf(b); return Math.abs(a.x - b.x) < ax + bx - 0.01 && Math.abs(a.y - b.y) < ay + by - 0.01; };
 export const floorAt = (s, x, y) => s.structures.find(b => b.type === 'floor' && Math.abs(b.x - x) <= 0.5 && Math.abs(b.y - y) <= 0.5);
 export const plansOf = s => s.structures.filter(b => b.plan);
 export const readyBuilds = (s, ...types) => s.structures.filter(b => !b.plan && types.includes(b.type));
-export function pathAt(s, x, y) { // ¿hay camino en esa loseta?
+export function pathAt(s, x, y) { // ¿hay camino o sendero en esa loseta?
+  if (onTrail(x, y)) return true;
   const d = digest(s); d.paths ||= new Set(s.structures.filter(b => BUILDS[b.type]?.path && !b.plan).map(b => Math.floor(b.x) * 1000 + Math.floor(b.y)));
   return d.paths.has(Math.floor(x) * 1000 + Math.floor(y));
 }
@@ -95,49 +96,59 @@ export const storeOf = (s, c, key) => (key === 'wood' ? near([campOf(s), ...read
 const gap = (b, o) => { const [hx, hy] = halfOf(b); return Math.max(Math.abs(b.x - o.x) - hx, Math.abs(b.y - o.y) - hy); }; // cuadros libres entre una construcción y algo
 export const nearBuild = (s, o, reach) => s.structures.some(b => gap(b, o) < (BUILDS[b.type]?.path ? Math.min(1, reach) : reach)); // un camino largo no debe dejar pelón el bosque
 export const inCamp = (s, o) => nearBuild(s, o, CAMP_REACH) || gap(campOf(s), o) < CAMP_REACH;
-// Quita para siempre un arbusto o una mata de hierba y guarda lo que tenía.
-export function uproot(s, r) {
-  const key = r.type === 'berry' ? 'berries' : 'fiber', n = r.amount; s.inventory[key] += n; setAmount(s, r, -1);
-  return `Quitaste ${r.type === 'berry' ? 'el arbusto' : 'la hierba'}.${n ? ` +${n} ${ITEM_NAMES[key]}.` : ''}`;
+const isPlant = r => r.type === 'berry' || r.type === 'grass';
+// Despeja lo que creció en un lugar y aprovecha lo que tenía: los árboles dejan troncos en el suelo; lo demás se guarda. Los arbustos y la hierba no vuelven a salir.
+export function fellAt(s, r) {
+  if (r.amount < 0) return;
+  if (r.type === 'tree') { if (r.amount) { setAmount(s, r, 0); fellTree(s, r); } return; }
+  s.inventory[YIELD[r.type]] += r.amount * (r.type === 'log' ? LOG_WOOD : 1); setAmount(s, r, isPlant(r) ? -1 : 0);
 }
-export const plantAt = (s, x, y) => near([...resourcesNear(s, x, y, 1)].filter(r => (r.type === 'berry' || r.type === 'grass') && r.amount >= 0 && dist(r, { x, y }) < 0.9), { x, y });
-// Deja libre un cuadro alrededor de cada construcción, para que nada se encime y quepa otra al lado.
-export function tidy(s, b) { const free = BUILDS[b.type]?.path ? 0.3 : 1; for (const r of resourcesNear(s, b.x, b.y, 3)) if ((r.type === 'berry' || r.type === 'grass') && r.amount >= 0 && gap(b, r) < free) uproot(s, r); }
+// Lo que se despeja al construir algo: lo que quede debajo o frente a una entrada, y los arbustos y la hierba de un cuadro alrededor, para que nada se encime.
+export function* inTheWay(s, b) {
+  const { path, edge } = BUILDS[b.type], open = b.type === 'door' || b.type === 'gate', out = open ? (alongX(b) ? [0, 1.1] : [1.1, 0]) : [0, 0], [hx, hy] = halfOf(b), free = path ? 0.3 : 1;
+  for (const r of resourcesNear(s, b.x, b.y, 3)) if (isPlant(r) ? r.amount >= 0 && gap(b, r) < free : r.amount > 0) {
+    const m = SOLID[r.type] * (edge ? 1 : 0.8); if (isPlant(r) || (Math.abs(r.x - b.x) < hx + m + out[0] && Math.abs(r.y - b.y) < hy + m + out[1])) yield r;
+  }
+}
+export const tidy = (s, b) => { for (const r of inTheWay(s, b)) if (isPlant(r)) fellAt(s, r); };
 
-// Devuelve el motivo por el que no se puede colocar, o null si se puede.
-export function cannotPlace(s, type, x, y, flip) {
+// Todo lo construido cerca de un punto, agrupado por zonas para no revisar cientos de piezas cada vez.
+export function* builtNear(s, x, y, reach) {
+  const d = digest(s), far = reach + 1; if (!d.near) { d.near = new Map(); for (const b of s.structures) { const k = Math.floor(b.x / 4) * 100 + Math.floor(b.y / 4), l = d.near.get(k); if (l) l.push(b); else d.near.set(k, [b]); } }
+  for (let i = Math.floor((x - far) / 4); i <= (x + far) / 4; i++) for (let j = Math.floor((y - far) / 4); j <= (y + far) / 4; j++) yield* d.near.get(i * 100 + j) || [];
+}
+// Devuelve el motivo por el que no se puede colocar, o null si se puede. Los árboles y piedras no estorban: se despejan al construir.
+// but: construcciones que se van a quitar o mover. floors: pisos que se ponen al mismo tiempo, como 'x,y'.
+export function cannotPlace(s, type, x, y, flip, { but = [], floors } = {}) {
   const o = { type, x, y, flip }, k = BUILDS[type], layer = layerOf(type), [hx, hy] = halfOf(o), wide = Math.max(hx, hy);
-  if (s.structures.length >= MAX_BUILDS) return 'Ya no caben más construcciones.';
+  if (s.structures.length - but.length >= MAX_BUILDS) return 'Ya no caben más construcciones.';
   if (x - hx < 1 || y - hy < 1 || x + hx > MAP - 1 || y + hy > MAP - 1) return 'Ahí termina el bosque.';
   if (waterAt(x, y).edge < wide + 0.2) return 'Muy cerca del agua.';
-  if (LANDMARKS.some(l => dist(l, o) < SOLID[l.type] + wide)) return 'Hay algo que estorba.';
-  for (const r of resourcesNear(s, x, y, 3)) { const m = radiusOf(r) * 0.8; if (r.type !== 'berry' && m && Math.abs(r.x - x) < hx + m && Math.abs(r.y - y) < hy + m) return 'Hay algo que estorba.'; }
-  for (const b of s.structures) {
-    const other = layerOf(b.type), out = k.out || BUILDS[b.type]?.out;
-    if (other === layer ? (layer === 'edge' ? b.x === x && b.y === y : touches(b, o)) : (layer === 'edge' && other === 'thing') || (layer === 'thing' && other === 'edge') ? touches(b, o) : false) return 'Ese lugar ya está ocupado.';
-    if (out && ((layer === 'ground' && other === 'thing') || (layer === 'thing' && other === 'ground')) && touches(b, o)) return layer === 'ground' ? 'Ese lugar ya está ocupado.' : 'No va sobre piso ni camino.';
+  const place = LANDMARKS.find(l => dist(l, o) < SOLID[l.type] + wide); if (place) return `Ahí está: ${place.name}.`;
+  for (const b of builtNear(s, x, y, wide + 1)) {
+    if (but.includes(b)) continue; const other = layerOf(b.type), out = k.out || BUILDS[b.type]?.out, name = BUILDS[b.type]?.name;
+    if (other === layer ? (layer === 'edge' ? b.x === x && b.y === y : touches(b, o)) : (layer === 'edge' && other === 'thing') || (layer === 'thing' && other === 'edge') ? touches(b, o) : false) return `Ahí ya hay: ${name}.`;
+    if (out && ((layer === 'ground' && other === 'thing') || (layer === 'thing' && other === 'ground')) && touches(b, o)) return layer === 'ground' ? `Ahí ya hay: ${name}.` : 'No va sobre piso ni camino.';
   }
-  if (k.floor || k.roof) for (let i = -hx + 0.5; i < hx; i++) for (let j = -hy + 0.5; j < hy; j++) if (!floorAt(s, x + i, y + j)) return 'Va sobre piso de madera.';
+  if (k.out && floors) for (let i = -hx + 0.5; i < hx; i++) for (let j = -hy + 0.5; j < hy; j++) if (floors.has(x + i + ',' + (y + j))) return 'No va sobre piso ni camino.';
+  if (k.floor || k.roof) for (let i = -hx + 0.5; i < hx; i++) for (let j = -hy + 0.5; j < hy; j++) if (!floors?.has(x + i + ',' + (y + j)) && !floorAt(s, x + i, y + j)) return 'Va sobre piso de madera.';
   return null;
 }
 export function placePlan(s, type, x, y, flip) {
   const at = snap(type, x, y, flip), why = cannotPlace(s, type, at.x, at.y, flip);
-  if (why) return why;
-  const b = { type, ...at, ...(flip ? { flip: true } : {}), plan: { need: { ...BUILDS[type].cost }, work: BUILDS[type].work } };
-  s.structures.push(b); tidy(s, b);
-  return null;
+  if (!why) addPlan(s, { type, ...at, flip });
+  return why;
 }
-// Lo que hay donde se toca: primero la pared o cerca de esa orilla, luego muebles, techo y al final el suelo.
-export function buildAt(s, x, y, flat) { // flat: solo piso, caminos y orillas
-  const e = snap('wall', x, y), edge = Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) < 0.25 && s.structures.find(b => BUILDS[b.type]?.edge && b.x === e.x && b.y === e.y); if (edge) return edge;
-  const hit = s.structures.filter(b => touches(b, { type: 'floor', x: Math.floor(x) + 0.5, y: Math.floor(y) + 0.5 }));
-  return flat ? hit.find(b => layerOf(b.type) === 'ground') : hit.find(b => layerOf(b.type) === 'thing') || hit.find(b => b.type === 'roof') || hit[0];
+export function addPlan(s, { type, x, y, flip }) { // ya revisado: pone el plano y despeja el lugar
+  const b = { type, x, y, ...(flip ? { flip: true } : {}), plan: { need: { ...BUILDS[type].cost }, work: BUILDS[type].work } };
+  s.structures.push(b); for (const r of inTheWay(s, b)) fellAt(s, r);
+  return b;
 }
+// Quita algo y devuelve sus materiales. Si no se puede, dice por qué.
 export function removeBuild(s, b) {
   if (b.type === 'floor' && s.structures.some(o => (BUILDS[o.type]?.floor || o.type === 'roof') && touches(o, b))) return 'Primero quita lo que está encima.';
   for (const k in BUILDS[b.type].cost) s.inventory[k] += BUILDS[b.type].cost[k] - (b.plan?.need[k] || 0);
-  unstamp(s, b); s.structures.splice(s.structures.indexOf(b), 1); rebuilt(s);
-  return `Quitaste: ${BUILDS[b.type].name}. Recuperaste los materiales.`;
+  unstamp(s, b); s.structures.splice(s.structures.indexOf(b), 1); rebuilt(s); return null;
 }
 export const needsLeft = plan => Object.entries(plan.need).filter(([, n]) => n > 0);
 export function finishBuild(s, b) {

@@ -1,14 +1,15 @@
 // Arranque, controles, interfaz y bucle principal.
-import { RECIPES, BUILDS, GROUPS, DISHES, FOOD, BEASTS, ITEM_NAMES, MAX_CHILDREN } from './config.js';
+import { RECIPES, DISHES, FOOD, BEASTS, ITEM_NAMES, MAX_CHILDREN } from './config.js';
 import { load, save, newState, normalize, serialize } from './state.js';
-import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, care, gift, craft, canCraft, familyEvent, mood, activity, isCritical, fallsAsleep } from './sim.js';
+import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, care, gift, craft, canCraft, costText, familyEvent, mood, activity, isCritical, fallsAsleep } from './sim.js';
 import { ATLAS_URL } from './atlas.js';
 import { CAST_URL } from './cast.js';
 import { KIT_URL } from './kit.js';
 import { navOf, dist } from './world.js';
-import { TURNS, isChild, phaseOf, shownFamily, snap, cannotPlace, placePlan, buildAt, removeBuild, plantAt, uproot } from './camp.js';
+import { isChild, phaseOf, shownFamily } from './camp.js';
 import { GOALS, foodLeft, bestFood, canCook, cook, biting, stockAnimals } from './farm.js';
 import { createRenderer, ZOOM } from './render.js';
+import { createBuilder } from './builder.js';
 
 const $ = id => document.getElementById(id);
 const store = { // en algunos navegadores el solo hecho de tocar localStorage lanza un error
@@ -17,7 +18,7 @@ const store = { // en algunos navegadores el solo hecho de tocar localStorage la
 let { state: s, status } = load(store);
 let canSave = status !== 'nostorage';
 applyOffline(s); stockAnimals(s);
-let view = null, ready = false, time = 0; // view: el dibujo; se crea cuando ya cargaron las imágenes
+let view = null, builder = null, ready = false, time = 0; // view: el dibujo, y builder: el modo construir; se crean cuando ya cargaron las imágenes
 
 // ---------- Pantalla ----------
 // Se juega en horizontal. Si el teléfono está en vertical, el juego se gira por dentro y basta con ladear el teléfono.
@@ -25,7 +26,7 @@ let turned = false, typing = false;
 function layout() {
   const w = window.innerWidth, h = window.innerHeight; turned = s.settings.view === 'wide' && h > w && !typing && matchMedia('(pointer: coarse)').matches;
   const [W, H] = turned ? [h, w] : [w, h], g = $('game'); g.classList.toggle('turn', turned); g.style.width = W + 'px'; g.style.height = H + 'px';
-  if (ready) { view.resize(s.settings.quality, W, H); view.draw(s, 0, time, null, chosen); }
+  if (ready) { view.resize(s.settings.quality, W, H); if (builder.on) builder.redraw(); else view.draw(s, 0, time, chosen); }
 }
 const spot = e => (turned ? { x: e.clientY, y: window.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }); // punto tocado, ya en el juego
 function zoomTo(z, now) { s.settings.zoom = Math.max(ZOOM.min, Math.min(ZOOM.max, z)); view.zoom(s.settings.zoom, now); }
@@ -85,24 +86,23 @@ function bar(icon, name, v) { // llena = bien, vacía = urgente
   return `<span class="need" role="img" aria-label="${name} ${n}"><i>${icon}</i><span class="track"><span class="fill ${v < 15 ? 'bad' : v < 35 ? 'warn' : ''}" style="width:${n}%"></span></span></span>`;
 }
 const bars = c => bar(pic('meat'), 'Comida', 100 - c.needs.hunger) + bar(pic('drop'), 'Agua', 100 - c.needs.thirst) + bar('⚡', 'Energía', c.needs.energy);
-const HINTS = { floor: 'Toca o arrastra en el suelo para poner piso.', path: 'Toca o arrastra en el suelo para trazar el camino.', edge: 'Toca o arrastra por la orilla de los cuadros.', remove: 'Toca lo que quieras quitar y luego «Quitar».' };
 function hud(force) {
-  if (!ready) return; if (force) for (const k in last) delete last[k];
+  if (!ready || builder.on) return; if (force) for (const k in last) delete last[k];
   const h = Math.floor(s.minute / 60), m = Math.floor(s.minute % 60 / 10) * 10;
   const left = s.order ? shownFamily(s).filter(c => s.order.left.includes(c.id)).length : 0, [wish, wishName] = WISHES[s.order?.kind || 'water'];
   put('clock', `<span>🗺️ <b>Día ${s.day}</b> ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</span><span class="wish ${left ? '' : 'done'}" role="img" aria-label="${wishName}: ${left ? `faltan ${left}` : 'listo'}">${phaseOf(s.minute).name} · ${pic(wish)} ${left || '✓'}</span>`);
   put('needs', [s.player, ...s.twins].map(c => `<b>${c.name}</b>${bars(c)}`).join(''));
   put('inventory', ['wood', 'stone', 'fiber', 'water', 'seeds'].map(k => `<span role="img" aria-label="${ITEM_NAMES[k]} ${s.inventory[k]}">${item(k)} ${s.inventory[k]}</span>`).join('') + `<span role="img" aria-label="comida ${foodLeft(s)}">${pic('roast')} ${foodLeft(s)}</span>`);
-  const g = placing && ghost(), b = placing && BUILDS[placing.type], [first, second] = placing ? [] : targets(), [icon, name] = placing ? (b ? ['blueprint', 'Colocar'] : ['🧹', 'Quitar']) : show(first);
-  put('action', `<i>${pic(icon)}</i>${name}`); $('action').classList.toggle('ready', placing ? !g.why : !!first); $('action').classList.toggle('hot', first?.kind === 'reel' && biting(s.player));
-  const spin = placing && TURNS.includes(placing.type), other = second && show(second); $('action2').classList.toggle('ghost', !spin && !other); $('action2').disabled = !spin && !other; $('action2').classList.toggle('ready', !!(spin || other));
-  put('action2', spin ? '<i>🔄</i>Girar' : other ? `<i>${pic(other[0])}</i>${other[1]}` : '');
+  const [first, second] = targets(), [icon, name] = show(first);
+  put('action', `<i>${pic(icon)}</i>${name}`); $('action').classList.toggle('ready', !!first); $('action').classList.toggle('hot', first?.kind === 'reel' && biting(s.player));
+  const other = second && show(second); $('action2').classList.toggle('ghost', !other); $('action2').disabled = !other; $('action2').classList.toggle('ready', !!other);
+  put('action2', other ? `<i>${pic(other[0])}</i>${other[1]}` : '');
   const bite = bestFood(s, s.player); put('eat', `<i>${bite ? item(bite) : pic('basket')}</i>Comer`); put('drink', `<i>${pic('drop')}</i>Beber`);
-  put('craft', placing ? '<i>✔️</i>Terminar' : `<i>${pic('blueprint')}</i>Construir`); $('craft').classList.toggle('on', !!placing);
+  put('craft', `<i>${pic('blueprint')}</i>Construir`);
   $('zoom').textContent = s.settings.zoom > 1.3 ? '🔭' : '🔍'; $('zoom').setAttribute('aria-label', s.settings.zoom > 1.3 ? 'Alejar la cámara' : 'Acercar la cámara');
   card();
   const p = s.player.needs;
-  put('hint', placing ? g.why || (b?.path ? HINTS.path : b?.edge ? HINTS.edge : HINTS[placing.type]) || 'Toca el suelo o camina para elegir el lugar.' : s.player.fishing ? (biting(s.player) ? '¡Pica! Toca «¡Jala!»' : 'Espera a que pique…') : !isCritical(s.player) ? '' : p.thirst >= 90 ? 'Tienes mucha sed: caminas más lento. Bebe en el río.' : p.hunger >= 90 ? 'Tienes mucha hambre: caminas más lento. Come algo.' : 'Estás sin fuerzas: caminas más lento. Duerme un poco.');
+  put('hint', s.player.fishing ? (biting(s.player) ? '¡Pica! Toca «¡Jala!»' : 'Espera a que pique…') : !isCritical(s.player) ? '' : p.thirst >= 90 ? 'Tienes mucha sed: caminas más lento. Bebe en el río.' : p.hunger >= 90 ? 'Tienes mucha hambre: caminas más lento. Come algo.' : 'Estás sin fuerzas: caminas más lento. Duerme un poco.');
 }
 
 // ---------- Tarjeta de familia: atenderlas sin pausar el juego ----------
@@ -110,7 +110,7 @@ let chosen = null; // id de quien se muestra
 const household = () => [...s.twins, ...s.children], selected = () => household().find(c => c.id === chosen);
 const write = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }; // los nombres los escribe el jugador: solo como texto
 function card() {
-  const c = placing ? null : selected(); $('card').classList.toggle('show', !!c); if (!c) return;
+  const c = selected(); $('card').classList.toggle('show', !!c); if (!c) return;
   write('cname', c.name); write('cinfo', `${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
   put('cbars', bars(c) + bar(pic('heart'), 'Cariño', c.bond));
   const food = bestFood(s, c, true); put('gfood', `${food ? item(food) : pic('basket')} Dar comida (${foodLeft(s)})`); put('gwater', `${pic('drop')} Dar agua (${s.inventory.water})`); put('gcare', `${pic('heart')} Cuidar`);
@@ -139,70 +139,38 @@ function dream() { // funde a negro, pasa la noche y amanece
 
 // ---------- Botones y menús ----------
 const say = fn => () => { toast(fn()); hud(true); };
-$('action').onclick = say(() => (placing ? confirmPlace() : act(targets()[0])));
-$('action2').onclick = say(() => { if (placing) { placing.flip = !placing.flip; return ''; } const t = targets()[1]; return t ? act(t) : ''; });
+$('action').onclick = say(() => act(targets()[0]));
+$('action2').onclick = say(() => { const t = targets()[1]; return t ? act(t) : ''; });
 $('eat').onclick = say(() => eat(s, s.player));
 $('drink').onclick = say(() => drink(s, s.player));
 $('zoom').onclick = () => { zoomTo(s.settings.zoom > 1.3 ? 1 : ZOOM.near); hud(true); };
-const costOf = o => Object.entries(o.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ');
-let tab = 'casa';
-function buildMenu(group = tab) {
-  tab = group; const start = (type, flip) => () => { placing = { type, at: null, flip: !!flip }; chosen = null; };
-  modal('Construir', { taller: 'Se hace al momento.', quitar: '' }[group] ?? 'Coloca el plano. Tú y tu familia llevan los materiales y lo terminan.', group === 'taller'
-    ? Object.entries(RECIPES).map(([id, o]) => ({ pic: ICONS[id], label: o.name, note: costOf(o), off: !canCraft(s, id) || (o.once && s.inventory[id] > 0), fn: () => { toast(craft(s, id)); persist(); } }))
-    : Object.entries(BUILDS).filter(([, b]) => b.group === group).map(([type, b]) => ({ pic: type, label: b.name, note: `${costOf(b)}${b.about ? `\n${b.about}` : ''}`, fn: start(type) })), true);
-  const all = { ...GROUPS, taller: '🧵 Taller' }; $('tabs').replaceChildren(...Object.entries(all).map(([id, label]) => button({ label, on: id === group, stay: true, fn: () => buildMenu(id) })), button({ label: '🧹 Quitar', fn: start('remove') }));
-}
-$('craft').onclick = () => { if (placing) { placing = null; hud(true); persist(); } else buildMenu(); };
+$('craft').onclick = () => { if (dreaming) return; chosen = null; $('hint').textContent = ''; builder.open(); };
 function cookMenu() {
   modal('Cocinar', 'Lo que está crudo se cocina aquí. Tsuki y Yami también cocinan solas cuando hay con qué.', Object.entries(DISHES).map(([id, d]) => ({ pic: d.gives || id, label: d.name, note: `${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]} (hay ${s.inventory[k]})`).join(' + ')}\n${d.makes > 1 ? `Rinde ${d.makes} · ` : ''}Listos: ${s.inventory[d.gives || id]}`, off: !canCook(s, id), stay: true, fn: () => { toast(cook(s, id)); cookMenu(); persist(); } })), true);
 }
-$('bag').onclick = $('inventory').onclick = () => {
-  const have = Object.keys(ICONS).filter(k => s.inventory[k] > 0);
-  modal('Mochila', have.length ? 'Lo que hay entre lo tuyo y el almacén.' : 'Todavía no tienes nada. Tala, recoge y pesca.', have.map(k => ({ pic: ICONS[k], label: `${ITEM_NAMES[k][0].toUpperCase()}${ITEM_NAMES[k].slice(1)}: ${s.inventory[k]}`, note: USES[k], stay: true })), true);
-};
+function bagMenu(tab = 'have') { // lo que hay y lo que se puede hacer con ello
+  const have = Object.keys(ICONS).filter(k => s.inventory[k] > 0), craftable = tab === 'make';
+  modal('Mochila', craftable ? 'Se hace al momento.' : have.length ? 'Lo que hay entre lo tuyo y el almacén.' : 'Todavía no tienes nada. Tala, recoge y pesca.', craftable
+    ? Object.entries(RECIPES).map(([id, o]) => ({ pic: ICONS[id], label: o.name, note: `${costText(id)}\nTienes: ${s.inventory[id]}`, off: !canCraft(s, id) || (o.once && s.inventory[id] > 0), stay: true, fn: () => { toast(craft(s, id)); persist(); bagMenu('make'); } }))
+    : have.map(k => ({ pic: ICONS[k], label: `${ITEM_NAMES[k][0].toUpperCase()}${ITEM_NAMES[k].slice(1)}: ${s.inventory[k]}`, note: USES[k], stay: true })), true);
+  $('tabs').replaceChildren(...[['have', '🎒 Lo que tengo'], ['make', '🧵 Hacer cosas']].map(([id, label]) => button({ label, on: id === tab, stay: true, fn: () => bagMenu(id) })));
+}
+$('bag').onclick = $('inventory').onclick = () => bagMenu();
 
-// ---------- Colocar planos ----------
-let placing = null; // { type, at, flip, build }: at es el punto tocado y build lo que se vio ahí; sin tocar, va delante de Otoosan
-const paints = type => BUILDS[type]?.ground || BUILDS[type]?.edge; // se pintan arrastrando
-function ghost() {
-  if (!placing) return null;
-  const p = s.player, { type, flip } = placing, f = p.face || { x: 1, y: 1 }, l = Math.hypot(f.x, f.y) || 1, reach = Math.max(...(BUILDS[type]?.size || [1])) > 1 ? 2.2 : 1.6;
-  const raw = placing.at || { x: p.x + f.x / l * reach, y: p.y + f.y / l * reach };
-  if (type === 'remove') { const build = placing.at ? s.structures.find(b => b === placing.build) : buildAt(s, raw.x, raw.y), plant = build ? null : plantAt(s, raw.x, raw.y); return { type, ...snap('floor', raw.x, raw.y), build, plant, why: build || plant ? null : 'Toca una construcción, un arbusto o hierba.' }; }
-  const at = snap(type, raw.x, raw.y, flip); // lo que se acaba de pintar no se marca en rojo
-  if (paints(type) && placing.at && s.structures.some(b => b.type === type && b.x === at.x && b.y === at.y)) return { type, ...at, why: null, hide: true };
-  return { type, ...at, ...(flip ? { flip } : {}), why: cannotPlace(s, type, at.x, at.y, flip) };
-}
-function confirmPlace() {
-  const g = ghost(), type = placing.type;
-  if (type === 'remove') return g.build ? removeBuild(s, g.build) : g.plant ? uproot(s, g.plant) : g.why;
-  const why = placePlan(s, type, g.x, g.y, placing.flip); if (why) return why;
-  if (!paints(type)) { placing = null; persist(); }
-  return `Plano listo: ${BUILDS[type].name}. Faltan ${costOf(BUILDS[type])}.`;
-}
-function touchGround(q, moving) {
-  const to = view.pick(q.x, q.y), from = (moving && placing.at) || to, type = placing.type, n = Math.max(1, Math.ceil(dist(from, to) / 0.2)); placing.at = to;
-  if (type === 'remove') { const b = view.buildUnder(q.x, q.y) || buildAt(s, to.x, to.y, true), plant = plantAt(s, to.x, to.y); placing.build = b && plant && plant.x + plant.y > b.x + b.y ? null : b; } // se quita lo que se ve
-  if (paints(type)) for (let i = 1; i <= n; i++) {
-    const x = from.x + (to.x - from.x) * i / n, y = from.y + (to.y - from.y) * i / n;
-    if (moving && BUILDS[type].edge && Math.abs(Math.abs(x - Math.round(x)) - Math.abs(y - Math.round(y))) < 0.15) continue; // cerca de una esquina no se sabe qué orilla es
-    placePlan(s, type, x, y);
-  }
-  hud();
-}
+// ---------- Dedos sobre el mundo ----------
 const fingers = new Map(); let pinch = null; // dos dedos: acercar o alejar
 const world = $('world'), spread = () => { const [a, b] = [...fingers.values()]; return Math.max(20, dist(a, b)); };
 world.onpointerdown = e => {
-  if (paused()) return; const q = spot(e); fingers.set(e.pointerId, q); try { world.setPointerCapture(e.pointerId); } catch { /* el dedo ya se levantó */ }
+  if (paused()) return; const q = spot(e); try { world.setPointerCapture(e.pointerId); } catch { /* el dedo ya se levantó */ }
+  if (builder.on) return builder.down(q, e.pointerId); fingers.set(e.pointerId, q);
   if (fingers.size === 2) { pinch = { d: spread(), z: s.settings.zoom }; return; } if (fingers.size > 2) return;
-  if (placing) touchGround(q); else { chosen = view.personAt(q.x, q.y); hud(true); }
+  chosen = view.personAt(q.x, q.y); hud(true);
 };
-world.onpointermove = e => { if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, spot(e)); if (pinch) { if (fingers.size > 1) zoomTo(pinch.z * spread() / pinch.d); } else if (placing && !paused()) touchGround(fingers.get(e.pointerId), true); };
-world.onpointerup = world.onpointercancel = e => { fingers.delete(e.pointerId); if (!fingers.size) pinch = null; };
-world.onwheel = e => zoomTo(s.settings.zoom * (e.deltaY < 0 ? 1.12 : 0.89));
+world.onpointermove = e => { if (builder.on) return builder.drift(spot(e), e.pointerId); if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, spot(e)); if (pinch && fingers.size > 1) zoomTo(pinch.z * spread() / pinch.d); };
+world.onpointerup = world.onpointercancel = e => { if (builder.on) builder.up(e.pointerId, e.type === 'pointercancel'); fingers.delete(e.pointerId); if (!fingers.size) pinch = null; };
+world.onwheel = e => { const k = e.deltaY < 0 ? 1.12 : 0.89; if (builder.on) builder.zoom(k); else zoomTo(s.settings.zoom * k); };
 $('family').onclick = $('needs').onclick = () => { // abre a la más cercana; otro toque la cierra
-  chosen = selected() ? null : household().sort((a, b) => dist(a, s.player) - dist(b, s.player))[0].id; placing = null; hud(true);
+  chosen = selected() ? null : household().sort((a, b) => dist(a, s.player) - dist(b, s.player))[0].id; hud(true);
 };
 $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('uncard').onclick = () => { chosen = null; hud(true); };
 $('gfood').onclick = say(() => eat(s, selected())); $('gwater').onclick = say(() => drink(s, selected())); $('gcare').onclick = say(() => care(s, selected())); $('ggift').onclick = say(() => gift(s, selected()));
@@ -228,7 +196,7 @@ function settings() {
     { label: `Evento familiar (prueba)\n${s.children.length} de ${MAX_CHILDREN} hijas`, off: s.children.length >= MAX_CHILDREN, fn: askEvent },
     { label: 'Guardar ahora', fn: () => persist(true) },
     { label: 'Nueva partida', fn: () => modal('¿Empezar de cero?', 'Se borrará la partida actual. No se puede deshacer.', [{ label: 'Borrar y empezar', fn: () => {
-      const keep = s.settings; s = newState(); s.settings = keep; placing = chosen = null; navOf(s); stockAnimals(s); view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
+      const keep = s.settings; s = newState(); s.settings = keep; chosen = null; navOf(s); stockAnimals(s); view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
     } }]) },
   ]);
 }
@@ -253,9 +221,9 @@ function stopJoy() { finger = null; joy.x = joy.y = 0; $('knob').style.transform
 stick.onpointerdown = e => { if (finger !== null) return; finger = e.pointerId; stick.setPointerCapture(finger); moveJoy(e); };
 stick.onpointermove = e => { if (e.pointerId === finger) moveJoy(e); };
 stick.onpointerup = stick.onpointercancel = stick.onlostpointercapture = e => { if (e.pointerId === finger) stopJoy(); };
-addEventListener('keydown', e => { if (e.key === 'Escape') { placing = null; close(); } keys.add(e.key.toLowerCase()); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (builder?.on) builder.close(); close(); } if (builder?.on && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') return builder.undo(); keys.add(e.key.toLowerCase()); });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-addEventListener('blur', () => { keys.clear(); stopJoy(); fingers.clear(); pinch = null; });
+addEventListener('blur', () => { keys.clear(); stopJoy(); fingers.clear(); pinch = null; if (builder?.on) builder.cancel(); });
 addEventListener('contextmenu', e => e.preventDefault());
 const down = (a, b) => (keys.has(a) || keys.has(b) ? 1 : 0);
 const input = () => ({ x: joy.x + down('d', 'arrowright') - down('a', 'arrowleft'), y: joy.y + down('s', 'arrowdown') - down('w', 'arrowup') });
@@ -269,7 +237,8 @@ function loop(now) {
   beat = now;
   if (paused()) return;
   const t0 = performance.now(), dt = Math.min(0.1, gap / 1000);
-  time += dt; tick(s, input(), dt); if (placing?.at && s.player.moving) placing.at = null; const g = ghost(); view.draw(s, dt, time, g?.hide ? null : g, chosen);
+  if (builder.on) { builder.late(); builder.step(dt); return; } // mientras construyes, el mundo espera
+  time += dt; tick(s, input(), dt); view.draw(s, dt, time, chosen);
   if (fallsAsleep(s)) return dream();
   if (s.news.length) { toast(s.news.slice(-3).join(' '), 3200); s.news.length = 0; hudAt = 0; }
   if (biting(s.player) !== bit) { bit = !bit; hudAt = 0; if (bit) navigator.vibrate?.(80); }
@@ -295,6 +264,11 @@ async function boot() {
   try { await Promise.all(art.map(i => i.decode())); } catch { if (art.some(i => !i.naturalWidth)) { $('hint').textContent = 'No se pudieron cargar las imágenes. Vuelve a abrir el juego.'; return; } }
   const sheets = await Promise.all(art.map(i => createImageBitmap(i))).catch(() => art); // ya descomprimidas: si no, el navegador repite ese trabajo a media partida y da tirones
   view = createRenderer($('world'), ...sheets);
+  builder = createBuilder({
+    state: () => s, view, pic, time: () => time, stick: input, size: () => ({ width: $('game').offsetWidth, height: $('game').offsetHeight }),
+    frame: () => { const g = $('game'), side = id => $(id).offsetWidth + 8; return g.offsetWidth > g.offsetHeight ? { left: side('bcats'), right: side('bitems'), top: 0, bottom: 0 } : { left: 0, right: 0, top: 60, bottom: g.offsetHeight - $('bdo').offsetTop }; }, // lo que tapan los botones
+    end: (changed, text) => { hud(true); if (changed) persist(); toast(text, 5000); },
+  });
   $('family').firstChild.innerHTML = pic('tsuki'); $('bag').firstChild.innerHTML = pic('chest');
   navOf(s); // prepara las rutas antes de empezar, no a mitad del juego
   ready = true; zoomTo(s.settings.zoom, true); layout(); hud(); start();
@@ -303,5 +277,5 @@ async function boot() {
   toast(turned ? `${hello} Ladea el teléfono: se juega en horizontal. Para volver al vertical, usa Ajustes.` : hello, turned ? 6000 : 2400);
 }
 boot();
-window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, zoomTo, place: (t, flip) => { placing = t ? { type: t, at: null, flip } : null; hud(true); }, // para pruebas
-  screen: (x, y) => { const q = view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };
+window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, zoomTo, get builder() { return builder; }, // para pruebas
+  screen: (x, y) => { const q = builder.on ? builder.screen(x, y) : view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };

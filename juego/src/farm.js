@@ -123,7 +123,7 @@ export function updateAnimals(s, dt, rng, quiet) {
       if ((a.run.t -= dt) <= 0) { a.run = null; a.charge = 0; if (!a.tame) a.home = { x: a.x, y: a.y }; }
       continue;
     }
-    if (a.follow) { trail(s, a, p, 4.6 * dt, 1.5); continue; }
+    if (a.follow) { trail(s, a, p, (d > 2.5 ? 6.2 : 4.6) * dt, 1.5); continue; } // si se queda atrás, corre a alcanzarte
     a.wait = (a.wait ?? rng() * 4) - dt; if (a.wait > 0) continue;
     if (!a.go) { const turn = rng() * 6.3, far = 1 + rng() * 2.5; a.go = { x: a.home.x + Math.cos(turn) * far, y: a.home.y + Math.sin(turn) * far }; a.tries = 5; }
     follow(s, a, [a.go], b.walk * dt); if (!a.moving || (a.tries -= dt) <= 0 || dist(a, a.go) < 0.2) { a.go = null; a.wait = 2 + rng() * 6; }

@@ -7,6 +7,7 @@ import { isFree, nearestRiver, walk, walled, findRoute, navOf, SIGHTS } from '..
 import { BUILDS, FOOD, DISHES, HARVEST, BITE, TRUST, HOME, BEASTS, ITEM_NAMES, SOLID } from '../src/config.js';
 import { KIT } from '../src/kit.js';
 import * as camp from '../src/camp.js';
+import { topAt } from '../src/build.js';
 import * as farm from '../src/farm.js';
 
 const STILL = { x: 0, y: 0 };
@@ -64,11 +65,11 @@ test('la familia entra a dormir por la entrada; si la casa está cerrada, duerme
 
 test('cada cosa va en su lugar: orillas, piso, techo y muebles que se giran', () => {
   const s = clear(); assert.deepEqual(camp.snap('wall', 50.1, 44.4), { x: 50, y: 44.5 }); assert.deepEqual(camp.snap('wall', 50.4, 44.05), { x: 50.5, y: 44 });
-  assert.match(camp.placePlan(s, 'roof', 51, 45), /piso/); deck(s, 50, 44, 4, 4); assert.equal(camp.placePlan(s, 'roof', 51, 45), null); assert.match(camp.placePlan(s, 'roof', 52, 45), /ocupado/);
-  assert.match(camp.placePlan(s, 'fire', 51.5, 46.5), /piso/); add(s, 'wall', 52, 46.5); assert.match(camp.placePlan(s, 'wall', 52, 46.5), /ocupado/);
-  assert.match(camp.placePlan(s, 'table', 52, 46, true), /ocupado/, 'un mueble no atraviesa una pared'); assert.equal(camp.placePlan(s, 'table', 52.5, 47), null);
-  assert.match(camp.placePlan(s, 'wall', 52.5, 47), /ocupado/, 'ni una pared atraviesa un mueble'); assert.deepEqual(camp.halfOf({ type: 'table', flip: true }), [1, 0.5]);
-  assert.match(camp.removeBuild(s, camp.floorAt(s, 50.5, 44.5)), /encima/); assert.equal(camp.buildAt(s, 52.05, 46.5).type, 'wall'); assert.equal(camp.buildAt(s, 52.5, 46.5).type, 'table'); assert.equal(camp.buildAt(s, 50.5, 44.5).type, 'roof');
+  assert.match(camp.placePlan(s, 'roof', 51, 45), /piso/); deck(s, 50, 44, 4, 4); assert.equal(camp.placePlan(s, 'roof', 51, 45), null); assert.match(camp.placePlan(s, 'roof', 52, 45), /Ahí ya hay: Techo/);
+  assert.match(camp.placePlan(s, 'fire', 51.5, 46.5), /piso/); add(s, 'wall', 52, 46.5); assert.match(camp.placePlan(s, 'wall', 52, 46.5), /Ahí ya hay: Pared/);
+  assert.match(camp.placePlan(s, 'table', 52, 46, true), /Ahí ya hay: Pared/, 'un mueble no atraviesa una pared'); assert.equal(camp.placePlan(s, 'table', 52.5, 47), null);
+  assert.match(camp.placePlan(s, 'wall', 52.5, 47), /Ahí ya hay: Mesa/, 'ni una pared atraviesa un mueble'); assert.deepEqual(camp.halfOf({ type: 'table', flip: true }), [1, 0.5]);
+  assert.match(camp.removeBuild(s, camp.floorAt(s, 50.5, 44.5)), /encima/); assert.equal(topAt(s, 52.05, 46.5).type, 'wall'); assert.equal(topAt(s, 52.5, 46.5).type, 'table'); assert.equal(topAt(s, 50.5, 44.5).type, 'roof');
   assert.equal(camp.placePlan(s, 'way_sand', 48.5, 44.5), null); assert.match(camp.placePlan(s, 'garden', 49, 45), /piso ni camino/);
 });
 
@@ -160,6 +161,6 @@ test('cientos de piezas no frenan el juego', () => {
 });
 
 test('todo lo que se construye y se guarda tiene nombre, dibujo y tamaño', () => {
-  const draw = { shelter: 'atlas', way_dirt: 'way_dirt' }; for (const [type, b] of Object.entries(BUILDS)) { assert.ok(b.name && b.group && b.size.length === 2, type); if (draw[type] !== 'atlas') assert.ok(KIT[type] || KIT[type + '0'], `falta el dibujo de ${type}`); for (const k in b.cost) assert.ok(ITEM_NAMES[k], k); }
+  const draw = { shelter: 'atlas', way_dirt: 'way_dirt' }; for (const [type, b] of Object.entries(BUILDS)) { assert.ok(b.name && b.size.length === 2, type); if (draw[type] !== 'atlas') assert.ok(KIT[type] || KIT[type + '0'], `falta el dibujo de ${type}`); for (const k in b.cost) assert.ok(ITEM_NAMES[k], k); }
   for (const k in newState().inventory) assert.ok(ITEM_NAMES[k], k); for (const k in BEASTS) for (let i = 0; i < 4; i++) assert.ok(KIT[k + i], k + i); assert.ok(SOLID.wall <= 0.1, 'si no, no se cabría por la entrada'); assert.ok(SIGHTS.length);
 });
