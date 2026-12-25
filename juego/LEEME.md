@@ -4,12 +4,13 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
 
 - `index.html`: el juego completo en un solo archivo. **Se genera; no se edita a mano.**
 - `src/`: código, en este orden de dependencias:
-  - `config.js` (equilibrio y catálogo de construcciones), `world.js` (mapa, colisiones, paredes y rutas), `camp.js` (momentos del día, pedidos, planos, troncos y tareas), `farm.js` (huerto, cocina, pesca, animales y metas), `state.js` (guardado), `sim.js` (reglas y autonomía).
-  - `scenery.js` (adornos), `render.js` (dibujo y cámara), `main.js` (interfaz y bucle), `plantilla.html`.
+  - Reglas, sin nada de pantalla: `config.js` (equilibrio y catálogo de construcciones), `world.js` (mapa, senderos, colisiones, paredes y rutas), `camp.js` (momentos del día, pedidos, planos, troncos y tareas), `build.js` (piezas, cuartos de un trazo, quitar, mover y deshacer), `farm.js` (huerto, cocina, pesca, animales y metas), `state.js` (guardado), `names.js` (nombres y teclado), `bond.js` (cariño, juego con la pluma y mimos), `sim.js` (necesidades y autonomía).
+  - Pantalla: `scenery.js` (adornos), `plan.js` (dibujo del modo construir), `render.js` (dibujo y cámara), `builder.js` (controles del modo construir), `sound.js` (qué suena y qué tan fuerte), `main.js` (interfaz y bucle), `plantilla.html`.
 - Arte ya recortado. Se genera con los programas de `arte/`; si llega una hoja nueva, se vuelve a correr el suyo:
   - `src/atlas.js`: bosque, con `arte/recortar.py`.
   - `src/cast.js`: gemelas, hijas y Otoosan, con `arte/personajes.py`.
   - `src/kit.js`: construcciones, objetos, animales y caminos, con `arte/piezas.py`.
+- Sonidos: `src/sonidos.js`, con `arte/sonidos.py`. Las tomas se generaron en ElevenLabs y no están en el repositorio. Ahí mismo se cambia qué toma se usa (`FX` y `LOOPS`); el volumen de cada una está en `LEVEL`, en `sound.js`.
 - `original/`: prototipo 0.2 sin modificar.
 
 ```
@@ -24,18 +25,22 @@ node juego/pruebas/navegador.cjs [capturas] [nombre]  # pantalla: necesita Playw
 - Cámara cercana en vez de primera persona (`ZOOM` en `render.js`): botón de lupa o pellizco.
 - Tsuki: bob lavanda. Yami: cabello largo cobrizo. Ojos verdes; orejas y cola del color del cabello, con detalles oscuros.
 - Tsuki y Yami son adultas independientes, sin parentesco con Otoosan, más ágiles y fuertes que él (`NEKO` en `config.js`).
-- Máximo 7 hijas. Dormir nunca genera descendencia; solo el evento familiar explícito.
+- Máximo 7 hijas. Dormir nunca genera descendencia: una hija llega solo si se elige, dos veces, durante los mimos con Tsuki o Yami, con 80 de cariño (`CHILD_BOND`). No hay menú para eso.
+- Mimos en la cama grande: tapados, con corazones, «nya~» y fundido a negro. Solo entre adultos, sin contenido sexual y sin minijuego. Ella puede decir que no, y no es momento si una hija duerme en el cuarto.
+- El cariño sube con la atención del día: abrazo, jugar con la pluma de la caña y pescado fresco (`CARE`). Cada vez da menos en el mismo día; con las tres hay premio.
+- Los nombres se escriben con un teclado propio: el del teléfono obligaba a girar la pantalla.
 - Mecánicas al estilo Family Time y Stardew Valley con la vista 2.5D. Cada momento del día la familia pide algo: agua, comida o camas.
 - Consecuencias suaves: si las descuidas baja el cariño y dejan de ayudar (`HELP_BOND`), pero nadie muere.
 - Terreno: a menos de 6 cuadros de una construcción no quedan tocones ni rebrotan árboles (`CAMP_REACH`); más lejos rebrotan en unos días (`REGROW`). Construir limpia un cuadro alrededor.
 - Casas por piezas: piso en las losetas; paredes, ventanas, entradas y cercas en las orillas; techo encima. Al entrar se quitan el techo y las paredes de enfrente. Nada se alcanza a través de una pared (`walled` en `world.js`).
-- Al quitar se elige lo que se ve bajo el dedo, no lo que está escondido detrás (`buildUnder` en `render.js`).
+- Modo construir visto desde arriba, con la cuadrícula derecha y el mundo en pausa: un cuarto o corral completo de un trazo, piezas que se acomodan solas, quitar tocando o arrastrando, mover y deshacer. Todo debe acertar a la primera con el dedo.
+- Senderos rectos de dos losetas de ancho sobre la cuadrícula. Donde pasaban los de la 0.8 tampoco hay árboles, para que en partidas guardadas no aparezca ninguno encima de lo construido.
+- Sonido: empieza con el primer toque y se detiene al salir. Las reglas dejan avisos en `s.cues` (`cue()` en `camp.js`); si el navegador no puede sonar, el juego sigue igual.
 - Familia sin menús: se toca a cada quien y sale su tarjeta, con el juego andando. Solo las hijas cambian de nombre.
-- Romance opcional entre adultos con fundido a negro, sin contenido sexual. Va en la fase de familia.
 
 ## Estado
 Fases A (estabilización) y B (mundo natural) terminadas.
 Campamento: pedidos, día y noche, planos, troncos y acarreo en familia. Granja: huerto, cocina, pesca, animales de corral y del bosque, y metas.
 Fase C (personajes): Otoosan completo. A las gemelas les faltan las poses de trabajo (brazos al frente, martillar, agacharse, sentarse, dormir y saludar) y a las hijas las suyas (brazos al frente, sentarse, dormir, saltar, beber y comer).
-El evento familiar es provisional. Falta: romance, crecimiento y personalidad de las hijas.
+Familia: nombres, cariño diario, juego, mimos y llegada de las hijas. Falta: citas, crecimiento y personalidad de las hijas, y música.
 El bosque es siempre el mismo (azar repetible); la partida solo guarda los recursos que cambiaron. Si cambia la generación, hay que subir `VERSION` y migrar.
