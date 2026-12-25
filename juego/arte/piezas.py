@@ -56,6 +56,12 @@ fence, gate = cell(con, 2, 0), cell(con, 2, 1)
 strip('fence', fence, 119, 251, lambda x: 303 - (x - 152) * .5, 48, FENCE, over=.3)
 strip('gate', gate, 148, 290, lambda x: 316 - (x - 148) * .5, 48, FENCE, over=6)
 keep('fencePost', fence[:, 60:104], .25, FENCE, 24, 334)
+# La hoja de la puerta, vista de frente: el juego la inclina y la gira al abrir. leafLow es la de la cerca; leafTall, la de las casas, sin la curva de arriba.
+def leaf(name, x0, x1, high, wide, tall):
+    w, h = round(wide * D), round(tall * D); Y, X = np.mgrid[0:h, 0:w].astype(np.float32); sx = x0 + (X + .5) / w * (x1 - x0) - .5
+    out = sample(gate, sx, 293 - (sx - 168) * .52 - (1 - (Y + .5) / h) * high); out[..., 3] = np.where(out[..., 3] > 120, 255, out[..., 3]); out[:, :3, :3] *= .45; out[:, -3:, :3] *= .45; trim(name, pic(out), 0, h)
+leaf('leafLow', 165, 275, 152, 27.6, 152 * FENCE); leaf('leafTall', 165, 275, 122, 27.6, WALL * .8)
+posts = gate.copy(); py, px = np.mgrid[0:384, 0:432]; posts[(px > 164) & (px < 277) & (py < 304 - (px - 168) * .52), 3] = 0; strip('gatePosts', posts, 148, 290, lambda x: 316 - (x - 148) * .5, 48, FENCE, over=6)
 
 # ---------- Techo de dos aguas, de 2x2 losetas ----------
 def roof():
@@ -78,7 +84,19 @@ roof()
 # ---------- Muebles ----------
 K = 120 / 372  # la loseta de la hoja mide 372 px y ocupa 2x2 losetas del juego
 keep('floor', cell(con, 0, 0), K, K, 216, 191)
-bed = cell(con, 1, 2); keep('bed', bed, .345, .345, 216, 264)
+bed = cell(con, 1, 2)
+def three_pillows(bed):
+    """La lámina trae dos almohadas y ahí duermen tres: se estrecha la primera y se pone tres veces."""
+    shape = lambda pts: np.array(ImageDraw.Draw(m := Image.new('L', (432, 384))).polygon([tuple(q) for q in pts], fill=255) or m) > 0
+    one = shape([(72, 155), (129, 125), (134, 124), (140, 128), (141, 135), (169, 163), (166, 168), (105, 198), (100, 192), (88, 186), (78, 171)]); two = shape([(142, 121), (200, 96), (206, 99), (233, 137), (171, 164), (146, 138)])
+    pillow = bed.copy(); pillow[~one, 3] = 0; old = ndimage.binary_dilation(one | two, iterations=2); Y, X = np.mgrid[0:384, 0:432].astype(np.float32); join = 184 - (X - 62) * .5  # donde el colchón toca la cabecera
+    wood = np.array([112, 74, 44]) + (np.sin((Y + X * .5) * .9) * 7)[..., None]; cloth = np.array([206, 186, 155]) + np.zeros((384, 432, 1)); fill = old & (X > 64) & (X < 226); bed = bed.copy()
+    bed[fill, :3] = np.where((Y < join)[..., None], wood, cloth)[fill]
+    for cx, cy in [(196, 121), (158, 140), (120, 159)]:  # de atrás hacia delante
+        dx, dy = X - cx, Y - cy; along, deep = (dx - 2 * dy) / 4, (dx + 2 * dy) / 4; along = along / .74  # a lo largo de la cabecera se estrecha; a lo hondo queda igual
+        p = sample(pillow, 120.5 + 2 * (along + deep), 161 + (deep - along)); k = p[..., 3:] / 255; bed[..., :3] = bed[..., :3] * (1 - k) + p[..., :3] * k
+    front = np.array(only(cell(con, 1, 2), [(103, 197), (125, 186), (150, 176), (200, 150), (236, 133), (262, 130), (300, 160), (250, 256), (218, 304), (100, 243)])); k = front[..., 3:] / 255; bed[..., :3] = bed[..., :3] * (1 - k) + front[..., :3] * k; return bed
+bed = three_pillows(bed); keep('bed', bed, .345, .345, 216, 264)
 keep('bedTop', only(bed, [(103, 197), (125, 186), (150, 176), (200, 150), (236, 133), (262, 130), (286, 139), (320, 160), (352, 178), (366, 186), (366, 200), (250, 256), (236, 247), (222, 250), (218, 304), (150, 272), (124, 258), (100, 243)]), .345, .345, 216, 264)
 cot = cell(obj, 5, 2); keep('cot', cot, .215, .215, 216, 260)
 keep('cotTop', only(cot, [(172, 146), (190, 134), (206, 135), (250, 153), (296, 172), (314, 182), (316, 224), (290, 236), (204, 278), (202, 236), (172, 236), (86, 196), (100, 183), (140, 158)]), .215, .215, 216, 260)
@@ -88,7 +106,20 @@ keep('chest', cell(con, 3, 0), .205, .205, 216, 262); keep('table', cell(con, 3,
 keep('fire', cell(con, 3, 2), .3, .3, 216, 306); keep('well', cell(con, 2, 2), .31, .31, 216, 318)
 keep('logpile', cell(con, 4, 2), .29, .29, 216, 250); keep('plankpile', cell(con, 4, 3), .28, .28, 214, 248); keep('clothesline', cell(con, 5, 1), .32, .32, 215, 268)
 for i, (row, col) in enumerate([(3, 3), (4, 0), (4, 1)]): keep(f'garden{i}', cell(con, row, col), K, K, 216, 206)
-torch = cell(con, 5, 0); torch[torch[..., 3] < 235, 3] = 0; keep('torch', torch, .24, .24, 160, 324)
+# Fuego: la llama se separa del dibujo y se ondula en FLAMES cuadros que se repiten sin salto. El apoyo es el pie de la llama.
+FLAMES = 8
+def flames(name, a, k, ax, ay, swing, pad=26):
+    ys, xs = np.nonzero(a[..., 3] > 40); top, x0, x1 = ys.min(), xs.min(), xs.max(); y0 = max(0, top - pad); src = a[y0:ay + 8, max(0, x0 - pad):x1 + pad]; ox, oy = ax - max(0, x0 - pad), ay - y0
+    Y, X = np.mgrid[0:src.shape[0], 0:src.shape[1]].astype(np.float32); tall = ay - top; up = np.clip((oy - Y) / tall, 0, 1.4)
+    for i in range(FLAMES):
+        t = 2 * np.pi * i / FLAMES; grow = 1 + .11 * np.sin(t) + .06 * np.sin(2 * t + 1); side = swing * up ** 1.4 * (np.sin(up * 5 - t) + .5 * np.sin(up * 9 - 2 * t + 1)); thin = 1 + .07 * np.sin(2 * t + up * 4)
+        keep(f'{name}{i}', sample(src, ox + (X - ox) / thin + side, oy - (oy - Y) / grow), k, k, ox, oy)
+torch = cell(con, 5, 0); torch[torch[..., 3] < 235, 3] = 0; keep('torch', torch, .24, .24, 160, 324); r, g, b = torch[..., 0], torch[..., 1], torch[..., 2]; hot = (r > 214) & (r - b > 95) & (torch[..., 3] > 0)
+lab, n = ndimage.label(hot); size = np.bincount(lab.ravel()); size[0] = 0; tongue = ndimage.binary_dilation(ndimage.binary_fill_holes(lab == size.argmax()), iterations=2); burning = torch.copy(); burning[~tongue, 3] = 0
+head = only(torch, [(222, 160), (229, 148), (240, 148), (246, 158), (250, 156), (261, 160), (263, 178), (256, 196), (250, 214), (238, 232), (150, 340), (140, 330), (196, 236), (206, 214), (212, 178)]); cool = head[..., 0] - head[..., 2] < 150
+head[(~cool) & (head[..., 0] > 236), 3] = 0; Y, X = np.mgrid[0:384, 0:432]; whole = burning.copy(); inner = tongue & (np.abs(X - 236) < 26) & (Y > 140); whole[inner & ((r < 236) | (g < 150)), :3] = (255, 226, 92)  # detrás del palo la llama sigue
+keep('torchStick', head, .24, .24, 160, 324); flames('torchFire', whole, .24, 236, 196, 7)
+hearth = cell(con, 3, 2); r, g, b = hearth[..., 0], hearth[..., 1], hearth[..., 2]; Y, X = np.mgrid[0:384, 0:432]; glow = hearth.copy(); glow[~((r > 222) & (g > 92) & (r - b > 110) & (Y > 246) & (Y < 286) & (X > 180) & (X < 254)), 3] = 0; flames('hearthFire', glow, .3, 216, 284, 4)
 lamp = cell(con, 0, 1); im = pic(lamp); d = ImageDraw.Draw(im)  # al gancho le cuelga un farol
 d.rectangle((262, 176, 292, 220), fill=(58, 48, 46, 255)); d.rectangle((267, 184, 287, 214), fill=(255, 205, 96, 255)); d.rectangle((272, 190, 282, 210), fill=(255, 240, 180, 255)); d.polygon([(258, 178), (277, 164), (296, 178)], fill=(74, 62, 58, 255))
 keep('lamp', np.array(im).astype(np.float32), .3, .3, 212, 324)

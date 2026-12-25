@@ -10,6 +10,8 @@ import { createPlan } from './plan.js';
 import { activity, FLOAT } from './sim.js';
 import { isChild, nearBuild, inCamp, needsLeft, campOf, halfOf } from './camp.js';
 import { biting, plotNeeds } from './farm.js';
+import { doorsOf, doorState } from './doors.js';
+import { DUO } from './duo.js';
 
 const MARK = { tsuki: '#b9a2e2', yami: '#bb5a36' }; // color de cada una en el mapa
 // Luz del día: [minuto, rojo, verde, azul]. 255 = sin cambio.
@@ -25,6 +27,8 @@ const STRIDE = { cow: 1.3, deer: 1.4, boar: 1.1, sheep: 1, pig: 0.9, fox: 1.1, c
 const SHADE = { chest: [25, 12], well: [36, 17], fire: [34, 16], lamp: [11, 6], torch: [7, 4], table: [40, 18], bench: [34, 15], logpile: [38, 17], plankpile: [38, 17], cow: [38, 13], deer: [27, 10], boar: [31, 11], sheep: [26, 10], pig: [25, 9], fox: [23, 8], chicken: [11, 5], rabbit: [12, 5] };
 // Dónde queda la cabeza de quien duerme, según el mueble y su lugar.
 const PILLOW = { bed: [[-32, -35], [-19, -42], [-6, -49]], cot: [[15, -36]], cradle: [[12, -33]] };
+const FLAMES = 8, FIRE_AT = { fire: ['hearthFire', 0, -6.6], torch: ['torchFire', 18.2, -30.7] }; // cuadros de la llama y dónde va, según lo que arde
+const LEAF = 0.92, WIDE = 1.45; // largo de la hoja de una puerta, en cuadros, y cuánto se abre (radianes)
 const CAST_SCALE = 1 / CAST_DENSITY;
 const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
 const LOW = 13;    // alto de las paredes recortadas cuando estás dentro
@@ -310,6 +314,12 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     g.font = `${bold ? 700 : 500} ${size}px system-ui,sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#17231e'; g.strokeText(text, 0, 0); g.fillStyle = '#fff'; g.fillText(text, 0, 0);
   });
   const cry = text => sign('y' + text, text.length * 11 + 14, 24, (text.length * 11 + 14) / 2, 17, g => { g.font = '700 16px system-ui,sans-serif'; g.textAlign = 'center'; g.lineWidth = 3.5; g.strokeStyle = '#4a1c38'; g.strokeText(text, 0, 0); g.fillStyle = '#ffd6e8'; g.fillText(text, 0, 0); });
+  const phrase = text => { // una frase completa, en uno o dos renglones
+    const words = text.split(' '), half = text.length / 2, rows = ['']; for (const w of words) { const i = rows.length - 1; if (text.length > 22 && i === 0 && rows[0].length + w.length / 2 > half) rows.push(w); else rows[i] = (rows[i] + ' ' + w).trim(); }
+    const wide = Math.max(...rows.map(r => r.length)) * 7.4 + 22, tall = rows.length * 16 + 12; return sign('s' + text, wide + 4, tall + 10, wide / 2 + 2, tall + 8, g => {
+      g.font = '600 13px system-ui,sans-serif'; const w = Math.max(...rows.map(r => g.measureText(r).width)) + 18; g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-w / 2, -tall - 6, w, tall, 9); g.fill(); g.stroke(); g.beginPath(); g.moveTo(-5, -7); g.lineTo(0, 0); g.lineTo(5, -7); g.fill(); g.beginPath(); g.moveTo(-5, -6.5); g.lineTo(0, 0); g.lineTo(5, -6.5); g.stroke();
+      g.fillStyle = '#17231e'; g.textAlign = 'center'; rows.forEach((r, i) => g.fillText(r, 0, -tall + 10 + i * 16)); });
+  };
   const love = () => sign('love', 24, 24, 12, 12, g => picture(g, 'heart', 0, 0, 21));
   const bubble = name => sign('w' + name, 34, 38, 17, 36, g => {
     g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-4, -7); g.lineTo(0, -1); g.lineTo(4, -7); g.arc(0, -20, 13.5, 1.2, 1.94 + Math.PI * 2 - 0.001); g.closePath(); g.fill(); g.stroke(); picture(g, name, 0, -20, 19);
@@ -339,19 +349,50 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const pillow = (b, slot) => { const p = PILLOW[b.type]?.[b.type === 'bed' ? slot : 0]; return p ? { x: b.flip ? -p[0] : p[0], y: p[1] } : { x: slot * 24 - 12, y: -50 }; };
 
   const mirrored = b => (BUILDS[b.type].edge ? alongX(b) : !!b.flip), imageOf = (b, name = lookFor(b)) => (KIT[name] ? kit(name, 1, mirrored(b)) : piece(name));
+  const STANDING = { gate: 'gatePosts', torch: 'torchStick' }; // en el mundo, la hoja y la llama se dibujan aparte porque se mueven
   function structure(b, q, s, state) {
     const mirror = mirrored(b), name = lookFor(b), base = () => imageOf(b);
     if (b.plan) { cx.globalAlpha = BUILDS[b.type].roof ? 0.2 : BUILDS[b.type].edge ? 0.5 : 0.75; const c = dyed(name + (mirror ? 'm' : ''), base(), '#3f6bffb0'); mirror && !KIT[name] ? turned(c, q.x, q.y, true) : put(c, q.x, q.y); cx.globalAlpha = 1; return; }
     if (state === 'low') { if (b.type !== 'door') put(low('wall0', mirror), q.x, q.y); return; }
     if (b.type === 'garden') return put(plot(b), q.x, q.y);
     if (!KIT[name]) return turned(piece(name), q.x, q.y, mirror);
-    put(base(), q.x, q.y); if (!KIT[b.type + 'Top']) return;
+    if (b.type === 'torch') flame(b, q, clock);
+    put(STANDING[b.type] ? kit(STANDING[b.type], 1, mirror) : base(), q.x, q.y); if (b.type === 'fire') flame(b, q, clock); if (!KIT[b.type + 'Top']) return;
     const cozy = s.scene?.bed === b, lean = mirror ? 0.35 : -0.35; // cozy: se recargan uno en el otro y a ratos cierran los ojos
     for (const [c, slot] of [s.player, ...s.twins, ...s.children].filter(c => bedOf(c) === b).map(c => [c, slotOf(s, c)]).sort((a, b) => b[1] - a[1])) {
       const at = pillow(b, slot), side = slot > 1 !== mirror ? 1 : -1; if (!cozy) { sleeper(c, q.x + at.x, q.y + at.y, lean); continue; }
       sleeper(c, q.x + at.x, q.y + at.y, lean * 0.4 - side * (0.12 + Math.sin(clock * 1.6) * 0.03), s.scene.step !== 'come' && (clock + slot * 0.6) % 3.4 < 1.6 ? 'fz' : 'f0');
     }
     put(kit(b.type + 'Top', 1, mirror), q.x, q.y);
+  }
+
+  // Hoja de una puerta: gira sobre sus bisagras. at: dónde queda en pantalla el centro del marco.
+  function hang(s, { b, hinge }) { // hacia dónde apunta la hoja en este momento, en cuadros
+    const d = doorState(s, b), k = d ? d.k * d.k * (3 - 2 * d.k) : 0, turn = k * WIDE, along = -hinge * Math.cos(turn) * LEAF, out = (d?.side || 1) * Math.sin(turn) * LEAF, h = hinge * LEAF / 2;
+    return alongX(b) ? { from: [h, 0], x: along, y: out } : { from: [0, h], x: out, y: along };
+  }
+  const shortLeaf = () => { const t = kit('leafTall'); return sprite('leafCut', t.w, LOW + 4, t.ax, LOW, g => { stampAt(g, t, { x: 0, y: 0 }); }); };
+  function doorLeaf(q, b, o, state) {
+    const a = toScreen(...o.from), u = toScreen(o.x, o.y), n = toScreen(-o.y * 0.07, o.x * 0.07), back = n.y > 0 ? -1 : 1, name = b.type === 'gate' ? 'leafLow' : 'leafTall', sp = state === 'low' ? shortLeaf() : kit(name), w = 27.6, x = q.x + a.x, y = q.y + a.y;
+    const tall = state === 'low' ? LOW : KIT[name][3] * KIT[name][6] * (b.type === 'gate' ? 0.84 : 1), tx = n.x * back, ty = n.y * back; // el canto: así no desaparece cuando queda de lado
+    cx.fillStyle = '#3d2614'; cx.beginPath(); for (const [px, py] of [[x, y], [x, y - tall], [x + tx, y + ty - tall], [x + tx + u.x, y + ty + u.y - tall], [x + tx + u.x, y + ty + u.y], [x + u.x, y + u.y]]) cx.lineTo(px, py); cx.closePath(); cx.fill();
+    const was = cx.globalAlpha, dim = (o.x * o.x) / (LEAF * LEAF); cx.save(); cx.translate(x, y); cx.transform(u.x / w, u.y / w, 0, 1, 0, 0); put(sp, 0, 0); if (dim > 0.05) { cx.globalAlpha = was * dim; put(dyed(state === 'low' ? 'leafCut' : name, sp, '#1c0f0636'), 0, 0); } cx.restore(); // de este lado le da menos luz
+  }
+  // Llama que se mueve, con chispas que suben.
+  function flame(b, q, time) {
+    const [name, dx, dy] = FIRE_AT[b.type], seed = b.x * 3.7 + b.y * 1.3, x = q.x + (b.type === 'torch' && b.flip ? -dx : dx), y = q.y + dy; put(kit(name + Math.floor(time * 10 + seed) % FLAMES), x, y);
+    for (let i = 0; i < 3; i++) { const t = (time * 0.7 + seed + i / 3) % 1; cx.globalAlpha = (1 - t) * 0.9; blob(cx, t < 0.4 ? '#ffd75e' : '#ff8a3c', x + Math.sin(time * 3 + i * 2.1 + seed) * (2 + t * 5), y - (b.type === 'torch' ? 22 : 12) - t * 24, 1.1 - t * 0.5); } cx.globalAlpha = 1;
+  }
+
+  // Pose de los dos durante un abrazo, un beso o un baile: dónde va cada quien, qué cuadro usa y cuánto se inclina.
+  function pairUp(s, time) {
+    const d = s.duo; if (d?.step !== 'on') return null; const p = s.player, c = d.who, kid = isChild(c), mid = { x: (p.x + c.x) / 2, y: (p.y + c.y) / 2 }, ease = Math.min(1, d.t * 2.2, (DUO[d.kind].time - d.t) * 3), pair = new Map();
+    if (d.kind === 'dance') { // giran uno alrededor del otro, primero para un lado y luego para el otro
+      const a = Math.atan2(c.y - p.y, c.x - p.x) + Math.sin(d.t / DUO.dance.time * Math.PI) * 9.4, r = 0.34 + Math.sin(time * 1.7) * 0.05; for (const [o, k] of [[c, 1], [p, -1]]) pair.set(o, { x: mid.x + Math.cos(a) * r * k, y: mid.y + Math.sin(a) * r * k, face: { x: -Math.cos(a) * k, y: -Math.sin(a) * k }, moving: true, up: Math.abs(Math.sin(time * 4.4)) * 3 * ease, lean: Math.sin(time * 4.4) * 0.05 * ease }); return pair;
+    }
+    const kiss = d.kind === 'kiss', far = DUO[d.kind].gap * HW / Math.SQRT2, near = kiss ? 11.2 : kid ? 8 : 9.4, sway = Math.sin(time * 2) * 0.025, half = (far + (near - far) * ease) / (HW * 2); // medio cuerpo entre los dos
+    for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: -k, y: k }, moving: false, arms: o === p, up: 0, lean: (-k * (kiss ? 0.09 : 0.05) + sway) * ease });
+    return pair;
   }
 
   // Brillos que bajan con la corriente y espuma de la cascada: lo único animado del paisaje.
@@ -428,9 +469,12 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const [hx, hy] = halfOf(b), it = { z: b.x + b.y + (roof ? 1.56 : 0), q, b };
       if (!b.plan && roof) { const ids = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([i, j]) => room.get(tileKey(b.x + i, b.y + j))); if (ids.some(open)) continue; it.ids = ids; }
       else if (!b.plan && edge && b.type !== 'fence' && b.type !== 'gate') { const id = behind(room, b); if (open(id)) it.state = 'low'; else it.ids = [id ?? before(room, b) ?? b]; }
+      if (edge && !b.plan && (b.type === 'door' || b.type === 'gate')) it.door = true;
       items.push(it); if (!b.plan) solids.push({ x: b.x, y: b.y, hx: Math.max(0, hx - 0.05), hy: Math.max(0, hy - 0.05), z: it.z, over: roof });
       if (it.ids) house.push(it);
     }
+    const frames = new Map(items.filter(i => i.door).map(i => [i.b, i]));
+    for (const o of doorsOf(s)) { const it = frames.get(o.b); if (it) { const h = hang(s, o); items.push({ z: Math.max(o.b.x + o.b.y + h.from[0] + h.from[1] + (h.x + h.y) / 2, 0) + 0.002, q: it.q, leaf: o.b, hung: h, ids: it.ids, state: it.state }); } }
     for (const v of postsOf(s)) {
       const q = at(v); if (!seen(q)) continue; const wall = v.post === 'wallPost', it = { z: v.x + v.y + 0.51, q, v };
       if (wall) { const ids = v.edges.map(b => behind(room, b)); if (ids.every(open)) it.state = 'low'; else { it.ids = v.edges.map(b => behind(room, b) ?? before(room, b) ?? b); house.push(it); } }
@@ -445,11 +489,13 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (const f of s.puffs) items.push({ z: f.x + f.y, q: at(f), puff: f });
     for (const a of s.animals) { const q = at(a); if (seen(q)) items.push({ z: depth(a, solids), q, a }); }
     const people = [p, ...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
-    for (const c of people) { const q = at(c); if (seen(q) && !inBed(c)) items.push({ z: depth(c, solids), q, c }); }
+    const pair = pairUp(s, time); // abrazo, beso o baile
+    for (const c of people) { const o = pair?.get(c), q = at(o || c); if (seen(q) && !inBed(c)) items.push({ z: depth(o || c, solids), q, c, o }); }
     items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
 
     const lights = [];
-    for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff } of items) {
+    for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff, leaf, hung, o } of items) {
+      if (leaf) { if (ids?.some(id => veiled.has(id ?? leaf)) && z > pz) cx.globalAlpha = 0.3; doorLeaf(q, leaf, hung, state); cx.globalAlpha = 1; continue; }
       if (b || v) {
         const faint = ids?.some(id => veiled.has(id ?? b)); if (faint && z > pz) cx.globalAlpha = 0.3;
         if (v) { const post = v.post; put(state === 'low' ? low(post) : kit(post), q.x, q.y); } else structure(b, q, s, state);
@@ -468,14 +514,14 @@ export function createRenderer(canvas, art, castArt, kitArt) {
         if (hides) cx.globalAlpha = 0.4;
         put(sp, q.x, q.y); cx.globalAlpha = 1; continue;
       }
-      const child = isChild(c), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame); if (c.leap > 0) q.y -= Math.sin(c.leap / 0.45 * Math.PI) * 15; // salto al atrapar la pluma
+      const child = isChild(c), [g, frame] = poseOf(o ? { id: c.id, x: o.x, y: o.y, face: o.face, moving: o.moving, carry: o.arms } : c, child, time), sp = person(child ? c.hair : c.id, frame); if (c.leap > 0) q.y -= Math.sin(c.leap / 0.45 * Math.PI) * 15; // salto al atrapar la pluma
       const breath = c.moving || c.swing ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
       if (c !== p) touchable.push({ c, x: q.x, y: q.y, w: child ? 20 : 26, h: child ? 60 : 88 });
       if (c.id === chosen) { cx.strokeStyle = '#d9c8ff'; cx.lineWidth = 2.5; cx.beginPath(); cx.ellipse(q.x, q.y, child ? 17 : 24, child ? 8 : 11, 0, 0, 7); cx.stroke(); }
       const hand = c.carry && { x: q.x + (g.view === 's' ? (g.flip ? -15 : 15) : 0), y: q.y - (child ? 18 : 30) };
       if (c.helper) { const h = at(c.helper); hand.x = (q.x + h.x) / 2; hand.y = (q.y + h.y) / 2 - 30; } // cargan entre dos
       if (hand && g.view === 'b') carried(c.carry, hand.x, hand.y);
-      if (g.flip || breath !== 1) turned(sp, q.x, q.y, g.flip, 0, breath); else put(sp, q.x, q.y);
+      if (o) turned(sp, q.x, q.y - o.up, g.flip, g.flip ? -o.lean : o.lean, breath); else if (g.flip || breath !== 1) turned(sp, q.x, q.y, g.flip, 0, breath); else put(sp, q.x, q.y);
       if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
       const job = c.act?.there && c.act.kind, tool = c.swing?.kind === 'hammer' ? 'hammer' : !c.carry && TOOL[job], side = g.flip ? -1 : 1;
       if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 : c.swing ? 18 : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
@@ -486,8 +532,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     const light = lightAt(s.minute), dark = 1 - light[1] / 255;
     if (dark > 0.02) {
       cx.globalCompositeOperation = 'multiply'; cx.fillStyle = `rgb(${light})`; cx.fillRect(0, 0, vw, vh);
-      cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = Math.min(0.75, dark * 1.1) * (0.93 + Math.sin(time * 7) * 0.04); const l = glow();
-      for (const [x, y, k] of lights.sort((a, b) => Math.hypot(a[0] - pp.x, a[1] - pp.y) - Math.hypot(b[0] - pp.x, b[1] - pp.y)).slice(0, 9)) cx.drawImage(l.c, x - l.ax * k, y - l.ay * k, l.w * k, l.h * k);
+      cx.globalCompositeOperation = 'lighter'; const glare = Math.min(0.75, dark * 1.1), l = glow();
+      for (const [x, y, k] of lights.sort((a, b) => Math.hypot(a[0] - pp.x, a[1] - pp.y) - Math.hypot(b[0] - pp.x, b[1] - pp.y)).slice(0, 9)) { cx.globalAlpha = glare * (0.9 + Math.sin(time * 7 + x) * 0.05 + Math.sin(time * 17 + y) * 0.04); cx.drawImage(l.c, x - l.ax * k, y - l.ay * k, l.w * k, l.h * k); }
       cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     }
     // Letreros y globitos: encima de todo y siempre del mismo tamaño.
@@ -512,11 +558,12 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       if (s.order?.left.includes(c.id) && !(c.act?.kind === 'sleep' && c.act.there)) tag(bubble(WISH[s.order.kind]), q.x, q.y - top(c) - (named(c) ? 12 : -4) / Z + bob(q)); // el globito, arriba del nombre
     }
     for (const { q, c } of items) if (c && named(c)) { // los nombres, encima de los globitos de las demás
-      tag(label(c.name, isChild(c) ? 10 : 11, true), q.x, q.y - top(c));
-      if (c !== p && !isChild(c) && !(c.act?.follow === 'player' && c.act.there)) tag(label(activity(c), 9, false), q.x, q.y + 16 / Z);
+      if (!(s.duo?.step === 'on' && (c === p || c === s.duo.who))) tag(label(c.name, isChild(c) ? 10 : 11, true), q.x, q.y - top(c)); // juntos, los dos nombres se enciman
+      if (c !== p && !isChild(c) && s.duo?.who !== c && !(c.act?.follow === 'player' && c.act.there)) tag(label(activity(c), 9, false), q.x, q.y + 16 / Z);
     }
     for (const f of s.fx) { // corazones, notas y maullidos que suben y se desvanecen
       const c = f.who, bed = bedOf(c); if (!people.includes(c)) continue; const q = at(bed || c), h = bed && pillow(bed, slotOf(s, c)); if (!seen(q)) continue;
+      if (f.kind === 'say') { const sg = phrase(f.text), half = sg.w / 2 / Z + 6, x = Math.max(half, Math.min(vw - half, q.x + (h ? h.x : 0))), y = Math.max((sg.h + 58) / Z, q.y + (h ? h.y - 20 : -top(c)) - 10 / Z); cx.globalAlpha = Math.min(1, f.t * 6, (f.life - f.t) * 3); tag(sg, x, y); cx.globalAlpha = 1; continue; } // se queda quieta y completa en pantalla
       const word = f.kind === 'word', x = q.x + (h ? h.x : 0) + f.dx * (word ? 26 : 16) + Math.sin(f.t * 4 + f.dx * 5) * 2.5, y = q.y + (h ? h.y - 14 : 12 - top(c)) - f.t * (word ? 17 : 24);
       cx.globalAlpha = Math.max(0, Math.min(1, f.t * 7, (FLOAT - f.t) * 2)); tag(word ? cry(f.text) : f.kind === 'note' ? cry('♪') : love(), x, y); cx.globalAlpha = 1;
     }

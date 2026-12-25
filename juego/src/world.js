@@ -156,7 +156,7 @@ export function* resourcesNear(s, x, y, reach) {
   for (let j = lo(y); j <= hi(y); j++) for (let i = lo(x); i <= hi(x); i++) yield* cells[j * COLS + i];
 }
 export const radiusOf = o => (o.plan || o.amount < 0 || (o.amount === 0 && o.type !== 'berry') ? 0 : SOLID[o.type] || 0); // los planos se pueden atravesar
-const barrier = (o, beast) => radiusOf(o) || (beast && o.type === 'gate' && !o.plan ? SOLID.fence : 0); // la puerta de cerca solo detiene a los animales
+const barrier = (o, beast) => radiusOf(o) || (beast && (o.type === 'gate' || o.type === 'door') && !o.plan ? SOLID.fence : 0); // las puertas solo detienen a los animales sueltos: a la familia se le abren
 // Las paredes y cercas van sobre la orilla de una loseta: su posición dice hacia dónde corren. Los muebles corren a lo largo de y, y al girarlos, de x.
 export const alongX = o => (BUILDS[o.type]?.edge ? !Number.isInteger(o.x) : !!o.flip);
 // Punto del eje de un obstáculo más cercano a (x, y): el centro, si es redondo.

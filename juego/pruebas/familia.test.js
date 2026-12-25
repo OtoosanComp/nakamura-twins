@@ -70,7 +70,7 @@ test('mimos: ella viene, las demás se apartan y «solo mimos» da cariño sin q
   const s = clear(), bed = home(s), [t, y] = s.twins, r = rng(9); s.children.push(newChild(1, 47, 46.8, 'copper')); Object.assign(t, { x: 55, y: 52, bond: 60 }); Object.assign(y, { x: 49.8, y: 46.8 }); park(t); park(y); park(s.children[0]);
   assert.ok(nearbyTargets(s).some(o => o.kind === 'bed')); assert.match(bond.invite(s, t, bed, r), /Tsuki viene/); assert.equal(s.player.bed.b, bed);
   const time = until(s, () => s.scene.step === 'cozy', 20, r); assert.ok(time < 15, `tardó ${time}`); for (const c of [y, s.children[0]]) assert.ok(Math.hypot(c.x - bed.x, c.y - bed.y) > 3, `${c.name} se quedó`);
-  until(s, () => false, 6, r); assert.equal(s.scene.step, 'cozy', 'esperan a que elijas'); assert.ok(s.fx.length > 2); bond.decideScene(s, 'child'); assert.equal(s.scene.want, null, 'con poco cariño todavía no');
+  until(s, () => false, 6, r); assert.equal(s.scene.step, 'cozy', 'esperan a que elijas'); assert.ok(s.fx.some(f => f.kind === 'heart')); bond.decideScene(s, 'child'); assert.equal(s.scene.want, null, 'con poco cariño todavía no');
   bond.decideScene(s, 'hug'); until(s, () => !s.scene, 5, r); assert.equal(s.scene, null); assert.equal(t.bond, 66); assert.equal(s.children.length, 1); assert.ok(s.player.bed, 'sigues acostado'); assert.notEqual(t.act?.kind, 'cuddle'); assert.ok(s.done.cozy);
 });
 

@@ -2,12 +2,11 @@
 import { CARE, CARE_BONUS, CHILD_BOND, MAX_CHILDREN, MAX_MEMORIES, SOLID, NEKO } from './config.js';
 import { dist, isFree, freeSpot, walk, walled } from './world.js';
 import { isChild, add, addBond, willHelp, satisfy, putDown, cue, pop } from './camp.js';
+import { speak } from './talk.js';
 
 const asleepNow = c => c.act?.kind === 'sleep' && c.act.there;
-const CALLS = { tsuki: ['nya~', 'nya…', 'prrr…'], yami: ['¡nya~!', 'nyaa~', 'prrr…'], child: ['¡jiji!', '♪', '¡yupi!'] };
-export function delight(s, c, loud = true) { // se le nota contenta: corazones y un maullido; las hijas, risas y notas
-  const child = isChild(c), words = CALLS[child ? 'child' : c.id]; pop(s, c, child ? 'note' : 'heart'); if (!loud) return;
-  pop(s, c, 'word', words[s.minute % words.length | 0]); cue(s, child ? 'giggle' : 'nya', c);
+export function delight(s, c, loud = true, moment = 'nya') { // se le nota contenta: corazones y un maullido; las hijas, risas y notas
+  pop(s, c, isChild(c) ? 'note' : 'heart'); if (loud) speak(s, c, moment);
 }
 
 // ---------- Atención del día ----------
@@ -16,11 +15,11 @@ export const givenToday = c => DAILY.filter(k => c.today[k]);
 export const missingToday = c => DAILY.filter(k => !c.today[k]).map(k => CARE[k].name);
 // Cada atención da cariño; la primera del día es la que más. Con las tres en un mismo día hay premio. Si está molesta, todas cuentan completas: así siempre se puede arreglar.
 export function attend(s, c, kind) {
-  const n = c.today[kind] = (c.today[kind] || 0) + 1, gain = CARE[kind].gain[willHelp(c) ? n - 1 : 0] || 0; addBond(c, gain); delight(s, c);
+  const n = c.today[kind] = (c.today[kind] || 0) + 1, gain = CARE[kind].gain[willHelp(c) ? n - 1 : 0] || 0; addBond(c, gain); delight(s, c, true, kind === 'fish' ? 'fish' : kind === 'play' ? 'got' : 'nya');
   if (n === 1 && CARE[kind].daily && !missingToday(c).length) { addBond(c, CARE_BONUS); s.done.attention = true; s.news.push(`${c.name} tuvo hoy toda tu atención: está feliz.`); for (let i = 0; i < 3; i++) delight(s, c, false); }
   return gain;
 }
-const remember = (c, text) => { c.memories.push(text); c.memories = c.memories.slice(-MAX_MEMORIES); };
+export const remember = (c, text) => { c.memories.push(text); c.memories = c.memories.slice(-MAX_MEMORIES); };
 
 const nope = (s, text) => { cue(s, 'no'); return text; };
 export function care(s, chosen) { // un abrazo
@@ -32,7 +31,7 @@ export function care(s, chosen) { // un abrazo
 }
 export function gift(s, c) {
   if (s.inventory.scarf < 1) return nope(s, 'No tienes nada que regalar. Teje una bufanda con lana.');
-  s.inventory.scarf--; addBond(c, 15); add(c, 'fun', -20); delight(s, c); return `${c.name} se puso la bufanda y no se la quiere quitar.`;
+  s.inventory.scarf--; addBond(c, 15); add(c, 'fun', -20); delight(s, c, true, 'thanks'); return `${c.name} se puso la bufanda y no se la quiere quitar.`;
 }
 export function treat(s, c) { // pescado fresco: lo que más les gusta
   if (s.inventory.fish < 1) return nope(s, 'No tienes pescado fresco. Pesca en el río o en el lago.');
@@ -48,7 +47,7 @@ export function startPlay(s, c, rng = Math.random) {
   if (asleepNow(c)) return nope(s, `${c.name} está dormida.`); if (c.needs.energy < 12) return nope(s, `${c.name} está muy cansada para jugar.`); if (p.carry) return nope(s, 'Primero deja los troncos.');
   p.bed = p.fishing = null; const near = s.children.slice(0, s.settings.visibleChildren).filter(k => k !== c && dist(k, p) < PLAY.call && !asleepNow(k) && k.needs.energy > 12).slice(0, PLAY.crowd - 1), who = [c, ...near];
   for (const k of who) { putDown(s, k); k.act = { kind: 'toy', x: k.x, y: k.y, reach: 9, time: Infinity }; k.route = null; k.wait = 0.3; }
-  s.play = { t: 0, who, caught: 0, turn: 0, toy: { x: p.x, y: p.y, from: { x: p.x, y: p.y }, to: { x: p.x, y: p.y }, k: 1, rest: 0 } }; toss(s, rng); cue(s, 'cast', p);
+  s.play = { t: 0, who, caught: 0, turn: 0, toy: { x: p.x, y: p.y, from: { x: p.x, y: p.y }, to: { x: p.x, y: p.y }, k: 1, rest: 0 } }; toss(s, rng); cue(s, 'cast', p); speak(s, c, 'play');
   return `${near.length ? `${c.name} y ${near.length > 1 ? 'las demás' : near[0].name} persiguen` : `${c.name} persigue`} la pluma. Toca el suelo para moverla.`;
 }
 function toss(s, rng, aim) { // la pluma salta a otro lado, siempre a donde se pueda llegar. aim: hacia dónde se quiere mover
@@ -73,7 +72,7 @@ export function updatePlay(s, dt, rng) {
     c.moving = false; c.leap = Math.max(0, (c.leap || 0) - dt); const d = dist(c, t), dx = (t.x - c.x) / (d || 1), dy = (t.y - c.y) / (d || 1); c.act.there = true; c.face = { x: dx, y: dy };
     if ((c.wait -= dt) > 0) continue;
     if (d < 0.62 && t.k >= 1) { // ¡lo atrapó!
-      g.caught++; c.leap = 0.45; c.wait = 0.7; delight(s, c, g.caught % 2 === 1); add(c, 'fun', -4); if (g.t < PLAY.time) toss(s, rng); break;
+      g.caught++; c.leap = 0.45; c.wait = 0.7; delight(s, c, g.caught % 2 === 1, 'got'); add(c, 'fun', -4); if (g.t < PLAY.time) toss(s, rng); break;
     }
     const pace = (NEKO[c.id] || NEKO.child).run * (d > 2.2 ? 1 : d > 1.2 ? 0.62 : 0.4) * dt; c.moving = walk(s, c, dx, dy, Math.min(pace, d)) > pace * 0.2;
     if (!c.moving && t.rest > 1.5) { toss(s, rng); break; } // algo le estorba: que caiga en otro lado
@@ -120,8 +119,8 @@ export function updateScene(s, dt, rng) {
   }
   c.act.there = true; v.beat -= dt; const end = v.step === 'end';
   if (v.beat <= 0) {
-    v.beat = end ? 0.26 : 0.75; const n = v.beats++, words = CALLS[c.id]; pop(s, n % 2 ? p : c, 'heart');
-    if (n % 3 === 0) { pop(s, c, 'word', words[(n / 3) % words.length]); if (n % 9 !== 6) cue(s, 'nya', b); }
+    v.beat = end ? 0.26 : 0.75; const n = v.beats++; pop(s, n % 2 ? p : c, 'heart');
+    if (n % 3 === 0) speak(s, c, 'cozy');
   }
   if (v.step === 'cozy') { if (v.t > 25 && !v.ask) decideScene(s, 'hug'); return; } // sin elegir nada: solo mimos
   if (v.step === 'end' && v.t > 2.6) { if (v.want === 'child') v.step = 'fade'; else s.news.push(`${finishScene(s).name} ronronea a tu lado.`); } // fade: la pantalla funde a negro y pasa el tiempo

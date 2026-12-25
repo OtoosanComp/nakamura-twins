@@ -1,7 +1,7 @@
 // Une src/ en un solo index.html que se abre sin servidor ni conexión. Uso: node juego/construir.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 const src = new URL('./src/', import.meta.url), read = f => readFileSync(new URL(f, src), 'utf8');
-const code = ['config', 'atlas', 'cast', 'kit', 'world', 'camp', 'build', 'farm', 'state', 'names', 'bond', 'sim', 'scenery', 'plan', 'render', 'builder', 'sonidos', 'sound', 'main'].map(n => `// ===== ${n}.js =====\n` + read(n + '.js')
+const code = ['config', 'atlas', 'cast', 'kit', 'world', 'camp', 'build', 'farm', 'state', 'names', 'talk', 'bond', 'duo', 'doors', 'sim', 'scenery', 'plan', 'render', 'builder', 'sonidos', 'voces', 'musica', 'sound', 'main'].map(n => `// ===== ${n}.js =====\n` + read(n + '.js')
   .replace(/^import [\s\S]*?from '[^']+';\n/gm, '').replace(/^export /gm, '')).join('\n');
 // Espera a que el navegador muestre "Cargando" antes de generar el bosque.
 const js = `requestAnimationFrame(() => setTimeout(() => {\n'use strict';\n${code}}));`;

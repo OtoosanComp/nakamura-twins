@@ -15,6 +15,7 @@ FX = {
     'chop': [3], 'fall': [(1, .5, 2.2)], 'mine': [2, 1, 3], 'pick': [1, 3], 'water': [1, 3], 'hammer': [2, 3, 1], 'place': [3], 'built': [1], 'remove': [2],
     'stepGrass': [2, 1], 'stepWood': [(3, 0, .3), (1, 0, .3)], 'eat': [1], 'drink': [(1, 0, .4), (2, .2, .7)], 'cook': [2], 'cast': [1], 'bite': [1], 'catch': [1],
     'nya': [2, 3, 1], 'giggle': [1, 2, 3], 'hearts': [4], 'arrive': [1], 'open': [2], 'tap': [(1, 0, .19)], 'no': [2], 'goal': [3],
+    'doorOpen': [(2, .2, .75)], 'doorShut': [(2, 1.22, 1.95)],
     'chicken': [(1, 0, .92), 3], 'cow': [1, 2], 'sheep': [2, 1], 'pig': [2, 3], 'rooster': [3],
 }
 BRIGHT = {'stepWood': 14, 'cow': 5, 'no': 5}  # dB de más arriba de 350 Hz: muy graves para la bocina de un teléfono

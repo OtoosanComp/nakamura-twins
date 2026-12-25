@@ -1,8 +1,10 @@
 // Arranque, controles, interfaz y bucle principal.
 import { RECIPES, DISHES, FOOD, BEASTS, ITEM_NAMES, CARE } from './config.js';
 import { load, save, newState, normalize, serialize } from './state.js';
-import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, craft, canCraft, costText, familyEvent, mood, activity, isCritical, fallsAsleep } from './sim.js';
-import { care, gift, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, childWhyNot, invite, decideScene, finishScene } from './bond.js';
+import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, craft, canCraft, costText, births, mood, activity, isCritical, fallsAsleep } from './sim.js';
+import { gift, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, childWhyNot, invite, decideScene, finishScene } from './bond.js';
+import { startDuo, duoWhyNot } from './duo.js';
+import { speak } from './talk.js';
 import { NAME_KEYS, NAME_MAX, typeKey, cleanName, randomName } from './names.js';
 import { ATLAS_URL } from './atlas.js';
 import { CAST_URL } from './cast.js';
@@ -82,7 +84,7 @@ function targets() {
 }
 function act(t) {
   if (t?.kind === 'cook') { cookMenu(); return ''; } if (t?.kind === 'cozy') { cozyMenu(t.bed); return ''; }
-  return t?.kind === 'care' ? care(s, t.c) : t?.kind === 'tug' ? tug(s) : t?.kind === 'endplay' ? stopPlay(s) : gather(s, t);
+  return t?.kind === 'care' ? startDuo(s, t.c, 'hug') : t?.kind === 'tug' ? tug(s) : t?.kind === 'endplay' ? stopPlay(s) : gather(s, t);
 }
 const WISHES = { water: ['drop', 'Agua'], food: ['meat', 'Comida'], bed: ['bed', 'Camas'] };
 const last = {};
@@ -117,21 +119,21 @@ const household = () => [...s.twins, ...s.children], selected = () => household(
 const write = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }; // los nombres los escribe el jugador: solo como texto
 function card() {
   const c = selected(); $('card').classList.toggle('show', !!c); if (!c) return;
-  write('cname', c.name); write('cinfo', `${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
+  $('gkiss').hidden = isChild(c); write('cname', c.name); write('cinfo', `${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
   put('cbars', bars(c) + bar(pic('heart'), 'Cariño', c.bond));
   const did = givenToday(c), daily = Object.keys(CARE).filter(k => CARE[k].daily), food = bestFood(s, c, true), fresh = s.inventory.fish;
   put('ctoday', did.length === daily.length ? '<b>⭐ Hoy tuvo toda tu atención</b>' : `Hoy: ${daily.map(k => (did.includes(k) ? `<b>✓ ${CARE[k].name}</b>` : CARE[k].name)).join(' · ')}`);
-  for (const [id, icon, label, off, kind] of [['gcare', 'heart', 'Abrazar', false, 'hug'], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', '🧣', `Bufanda (${s.inventory.scarf})`, !s.inventory.scarf]]) {
+  for (const [id, icon, label, off, kind] of [['gcare', '🤗', 'Abrazar', !!s.duo, 'hug'], ['gkiss', 'heart', 'Besar', !!s.duo || !!duoWhyNot(s, c, 'kiss')], ['gdance', '💃', 'Bailar', !!s.duo], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', '🧣', `Bufanda (${s.inventory.scarf})`, !s.inventory.scarf]]) {
     put(id, `${pic(icon)} ${label}`); $(id).disabled = off; $(id).classList.toggle('did', did.includes(kind));
   }
 }
 function turn(step) { const all = household(), i = all.findIndex(c => c.id === chosen); chosen = all[(i + step + all.length) % all.length].id; hud(true); }
 // Ventana para el nombre, con su propio teclado: así no sale el del teléfono y la pantalla no se gira.
 let naming = null; // { text, type, done }: mientras está abierta, el teclado de una computadora también escribe aquí
-function askName(c, title = 'Cambiar nombre', fresh) {
+function askName(c, title = 'Cambiar nombre', fresh, then) {
   modal(title, fresh ? 'Te propongo este nombre. Cámbialo si quieres.' : `Hasta ${NAME_MAX} letras.`); $('modal').classList.toggle('fixed', !!fresh); $('mb').className = 'naming';
   const box = document.createElement('div'), show = text => { naming.text = text; box.textContent = text; }, key = (label, fn, size, name) => { const b = button({ label, stay: true, fn }); if (size) b.className = size; if (name) b.setAttribute('aria-label', name); return b; };
-  const done = () => { const n = cleanName(naming.text); if (n) { c.name = n; toast(fresh ? `¡Bienvenida, ${n}!` : `Ahora se llama ${n}.`); } close(); persist(); };
+  const done = () => { const n = cleanName(naming.text); if (n) { c.name = n; toast(fresh ? `¡Bienvenida, ${n}!` : `Ahora se llama ${n}.`); } close(); persist(); then?.(); };
   naming = { text: c.name, done, type: k => show(typeKey(naming.text, k)) }; box.id = 'name'; box.setAttribute('role', 'status'); box.textContent = c.name;
   $('mb').append(box, key('Borrar', () => show(''), 'w2 small', 'Borrar todo'), ...NAME_KEYS.map(k => key(k, () => naming.type(k), k === '⌫' ? 'w2' : '', { '⌫': 'Borrar una letra', '´': 'Poner acento' }[k])),
     key('🎲 Otro nombre', () => show(randomName(s, Math.random, naming.text)), 'w3'), key('espacio', () => naming.type(' '), 'w3'), key('Listo', done, 'w4')); $('mb').lastChild.focus({ preventScroll: true });
@@ -146,7 +148,8 @@ function blackout(text, during, after) { // funde a negro, hace lo que deba pasa
     setTimeout(() => { dreaming = false; $('night').classList.remove('show'); after(); }, 1100);
   }, 1100);
 }
-const dream = () => blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; sound.play('rooster', null, s.animals.some(a => a.tame && a.kind === 'chicken') ? 1 : 0.5); }); // sin gallinas, el gallo se oye a lo lejos
+const closest = () => shownFamily(s).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
+const dream = () => { speak(s, closest(), 'night', { phrase: 0.7 }); blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, 4000); s.news.length = 0; sound.play('rooster', null, s.animals.some(a => a.tame && a.kind === 'chicken') ? 1 : 0.5); setTimeout(() => speak(s, closest(), 'hi', { phrase: 0.7 }), 1500); }); }; // sin gallinas, el gallo se oye a lo lejos
 
 // ---------- Mimos en la cama grande ----------
 function cozyMenu(bed) {
@@ -161,7 +164,11 @@ function cozyHud() { // los botones que salen durante la escena
     : [{ label: '💗 Solo mimos', on: true, stay: true, fn: pick('hug') }, { label: `👶 Que llegue una hija${no ? `\n${no}` : ''}`, off: !!no, stay: true, fn: ask(true) }, leave]).map(button));
 }
 function arrive() { // tras la escena, pasa la noche y llega la niña
-  let kid; const mother = finishScene(s); blackout('Pasa el tiempo…', () => { sleep(s); kid = familyEvent(s, Math.random, mother); s.news.length = 0; }, () => { if (!kid) return; delight(s, kid); delight(s, mother); sound.play('arrive'); askName(kid, `¡Llegó una hija de ${mother.name}!`, true); });
+  let kids = []; const mother = finishScene(s); blackout('Pasa el tiempo…', () => { sleep(s); kids = births(s, mother); s.news.length = 0; }, () => {
+    if (!kids.length) return; const [a, b] = kids, sister = s.children.find(c => !kids.includes(c)); for (const k of kids) delight(s, k, false); delight(s, mother, false); sound.play('arrive');
+    const welcome = () => { speak(s, mother, 'born', { phrase: 1 }); if (sister) setTimeout(() => speak(s, sister, 'born', { phrase: 1 }), 3200); };
+    if (b) askName(a, `¡Llegaron gemelas de ${mother.name}! La primera`, true, () => askName(b, `Y su gemela, la segunda`, true, welcome)); else askName(a, `¡Llegó una hija de ${mother.name}!`, true, welcome);
+  });
 }
 
 // ---------- Botones y menús ----------
@@ -202,12 +209,13 @@ $('family').onclick = $('needs').onclick = () => { // abre a la más cercana; ot
   chosen = selected() ? null : household().sort((a, b) => dist(a, s.player) - dist(b, s.player))[0].id; hud(true);
 };
 $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('uncard').onclick = () => { chosen = null; hud(true); };
-for (const [id, fn] of [['gfood', eat], ['gwater', drink], ['gcare', care], ['gfish', treat], ['ggift', gift]]) $(id).onclick = say(() => fn(s, selected()));
+for (const [id, fn] of [['gfood', eat], ['gwater', drink], ['gfish', treat], ['ggift', gift]]) $(id).onclick = say(() => fn(s, selected()));
+for (const [id, kind] of [['gcare', 'hug'], ['gkiss', 'kiss'], ['gdance', 'dance']]) $(id).onclick = say(() => { const text = startDuo(s, selected(), kind); if (s.duo) chosen = null; return text; });
 $('gplay').onclick = say(() => { const text = startPlay(s, selected()); if (s.play) chosen = null; return text; });
 $('rename').onclick = () => askName(selected());
 $('clock').onclick = () => {
   modal('Mapa y metas', '', [], true); const c = document.createElement('canvas'), list = document.createElement('ul'); c.id = 'map'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Mapa del bosque');
-  list.append(...GOALS.map(([id, name]) => { const li = document.createElement('li'), done = s.goals.includes(id); li.textContent = `${done ? '✅' : '⬜'} ${name}`; li.classList.toggle('done', done); return li; }));
+  list.append(...GOALS.map(([id, name, , progress]) => { const li = document.createElement('li'), done = s.goals.includes(id); li.textContent = `${done ? '✅' : '⬜'} ${name}`; if (!done && progress) { const small = document.createElement('small'); small.textContent = progress(s); li.append(small); } li.classList.toggle('done', done); return li; }));
   $('mb').append(c, list); view.drawMap(c, s);
 };
 $('sleep').onclick = () => modal('Dormir', 'La familia descansa hasta las 08:00. Recuperan energía, pero despiertan con algo de hambre y sed.\nTambién puedes acercarte a la cama grande y tocar «Acostarse».', [
@@ -215,7 +223,7 @@ $('sleep').onclick = () => modal('Dormir', 'La familia descansa hasta las 08:00.
 function settings() {
   const o = s.settings, pick = (key, value, label) => ({ label, on: o[key] === value, fn: () => { o[key] = value; layout(); persist(); settings(); } }), louder = (key, name) => pick(key, (o[key] + 3) % 4, `${o[key] ? '🔊' : '🔇'} ${name}: ${VOLUMES[o[key]][0]}`); // cada toque baja un punto; de apagado pasa a alto
   modal('Ajustes', canSave ? 'Si el teléfono se calienta, usa 30 FPS y calidad baja.' : 'Este navegador no permite guardar: la partida se perderá al cerrar.', [
-    louder('sfx', 'Efectos'), louder('amb', 'Bosque'),
+    louder('sfx', 'Efectos'), louder('amb', 'Bosque'), louder('mus', 'Música'), louder('voz', 'Voces'), pick('talk', !o.talk, o.talk ? '💬 Dicen frases y «nya»' : '💬 Solo «nya» y palabras'),
     pick('view', 'wide', '📱 Horizontal'), pick('view', 'tall', '📱 Vertical'),
     pick('fps', 30, '30 FPS (fresco)'), pick('fps', 60, '60 FPS (fluido)'),
     pick('quality', 1, 'Calidad baja'), pick('quality', 1.5, 'Calidad media'), pick('quality', 2, 'Calidad alta'),

@@ -25,7 +25,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#17221b;color:var(--in
 .who{display:flex;gap:6px;align-items:center}.who div{flex:1;min-width:0;text-align:center}.who b{display:block;font-size:15px}.who span{display:block;font-size:11px;color:#d6ddd0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who button{min-width:44px;padding:4px;font-size:17px}
 #cbars{display:flex;justify-content:space-around;margin:7px 0}#cbars .track{width:44px}
 #ctoday{text-align:center;font-size:11px;color:#d6ddd0;margin:-2px 0 7px}#ctoday b{color:#b9dd9c}
-.give{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.give button{min-width:0;min-height:42px;padding:3px 2px;font-size:11px;line-height:1.15;overflow:hidden}.give img{width:20px;height:20px}.give button.did{background:#33502f;border-color:#a8d69a88}
+.give{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.give button{min-width:0;min-height:42px;padding:3px 2px;font-size:11px;line-height:1.15;overflow:hidden}.give img{width:20px;height:20px}.give button.did{background:#33502f;border-color:#a8d69a88}
 #hint,#toast{position:absolute;left:50%;transform:translateX(-50%);background:#17231ef2;border-radius:10px;padding:8px 13px;max-width:90cqw;width:max-content;text-align:center;pointer-events:none}
 #hint{bottom:calc(var(--b) + 142px)}#hint:empty{display:none}#card.show~#hint{bottom:calc(var(--b) + 346px)}
 #toast{top:calc(var(--t) + 128px);max-width:calc(100cqw - 130px);opacity:0;transition:opacity .2s}#toast.show{opacity:1}
@@ -48,7 +48,7 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,button.re
 /* Mimos en la cama: se quitan los paneles y queda solo la escena. */
 #mimos{display:none;position:absolute;left:50%;bottom:var(--b);transform:translateX(-50%);width:max-content;max-width:94cqw;text-align:center}.cozy #mimos{display:block}.cozy :is(.top,.tools,.actions,#card,#hint,#joy,#meter){display:none}
 #mtext{margin:0 0 8px;font-size:15px;font-weight:600;text-shadow:0 1px 3px #000,0 0 6px #000}#mopts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#mopts button{min-height:50px;padding:8px 16px;font-size:14px;white-space:pre-line;background:#3a2b52f2}#mopts button.on{background:#7a3f66;border-color:#ffb3d1}
-#map{display:block;width:100%;height:auto;border-radius:10px;background:#17221b;grid-column:1/-1}#mb ul{grid-column:1/-1;list-style:none;margin:4px 0 0;padding:0;display:grid;gap:5px;align-content:start}#mb li.done{color:#a9b8a2}
+#map{display:block;width:100%;height:auto;border-radius:10px;background:#17221b;grid-column:1/-1}#mb ul{grid-column:1/-1;list-style:none;margin:4px 0 0;padding:0;display:grid;gap:5px;align-content:start}#mb li.done{color:#a9b8a2}#mb li small{display:block;margin-left:26px;color:#c9b98a}
 /* Modo construir: columnas a los lados en horizontal y filas abajo en vertical. */
 #build{display:none}.building #build{display:contents}.building :is(.top,.tools,.actions,#card,#hint,#toast,#meter){display:none}
 #build button{padding:3px 2px;min-width:0;min-height:0;font-size:10.5px;line-height:1.15;overflow:hidden}#build i{--i:27px;display:block;height:var(--i);font-size:calc(var(--i)*.74);line-height:var(--i)}#build i img{width:var(--i);height:var(--i);object-fit:contain}
@@ -79,7 +79,7 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,button.re
 <div class="who"><button id="prev" aria-label="Anterior">‹</button><button id="rename" aria-label="Cambiar nombre">✏️</button><div><b id="cname"></b><span id="cinfo"></span></div><button id="uncard" aria-label="Cerrar tarjeta">✕</button><button id="next" aria-label="Siguiente">›</button></div>
 <div id="cbars"></div>
 <div id="ctoday"></div>
-<div class="give"><button id="gcare"></button><button id="gplay"></button><button id="gfish"></button><button id="gfood"></button><button id="gwater"></button><button id="ggift"></button></div>
+<div class="give"><button id="gcare"></button><button id="gkiss"></button><button id="gdance"></button><button id="gplay"></button><button id="gfish"></button><button id="gfood"></button><button id="gwater"></button><button id="ggift"></button></div>
 </div>
 <div id="hint" role="status">Cargando el bosque…</div><div id="toast" role="status"></div>
 <div id="joy" aria-label="Joystick"><div id="knob"></div></div>

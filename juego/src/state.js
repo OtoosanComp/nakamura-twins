@@ -6,14 +6,14 @@ import { newBeast, checkGoals } from './farm.js';
 
 export const KEY = 'ftn_save', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
 
-export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false, view: 'wide', zoom: 1, sfx: 3, amb: 2 });
+export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false, view: 'wide', zoom: 1, sfx: 3, amb: 2, mus: 2, voz: 3, talk: true });
 
 export const newState = (now = Date.now()) => ({
   version: VERSION, day: 1, minute: 480, lastSeen: now,
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
   inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0 },
   structures: [], items: [], animals: [], order: null, children: [], familyEventLog: [], goals: [], done: {},
-  news: [], falls: [], puffs: [], fx: [], cues: [], play: null, scene: null, // avisos, árboles cayendo, corazones, sonidos, juego y mimos: solo del momento, no se guardan
+  news: [], falls: [], puffs: [], fx: [], cues: [], play: null, scene: null, duo: null, doors: new Map(), voice: { t: 0, busy: 0, quiet: 0, wait: 8, said: {} }, // avisos, árboles cayendo, corazones, sonidos, juego y mimos: solo del momento, no se guardan
   twins: [
     { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, bond: 70, today: {}, memories: [] },
     { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, bond: 70, today: {}, memories: [] },
@@ -91,8 +91,8 @@ export function normalize(raw, now = Date.now()) {
   if ([30, 60].includes(o.fps)) set.fps = o.fps;
   if ([1, 1.5, 2].includes(o.quality)) set.quality = o.quality;
   if ([3, 5, 7].includes(o.visibleChildren)) set.visibleChildren = o.visibleChildren;
-  for (const k of ['sfx', 'amb']) if ([0, 1, 2, 3].includes(o[k])) set[k] = o[k];
-  set.meter = o.meter === true; set.view = o.view === 'tall' ? 'tall' : 'wide'; set.zoom = num(o.zoom, 1, 0.8, 2);
+  for (const k of ['sfx', 'amb', 'mus', 'voz']) if ([0, 1, 2, 3].includes(o[k])) set[k] = o[k];
+  set.meter = o.meter === true; set.talk = o.talk !== false; set.view = o.view === 'tall' ? 'tall' : 'wide'; set.zoom = num(o.zoom, 1, 0.8, 2);
   // Una partida anterior pudo guardarse donde ahora hay un árbol o agua.
   for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME);
   if (shift) for (const c of [s.player, ...s.twins, ...s.children]) if (!findRoute(s, HOME, c, 0.5)) Object.assign(c, HOME);

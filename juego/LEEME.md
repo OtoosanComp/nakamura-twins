@@ -4,13 +4,14 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
 
 - `index.html`: el juego completo en un solo archivo. **Se genera; no se edita a mano.**
 - `src/`: código, en este orden de dependencias:
-  - Reglas, sin nada de pantalla: `config.js` (equilibrio y catálogo de construcciones), `world.js` (mapa, senderos, colisiones, paredes y rutas), `camp.js` (momentos del día, pedidos, planos, troncos y tareas), `build.js` (piezas, cuartos de un trazo, quitar, mover y deshacer), `farm.js` (huerto, cocina, pesca, animales y metas), `state.js` (guardado), `names.js` (nombres y teclado), `bond.js` (cariño, juego con la pluma y mimos), `sim.js` (necesidades y autonomía).
+  - Reglas, sin nada de pantalla: `config.js` (equilibrio y catálogo de construcciones), `world.js` (mapa, senderos, colisiones, paredes y rutas), `camp.js` (momentos del día, pedidos, planos, troncos y tareas), `build.js` (piezas, cuartos de un trazo, quitar, mover y deshacer), `farm.js` (huerto, cocina, pesca, animales y metas), `state.js` (guardado), `names.js` (nombres y teclado), `talk.js` (qué dice cada quien y cuándo), `bond.js` (cariño, juego con la pluma y mimos), `duo.js` (abrazo, beso y baile), `doors.js` (puertas que abren y cierran), `sim.js` (necesidades y autonomía).
   - Pantalla: `scenery.js` (adornos), `plan.js` (dibujo del modo construir), `render.js` (dibujo y cámara), `builder.js` (controles del modo construir), `sound.js` (qué suena y qué tan fuerte), `main.js` (interfaz y bucle), `plantilla.html`.
 - Arte ya recortado. Se genera con los programas de `arte/`; si llega una hoja nueva, se vuelve a correr el suyo:
   - `src/atlas.js`: bosque, con `arte/recortar.py`.
   - `src/cast.js`: gemelas, hijas y Otoosan, con `arte/personajes.py`.
   - `src/kit.js`: construcciones, objetos, animales y caminos, con `arte/piezas.py`.
 - Sonidos: `src/sonidos.js`, con `arte/sonidos.py`. Las tomas se generaron en ElevenLabs y no están en el repositorio. Ahí mismo se cambia qué toma se usa (`FX` y `LOOPS`); el volumen de cada una está en `LEVEL`, en `sound.js`.
+- Voces y música: `src/voces.js` y `src/musica.js`, con `arte/voces.py`. También son tomas de ElevenLabs que no están en el repositorio. Los textos y el momento de cada línea están en `talk.js` (`PHRASES`, `SOUNDS_LIKE`, `SAY`).
 - `original/`: prototipo 0.2 sin modificar.
 
 ```
@@ -36,11 +37,16 @@ node juego/pruebas/navegador.cjs [capturas] [nombre]  # pantalla: necesita Playw
 - Modo construir visto desde arriba, con la cuadrícula derecha y el mundo en pausa: un cuarto o corral completo de un trazo, piezas que se acomodan solas, quitar tocando o arrastrando, mover y deshacer. Todo debe acertar a la primera con el dedo.
 - Senderos rectos de dos losetas de ancho sobre la cuadrícula. Donde pasaban los de la 0.8 tampoco hay árboles, para que en partidas guardadas no aparezca ninguno encima de lo construido.
 - Sonido: empieza con el primer toque y se detiene al salir. Las reglas dejan avisos en `s.cues` (`cue()` en `camp.js`); si el navegador no puede sonar, el juego sigue igual.
+- Voces: casi siempre onomatopeyas y palabras sueltas, a veces una frase (se apagan en Ajustes). Hablan de una en una. Solo las hijas dicen «papá» y «mamá»; las gemelas no. Con las voces apagadas vuelven los maullidos de antes.
+- Una canción por momento del día: mañana, mediodía, tarde y noche (`songAt` en `sound.js`). Baja cuando alguien habla.
+- Abrazo y baile con cualquiera; beso solo con Tsuki o Yami, con 60 de cariño (`KISS_BOND`) y si ella quiere. Al caminar se sueltan.
+- A veces llegan gemelas (`TWIN_ODDS`), sin pasar de siete.
+- Las puertas se abren solas para la familia y detienen a los animales sueltos.
 - Familia sin menús: se toca a cada quien y sale su tarjeta, con el juego andando. Solo las hijas cambian de nombre.
 
 ## Estado
 Fases A (estabilización) y B (mundo natural) terminadas.
 Campamento: pedidos, día y noche, planos, troncos y acarreo en familia. Granja: huerto, cocina, pesca, animales de corral y del bosque, y metas.
 Fase C (personajes): Otoosan completo. A las gemelas les faltan las poses de trabajo (brazos al frente, martillar, agacharse, sentarse, dormir y saludar) y a las hijas las suyas (brazos al frente, sentarse, dormir, saltar, beber y comer).
-Familia: nombres, cariño diario, juego, mimos y llegada de las hijas. Falta: citas, crecimiento y personalidad de las hijas, y música.
+Familia: nombres, cariño diario, juego, mimos y llegada de las hijas. Voces, música, puertas, gemelas al nacer y cariño de dos, con los dibujos actuales. Falta: arte de poses en pareja, citas, crecimiento y personalidad de las hijas.
 El bosque es siempre el mismo (azar repetible); la partida solo guarda los recursos que cambiaron. Si cambia la generación, hay que subir `VERSION` y migrar.

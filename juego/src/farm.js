@@ -213,19 +213,21 @@ export function orderAct(s, c, drinkAct) {
 }
 
 // ---------- Metas: una guía suave de lo que se puede hacer ----------
-const has = (s, type, n = 1) => s.structures.reduce((k, b) => k + (b.type === type && !b.plan), 0) >= n;
+const built = (s, ...types) => s.structures.reduce((k, b) => k + (types.includes(b.type) && !b.plan), 0), has = (s, type, n = 1) => built(s, type) >= n;
+const WALLED = ['wall', 'window', 'door'], paved = s => s.structures.filter(b => b.type.startsWith('way_') && !b.plan).length;
+// Cada meta: clave, texto, cuándo se cumple y, si ayuda, cuánto lleva.
 export const GOALS = [
   ['bed', 'Arma un piso y una cama grande', s => has(s, 'bed')],
   ['store', 'Construye un almacén', s => has(s, 'chest')],
   ['fire', 'Cocina algo en la fogata', s => s.done.cook],
   ['farm', 'Cosecha tu primer huerto', s => s.done.harvest],
   ['pond', 'Haz una caña y pesca algo', s => s.done.fish],
-  ['house', 'Levanta una casita: 4 paredes, una entrada y techo', s => has(s, 'wall', 4) && has(s, 'door') && has(s, 'roof')],
-  ['pet', 'Gánate la confianza de un animal', s => s.done.tame],
+  ['house', 'Levanta una casita: 4 paredes y techo', s => built(s, ...WALLED) >= 4 && has(s, 'roof'), s => `paredes, ventanas o puertas: ${Math.min(4, built(s, ...WALLED))} de 4 · techo: ${has(s, 'roof') ? 'listo' : 'falta'}`], // un hueco también sirve de entrada
+  ['pet', 'Gánate la confianza de un animal', s => s.done.tame, s => `el que más confía: ${s.animals.reduce((k, a) => Math.max(k, a.trust || 0), 0)} de ${TRUST}`],
   ['light', 'Ilumina la noche con una antorcha o un farol', s => has(s, 'torch') || has(s, 'lamp')],
-  ['way', 'Traza un camino de 10 cuadros', s => s.structures.filter(b => b.type.startsWith('way_') && !b.plan).length >= 10],
-  ['day', 'Dale a alguien toda tu atención en un día: abrazo, juego y pescado fresco', s => s.done.attention],
-  ['love', 'Que Tsuki y Yami lleguen a 90 de cariño', s => s.twins.every(c => c.bond >= 90)],
+  ['way', 'Traza un camino de 10 cuadros', s => paved(s) >= 10, s => `${paved(s)} de 10`],
+  ['day', 'Dale a alguien toda tu atención en un día: abrazo, juego y pescado fresco', s => s.done.attention, s => { const c = [...s.twins, ...s.children].map(c => [c, ['hug', 'play', 'fish'].filter(k => c.today[k]).length]).sort((a, b) => b[1] - a[1])[0]; return `hoy, ${c[0].name}: ${c[1]} de 3`; }],
+  ['love', 'Que Tsuki y Yami lleguen a 90 de cariño', s => s.twins.every(c => c.bond >= 90), s => s.twins.map(c => `${c.name} ${Math.floor(c.bond)}`).join(' · ')],
 ];
 export function checkGoals(s, quiet) {
   for (const [id, name, met] of GOALS) if (!s.goals.includes(id) && met(s)) { s.goals.push(id); if (!quiet) { s.news.push(`⭐ Meta cumplida: ${name.toLowerCase()}.`); cue(s, 'goal'); } }

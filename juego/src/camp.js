@@ -10,9 +10,9 @@ const strengthOf = c => (NEKO[c.id] || NEKO.child).strength;
 export const addBond = (c, v) => { if ('bond' in c) c.bond = clamp(c.bond + v); };
 export const willHelp = c => c.bond >= HELP_BOND;
 // Lo que se ve y se oye. Las reglas solo lo anotan; el dibujo y el sonido lo recogen.
-export function cue(s, name, at) { if (s.cues.length < 24) s.cues.push({ name, x: at?.x, y: at?.y }); }
+export function cue(s, name, at, more) { if (s.cues.length < 24) s.cues.push({ name, x: at?.x, y: at?.y, ...more }); }
 let floats = 0;
-export function pop(s, who, kind, text) { if (s.fx.length < 40) s.fx.push({ who, kind, text, t: 0, dx: (floats++ * 37 % 100) / 50 - 1 }); } // kind: heart, note o word. dx: hacia qué lado flota
+export function pop(s, who, kind, text, life = 0) { if (s.fx.length < 40) s.fx.push({ who, kind, text, t: 0, life, dx: (floats++ * 37 % 100) / 50 - 1 }); } // kind: heart, note, word o say (una frase completa; life: cuánto dura). dx: hacia qué lado flota
 
 // ---------- Momentos del día y pedidos ----------
 export const phaseOf = minute => [...PHASES].reverse().find(p => minute >= p.from) || PHASES[PHASES.length - 1]; // antes de las 06:00 sigue siendo noche

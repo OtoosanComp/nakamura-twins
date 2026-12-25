@@ -1,6 +1,8 @@
 // Sonido con Web Audio: efectos, pasos y ambiente. Si el navegador no puede, el juego sigue igual, en silencio.
 // Las reglas dejan avisos en s.cues ("aquí cayó un árbol") y aquí se decide qué suena y qué tan fuerte. Los sonidos salen de sonidos.js.
 import { SOUNDS, LOOPS } from './sonidos.js';
+import { VOICES } from './voces.js';
+import { SONGS } from './musica.js';
 import { LANDMARKS, digest, nearestRiver, dist } from './world.js';
 import { readyBuilds } from './camp.js';
 import { lightAt, tileKey } from './render.js';
@@ -8,9 +10,9 @@ import { lightAt, tileKey } from './render.js';
 export const VOLUMES = [['apagado', 0], ['bajo', 0.3], ['medio', 0.6], ['alto', 1]];
 // Qué tan fuerte va cada sonido; las grabaciones están todas parejas.
 const LEVEL = { chop: 0.8, fall: 0.95, mine: 0.75, pick: 0.45, water: 0.6, hammer: 0.5, place: 0.55, built: 0.6, remove: 0.6, stepGrass: 0.15, stepWood: 0.32, eat: 0.5, drink: 0.7, cook: 0.55, cast: 0.45, bite: 0.9, catch: 0.8,
-  nya: 0.55, giggle: 0.45, hearts: 0.4, arrive: 0.8, open: 0.3, tap: 0.3, no: 0.4, goal: 0.7, chicken: 0.4, cow: 0.5, sheep: 0.45, pig: 0.5, rooster: 0.4 };
+  nya: 0.55, giggle: 0.45, hearts: 0.4, arrive: 0.8, open: 0.3, tap: 0.3, no: 0.4, goal: 0.7, chicken: 0.4, cow: 0.5, sheep: 0.45, pig: 0.5, rooster: 0.4, doorOpen: 0.4, doorShut: 0.45 };
 const TUNED = new Set(['built', 'goal', 'arrive', 'hearts', 'no', 'tap', 'open', 'rooster']); // con melodía o timbre fijo: siempre en el mismo tono; los demás varían un poco para no cansar
-const REACH = 12, VOICES = 14; // cuadros a los que se oye algo, y cuántos sonidos caben a la vez
+const REACH = 12, CROWD = 14; // cuadros a los que se oye algo, y cuántos sonidos caben a la vez
 const near01 = (d, reach) => Math.max(0, 1 - d / reach) ** 1.5;
 
 export function groundSound(s, x, y) { // tablas o pasto
@@ -31,19 +33,25 @@ export function ambience(s) {
   };
 }
 
+const PITCHES = [1, 1.07, 0.95, 1.11, 0.98, 1.04, 0.92];
+export const MEOW = { nya: 'nya', nyaa: 'nya', nyaAsk: 'nya', loveNya: 'nya', giggle: 'giggle', yay: 'giggle' }; // el tono de cada hija, y el maullido de siempre si las voces están apagadas
+export const songAt = minute => Object.keys(SONGS).find(k => { const { from, to } = SONGS[k]; return from < to ? minute >= from && minute < to : minute >= from || minute < to; });
+
 // h: { state(), heard?(nombre) }
 export function createSound(h) {
-  let ctx = null, dead = false, fx, bed, door, voices = 0, latest = -1, soon = 0, call = 9, foot = 0;
+  let ctx = null, dead = false, fx, bed, door, tune, mouth, voices = 0, latest = -1, soon = 0, call = 9, foot = 0;
   const buffers = {}, loops = {}, last = {}, turnOf = {};
-  const level = k => VOLUMES[h.state().settings[k]][1], wanted = () => level('sfx') + level('amb') > 0;
+  const level = k => VOLUMES[h.state().settings[k]][1], wanted = () => level('sfx') + level('amb') + level('mus') + level('voz') > 0;
+  const spoken = new Map(); let song = null, rest = 0, loading = '', until = 0; // frases ya listas, la canción que suena, desde cuándo puede empezar otra y hasta cuándo habla alguien
 
   function build() {
     const C = window.AudioContext || window.webkitAudioContext; ctx = new C({ latencyHint: 'balanced' }); // un poco menos inmediato, pero trabaja menos
     const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 8; limit.attack.value = 0.003; limit.release.value = 0.2; limit.connect(ctx.destination); // si coinciden muchos sonidos, no truena
     fx = ctx.createGain(); fx.connect(limit); door = ctx.createBiquadFilter(); door.type = 'lowpass'; door.frequency.value = 18000; door.connect(limit); bed = ctx.createGain(); bed.gain.value = 0; bed.connect(door);
+    mouth = ctx.createGain(); mouth.connect(limit); tune = ctx.createGain(); tune.gain.value = 0; tune.connect(limit); rest = ctx.currentTime + 2;
     decodeAll();
   }
-  const decode = data => ctx.decodeAudioData(Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer);
+  function decode(data) { const raw = atob(data), out = new Uint8Array(raw.length); for (let i = 0; i < out.length; i++) out[i] = raw.charCodeAt(i); return ctx.decodeAudioData(out.buffer); }
   async function decodeAll() { // de uno en uno: no estorba al juego
     for (const [name, takes] of Object.entries(SOUNDS)) { const ok = []; for (const t of takes) try { ok.push(await decode(t)); } catch { /* esa toma no suena */ } if (ok.length) buffers[name] = ok; }
     for (const [name, l] of Object.entries(LOOPS)) try { buffers[name] = await decode(l.data); } catch { /* sin ese ambiente */ }
@@ -59,11 +67,27 @@ export function createSound(h) {
     const now = ctx.currentTime; if (now - (last[name] ?? -1) < 0.06 || (name === 'tap' && now - latest < 0.04)) return; // sin repetirse encima; el toque calla si el botón ya sonó
     let v = LEVEL[name] * k, pan = 0;
     if (at) { const p = h.state().player, dx = at.x - p.x, dy = at.y - p.y; v *= near01(Math.hypot(dx, dy), REACH); pan = Math.max(-0.6, Math.min(0.6, (dx - dy) / 14)); }
-    if (v < 0.015 || voices >= VOICES) return; last[name] = latest = now; h.heard?.(name);
+    if (v < 0.015 || voices >= CROWD) return; last[name] = latest = now; h.heard?.(name);
     const takes = buffers[name], i = turnOf[name] = takes.length > 1 ? ((turnOf[name] ?? 0) + 1 + Math.floor(Math.random() * (takes.length - 1))) % takes.length : 0; // nunca la misma toma dos veces seguidas
     const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = takes[i]; if (!TUNED.has(name)) src.playbackRate.value = 0.94 + Math.random() * 0.12; g.gain.value = v; src.connect(g);
     let end = g; if (Math.abs(pan) > 0.05 && ctx.createStereoPanner) { end = ctx.createStereoPanner(); end.pan.value = pan; g.connect(end); } end.connect(fx);
     voices++; src.onended = () => { voices--; src.disconnect(); g.disconnect(); end.disconnect(); }; src.start();
+  }
+  // Voces: se preparan la primera vez que hacen falta y se guardan las últimas.
+  async function say(q) {
+    if (ctx?.state !== 'running') return; if (!level('voz')) { if (MEOW[q.line]) play(MEOW[q.line], q); return; }
+    const takes = VOICES[q.who]?.[q.line]; if (!takes) return; const key = q.who + q.line, i = turnOf[key] = takes.length > 1 ? ((turnOf[key] ?? Math.floor(Math.random() * takes.length)) + 1) % takes.length : 0, id = key + i;
+    let b = spoken.get(id); if (!b) { try { b = await decode(takes[i]); } catch { return; } if (spoken.size > 40) spoken.delete(spoken.keys().next().value); } spoken.delete(id); spoken.set(id, b); if (ctx.state !== 'running') return;
+    const p = h.state().player, dx = q.x - p.x, dy = q.y - p.y, v = near01(Math.max(0, Math.hypot(dx, dy) - 1.5), REACH); if (v < 0.02) return; const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b; src.playbackRate.value = q.who === 'kid' ? PITCHES[q.tone % PITCHES.length] : 1; g.gain.value = v;
+    src.connect(g); g.connect(mouth); until = ctx.currentTime + b.duration; src.onended = () => { src.disconnect(); g.disconnect(); }; src.start(); h.heard?.(`${q.who}:${q.line}`);
+  }
+  // Música: una canción por momento del día. Suena entera, deja un rato solo el bosque y vuelve; al cambiar el momento, se desvanece y entra la siguiente.
+  function hush(time) { if (!song) return; const o = song, now = ctx.currentTime; song = null; o.g.gain.cancelScheduledValues(now); o.g.gain.setTargetAtTime(0, now, time / 3); o.src.stop(now + time); rest = now + time + 0.5; }
+  async function music(now, minute) {
+    const name = songAt(minute); if (!level('mus')) { hush(0.6); return; } if (song && song.name !== name) hush(3); if (song || loading || now < rest) return;
+    loading = name; let b = null; try { b = await decode(SONGS[name].data); } catch { rest = Infinity; } loading = ''; if (!b || ctx.state !== 'running' || songAt(h.state().minute) !== name) return;
+    const src = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime; src.buffer = b; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(1, t + 1.2); g.gain.setValueAtTime(1, t + b.duration - 2.5); g.gain.linearRampToValueAtTime(0, t + b.duration - 0.05);
+    src.connect(g); g.connect(tune); const o = song = { name, src, g }; src.onended = () => { src.disconnect(); g.disconnect(); if (song === o) { song = null; rest = ctx.currentTime + 12 + Math.random() * 14; } }; src.start(); h.heard?.('song:' + name);
   }
   function keep(name, v) { // lleva un sonido continuo a su volumen; en silencio se apaga del todo
     let l = loops[name]; const now = ctx.currentTime;
@@ -77,14 +101,15 @@ export function createSound(h) {
   // Una vez por cuadro. steps: pasos que lleva Otoosan según su dibujo.
   function frame(dt, steps, resting) {
     const s = h.state(), p = s.player, cues = s.cues.length ? s.cues.splice(0) : s.cues; if (!ctx || ctx.state !== 'running') return; if (!wanted()) return pause();
-    for (const c of cues) play(c.name, c.x === undefined ? null : c);
+    for (const c of cues) if (c.name === 'voice') say(c); else play(c.name, c.x === undefined ? null : c);
     if (steps !== foot) { foot = steps; if (p.moving && !resting) play(groundSound(s, p.x, p.y)); }
     if ((call -= resting ? 0 : dt) < 0) { // de vez en cuando se oye a un animal cercano; de noche duermen
       call = 7 + Math.random() * 11; const some = s.animals.filter(a => SOUNDS[a.kind] && dist(a, p) < 9), a = some[Math.floor(Math.random() * some.length)]; if (a && lightAt(s.minute)[1] > 180) play(a.kind, a, 0.7);
     }
     if ((soon -= dt) > 0) return; soon = 0.25;
     const now = ctx.currentTime, inside = underRoof(s, p.x, p.y), v = ambience(s); for (const name in LOOPS) keep(name, v[name]);
-    fx.gain.setTargetAtTime(level('sfx'), now, 0.05); bed.gain.setTargetAtTime(level('amb') * (inside ? 0.6 : 1), now, 0.3); door.frequency.setTargetAtTime(inside ? 1400 : 18000, now, 0.2); // dentro de casa, el bosque se oye apagado
+    fx.gain.setTargetAtTime(level('sfx'), now, 0.05); mouth.gain.setTargetAtTime(level('voz'), now, 0.05); music(now, s.minute); tune.gain.setTargetAtTime(level('mus') * 0.55 * (now < until ? 0.55 : s.scene ? 0.7 : 1), now, 0.25); // la música baja cuando alguien habla
+    bed.gain.setTargetAtTime(level('amb') * (inside ? 0.6 : 1), now, 0.3); door.frequency.setTargetAtTime(inside ? 1400 : 18000, now, 0.2); // dentro de casa, el bosque se oye apagado
   }
-  return { play, frame, unlock, pause, get context() { return ctx; }, get ready() { return Object.keys(buffers).length; }, get loops() { return Object.fromEntries(Object.entries(loops).map(([k, l]) => [k, l.v])); }, get output() { return { fx, bed }; } };
+  return { play, frame, unlock, pause, get context() { return ctx; }, get ready() { return Object.keys(buffers).length; }, get loops() { return Object.fromEntries(Object.entries(loops).map(([k, l]) => [k, l.v])); }, get song() { return song?.name || null; }, get output() { return { fx, bed, tune, mouth }; } };
 }
