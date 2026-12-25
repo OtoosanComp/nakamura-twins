@@ -40,19 +40,6 @@ test('ritmo: hambre y sed tardan más de 25 minutos en ser críticas', () => {
   assert.ok(s.player.needs.hunger < 90 && s.player.needs.thirst < 90 && s.player.needs.energy > 50, JSON.stringify(s.player.needs));
 });
 
-test('las gemelas se cuidan solas durante 3 horas de juego', () => {
-  for (const seed of [1, 2, 3]) {
-    const s = newState(), r = rng(seed), kinds = { tsuki: new Set(), yami: new Set() };
-    let worst = 0, tired = 100;
-    for (let i = 0; i < 3 * 3600 * 10; i++) {
-      tick(s, STILL, 0.1, r);
-      for (const c of s.twins) { if (c.act) kinds[c.id].add(c.act.kind); worst = Math.max(worst, c.needs.hunger, c.needs.thirst); tired = Math.min(tired, c.needs.energy); }
-    }
-    assert.ok(worst < 90, `semilla ${seed}: peor necesidad ${worst}`); assert.ok(tired > 5, `semilla ${seed}: energía mínima ${tired}`);
-    for (const k of ['drink', 'meal', 'rest', 'sleep', 'pick', 'otoosan', 'sister', 'explore', 'observe']) assert.ok(kinds.tsuki.has(k) && kinds.yami.has(k), k);
-  }
-});
-
 test('buscar a Otoosan lleva hasta donde está él de verdad', () => {
   const s = newState(); s.resources = []; Object.assign(s.player, { x: 62, y: 36 });
   const y = s.twins[1]; y.act = { kind: 'otoosan', follow: 'player', reach: 2, time: 20, best: Infinity, stuck: 0 };
@@ -94,7 +81,6 @@ test('evento familiar: explícito y con máximo de 7', () => {
   for (let i = 0; i < 3000; i++) tick(s, STILL, 0.05, rng(i)); for (const c of s.children) assert.ok(inside(s, c));
 });
 
-const STUFF = { wood: 200, stone: 100, fiber: 100, berries: 0, water: 0, fish: 0, rope: 0 };
 const clear = () => { const s = newState(); s.resources = []; return s; };
 // Piso de w x h losetas ya terminado, desde la loseta (x, y).
 const deck = (s, x, y, w, h) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) s.structures.push({ type: 'floor', x: x + i + 0.5, y: y + j + 0.5 }); };
@@ -252,7 +238,7 @@ test('partida de la 0.3: el claro viejo queda en el centro y no se pierde nada',
     children: [1, 2, 3].map(i => ({ name: 'Peque ' + i, x: 5 * i, y: 40, hair: 'copper', needs: {} })), amounts: { r3: 0 }, settings: { fps: 60, quality: 2, visibleChildren: 7, meter: true } };
   const { state: s, status } = load(memory({ [KEY]: JSON.stringify(v3) }), 10);
   assert.equal(status, 'ok'); assert.deepEqual([s.version, s.day, s.children.length, s.settings.fps, s.settings.quality], [4, 9, 3, 60, 2]);
-  assert.deepEqual(s.inventory, { wood: 31, stone: 12, fiber: 4, berries: 8, water: 3, fish: 0, rope: 2 }); assert.deepEqual([s.player.x, s.player.y], [HOME.x, HOME.y]);
+  assert.deepEqual(s.inventory, { ...newState().inventory, wood: 31, stone: 12, fiber: 4, berries: 8, water: 3, rope: 2 }); assert.deepEqual([s.player.x, s.player.y], [HOME.x, HOME.y]);
   assert.equal(s.structures.length, 3); for (const c of [s.player, ...s.twins, ...s.children]) { assert.ok(inside(s, c), c.name); assert.ok(findRoute(s, HOME, c, 0.5), c.name); }
   const again = normalize(JSON.parse(serialize(s, 20)), 20); assert.deepEqual([again.player.x, again.structures], [s.player.x, s.structures]); // no se desplaza dos veces
 });

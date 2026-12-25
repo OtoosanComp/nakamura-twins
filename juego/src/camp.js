@@ -1,11 +1,13 @@
 // El campamento: momentos del día, pedidos de la familia, planos, troncos, almacén y tareas. Sin nada de pantalla.
-import { PHASES, BUILDS, SOLID, BODY, HOME, NEKO, HELP_BOND, LOG_WOOD, CAMP_REACH, ITEM_NAMES, MAP } from './config.js';
-import { dist, waterAt, nearestRiver, resourcesNear, radiusOf, isFree, freeSpot, unstamp, setAmount } from './world.js';
+import { PHASES, BUILDS, SOLID, HOME, NEKO, HELP_BOND, LOG_WOOD, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, MAP } from './config.js';
+import { LANDMARKS, dist, waterAt, nearestRiver, resourcesNear, radiusOf, alongX, isFree, freeSpot, unstamp, setAmount, digest, rebuilt } from './world.js';
 
 export const isChild = c => c.id.startsWith('child');
 export const shownFamily = s => [...s.twins, ...s.children.slice(0, s.settings.visibleChildren)];
+const clamp = v => Math.max(0, Math.min(100, v));
+export const add = (c, need, v) => { c.needs[need] = clamp(c.needs[need] + v); };
 const strengthOf = c => (NEKO[c.id] || NEKO.child).strength;
-export const addBond = (c, v) => { c.bond = Math.max(0, Math.min(100, c.bond + v)); };
+export const addBond = (c, v) => { if ('bond' in c) c.bond = clamp(c.bond + v); };
 export const willHelp = c => c.bond >= HELP_BOND;
 
 // ---------- Momentos del día y pedidos ----------
@@ -27,6 +29,7 @@ export function closeOrder(s) {
   const family = shownFamily(s), out = family.filter(c => s.order.left.includes(c.id)), what = { water: 'agua', food: 'comida', bed: 'cama' }[s.order.kind];
   for (const c of out) addBond(c, -8);
   if (!out.length) for (const c of family) addBond(c, 3);
+  if (s.order.kind === 'bed') for (const c of family) addBond(c, comfort(s));
   s.news.push(out.length ? `Faltó ${what} para ${out.length > 3 ? `${out.length} de la familia` : out.map(c => c.name).join(', ').replace(/, ([^,]*)$/, ' y $1')}.` : { water: 'Todas bebieron.', food: 'Todas comieron.', bed: 'Todas durmieron en su cama.' }[s.order.kind]);
 }
 export function updateOrder(s) {
@@ -35,12 +38,15 @@ export function updateOrder(s) {
 }
 const refreshBeds = s => { const beds = assignBeds(s); s.order.left = shownFamily(s).filter(c => !beds.has(c.id)).map(c => c.id); };
 
-// Reparte lugares para dormir. La cama grande es de los adultos (el centro queda para Otoosan) y cada camita, de una hija.
+// Detalles que hacen acogedor el campamento: cada uno suma un poco de cariño por noche.
+export const comfort = s => Math.min(3, ['roof', 'table', 'bench', 'clothesline', 'lamp'].filter(t => s.structures.some(b => b.type === t && !b.plan)).length);
+
+// Reparte lugares para dormir. La cama grande es de los adultos (el centro queda para Otoosan) y cada camita o cuna, de una hija.
 export function assignBeds(s) {
   const spots = [];
   for (const b of s.structures) if (!b.plan) {
     if (b.type === 'bed') spots.push({ b, slot: 0, who: 'adult' }, { b, slot: 2, who: 'adult' });
-    if (b.type === 'cot') spots.push({ b, slot: 0, who: 'child' });
+    if (b.type === 'cot' || b.type === 'cradle') spots.push({ b, slot: 0, who: 'child' });
     if (b.type === 'shelter') spots.push({ b, slot: 0 }, { b, slot: 1 });
   }
   const out = new Map();
@@ -53,21 +59,41 @@ export function assignBeds(s) {
 }
 
 // ---------- Construcciones ----------
-export const sizeOf = type => BUILDS[type]?.size || 1;
-export const snap = (type, x, y) => (sizeOf(type) === 2 ? { x: Math.round(x), y: Math.round(y) } : { x: Math.floor(x) + 0.5, y: Math.floor(y) + 0.5 });
+const spec = type => BUILDS[type] || { size: [1, 1] };
+export const layerOf = type => { const k = spec(type); return k.ground ? 'ground' : k.edge ? 'edge' : k.roof ? 'roof' : 'thing'; }; // en una loseta cabe una cosa de cada capa
+export const TURNS = ['bed', 'cot', 'cradle', 'table', 'bench', 'clothesline', 'chest', 'logpile', 'plankpile', 'roof', 'shelter']; // las que se pueden girar
+export const halfOf = b => { const [w, h] = spec(b.type).size; return alongX(b) ? [h / 2, w / 2] : [w / 2, h / 2]; }; // medio ancho en x y en y
+export const girth = b => Math.max(...halfOf(b));
+export function snap(type, x, y, flip) {
+  if (spec(type).edge) { // la orilla de loseta más cercana
+    const i = Math.round(x), j = Math.round(y);
+    return Math.abs(x - i) <= Math.abs(y - j) ? { x: i, y: Math.floor(y) + 0.5 } : { x: Math.floor(x) + 0.5, y: j };
+  }
+  const [hx, hy] = halfOf({ type, flip }), at = (v, h) => (Number.isInteger(h) ? Math.round(v) : Math.floor(v) + 0.5);
+  return { x: at(x, hx), y: at(y, hy) };
+}
+const touches = (a, b) => { const [ax, ay] = halfOf(a), [bx, by] = halfOf(b); return Math.abs(a.x - b.x) < ax + bx - 0.01 && Math.abs(a.y - b.y) < ay + by - 0.01; };
 export const floorAt = (s, x, y) => s.structures.find(b => b.type === 'floor' && Math.abs(b.x - x) <= 0.5 && Math.abs(b.y - y) <= 0.5);
 export const plansOf = s => s.structures.filter(b => b.plan);
-const touches = (b, type, x, y) => { const m = (sizeOf(b.type) + sizeOf(type)) / 2 - 0.01; return Math.abs(b.x - x) < m && Math.abs(b.y - y) < m; };
+export const readyBuilds = (s, ...types) => s.structures.filter(b => !b.plan && types.includes(b.type));
+export function pathAt(s, x, y) { // ¿hay camino en esa loseta?
+  const d = digest(s); d.paths ||= new Set(s.structures.filter(b => BUILDS[b.type]?.path && !b.plan).map(b => Math.floor(b.x) * 1000 + Math.floor(b.y)));
+  return d.paths.has(Math.floor(x) * 1000 + Math.floor(y));
+}
 
 // Dónde se guardan las cosas: el almacén o, si no hay, lo primero que se construyó.
 export function campOf(s) {
-  const ready = s.structures.filter(b => !b.plan && b.type !== 'floor'), b = ready.find(b => b.type === 'chest') || ready.find(b => b.type === 'fire') || ready[0] || HOME;
-  return { x: b.x, y: b.y, reach: (SOLID[b.type] || 0) + 1 };
+  const d = digest(s);
+  if (!d.camp) { let b = HOME; for (const type of ['chest', 'fire', 'shelter', 'bed', 'well', 'cot']) { const o = s.structures.find(b => b.type === type && !b.plan); if (o) { b = o; break; } } d.camp = spotOf(b); }
+  return d.camp;
 }
+const spotOf = b => ({ x: b.x, y: b.y, reach: (SOLID[b.type] || 0) + 1 });
+// La madera también se puede dejar en la leñera o en la pila de tablas que quede más cerca.
+export const storeOf = (s, c, key) => (key === 'wood' ? near([campOf(s), ...readyBuilds(s, 'chest', 'logpile', 'plankpile').map(spotOf)], c) : campOf(s));
 
 // ---------- Terreno ----------
-const gap = (b, o) => Math.max(Math.abs(b.x - o.x), Math.abs(b.y - o.y)) - sizeOf(b.type) / 2; // cuadros libres entre una construcción y algo
-export const nearBuild = (s, o, reach) => s.structures.some(b => gap(b, o) < reach);
+const gap = (b, o) => { const [hx, hy] = halfOf(b); return Math.max(Math.abs(b.x - o.x) - hx, Math.abs(b.y - o.y) - hy); }; // cuadros libres entre una construcción y algo
+export const nearBuild = (s, o, reach) => s.structures.some(b => gap(b, o) < (BUILDS[b.type]?.path ? Math.min(1, reach) : reach)); // un camino largo no debe dejar pelón el bosque
 export const inCamp = (s, o) => nearBuild(s, o, CAMP_REACH) || gap(campOf(s), o) < CAMP_REACH;
 // Quita para siempre un arbusto o una mata de hierba y guarda lo que tenía.
 export function uproot(s, r) {
@@ -76,40 +102,50 @@ export function uproot(s, r) {
 }
 export const plantAt = (s, x, y) => near([...resourcesNear(s, x, y, 1)].filter(r => (r.type === 'berry' || r.type === 'grass') && r.amount >= 0 && dist(r, { x, y }) < 0.9), { x, y });
 // Deja libre un cuadro alrededor de cada construcción, para que nada se encime y quepa otra al lado.
-export function tidy(s, b) { for (const r of resourcesNear(s, b.x, b.y, 3)) if ((r.type === 'berry' || r.type === 'grass') && r.amount >= 0 && gap(b, r) < 1) uproot(s, r); }
+export function tidy(s, b) { const free = BUILDS[b.type]?.path ? 0.3 : 1; for (const r of resourcesNear(s, b.x, b.y, 3)) if ((r.type === 'berry' || r.type === 'grass') && r.amount >= 0 && gap(b, r) < free) uproot(s, r); }
 
 // Devuelve el motivo por el que no se puede colocar, o null si se puede.
-export function cannotPlace(s, type, x, y) {
-  const half = sizeOf(type) / 2;
-  if (x - half < 1 || y - half < 1 || x + half > MAP - 1 || y + half > MAP - 1) return 'Ahí termina el bosque.';
-  if (waterAt(x, y).edge < half + 0.2) return 'Muy cerca del agua.';
-  for (const r of resourcesNear(s, x, y, 3)) if (r.type !== 'berry' && radiusOf(r) && Math.abs(r.x - x) < half + radiusOf(r) * 0.8 && Math.abs(r.y - y) < half + radiusOf(r) * 0.8) return 'Hay algo que estorba.';
-  if (s.structures.some(b => touches(b, type, x, y) && (b.type === 'floor') === (type === 'floor'))) return 'Ese lugar ya está ocupado.';
-  if (type === 'floor') return s.structures.some(b => !BUILDS[b.type]?.floor && touches(b, type, x, y)) ? 'Ese lugar ya está ocupado.' : null;
-  if (BUILDS[type].floor) for (const i of half === 1 ? [-0.5, 0.5] : [0]) for (const j of half === 1 ? [-0.5, 0.5] : [0]) if (!floorAt(s, x + i, y + j)) return 'Va sobre piso de madera.';
-  return isFree(s, x, y, SOLID[type], 'berry') ? null : 'Hay algo que estorba.';
+export function cannotPlace(s, type, x, y, flip) {
+  const o = { type, x, y, flip }, k = BUILDS[type], layer = layerOf(type), [hx, hy] = halfOf(o), wide = Math.max(hx, hy);
+  if (s.structures.length >= MAX_BUILDS) return 'Ya no caben más construcciones.';
+  if (x - hx < 1 || y - hy < 1 || x + hx > MAP - 1 || y + hy > MAP - 1) return 'Ahí termina el bosque.';
+  if (waterAt(x, y).edge < wide + 0.2) return 'Muy cerca del agua.';
+  if (LANDMARKS.some(l => dist(l, o) < SOLID[l.type] + wide)) return 'Hay algo que estorba.';
+  for (const r of resourcesNear(s, x, y, 3)) { const m = radiusOf(r) * 0.8; if (r.type !== 'berry' && m && Math.abs(r.x - x) < hx + m && Math.abs(r.y - y) < hy + m) return 'Hay algo que estorba.'; }
+  for (const b of s.structures) {
+    const other = layerOf(b.type), out = k.out || BUILDS[b.type]?.out;
+    if (other === layer ? (layer === 'edge' ? b.x === x && b.y === y : touches(b, o)) : (layer === 'edge' && other === 'thing') || (layer === 'thing' && other === 'edge') ? touches(b, o) : false) return 'Ese lugar ya está ocupado.';
+    if (out && ((layer === 'ground' && other === 'thing') || (layer === 'thing' && other === 'ground')) && touches(b, o)) return layer === 'ground' ? 'Ese lugar ya está ocupado.' : 'No va sobre piso ni camino.';
+  }
+  if (k.floor || k.roof) for (let i = -hx + 0.5; i < hx; i++) for (let j = -hy + 0.5; j < hy; j++) if (!floorAt(s, x + i, y + j)) return 'Va sobre piso de madera.';
+  return null;
 }
-export function placePlan(s, type, x, y) {
-  const at = snap(type, x, y), why = cannotPlace(s, type, at.x, at.y);
+export function placePlan(s, type, x, y, flip) {
+  const at = snap(type, x, y, flip), why = cannotPlace(s, type, at.x, at.y, flip);
   if (why) return why;
-  const b = { type, ...at, plan: { need: { ...BUILDS[type].cost }, work: BUILDS[type].work } };
+  const b = { type, ...at, ...(flip ? { flip: true } : {}), plan: { need: { ...BUILDS[type].cost }, work: BUILDS[type].work } };
   s.structures.push(b); tidy(s, b);
   return null;
 }
-export function buildAt(s, x, y) { const hit = s.structures.filter(b => touches(b, 'floor', x, y)); return hit.find(b => b.type !== 'floor') || hit[0]; }
+// Lo que hay donde se toca: primero la pared o cerca de esa orilla, luego muebles, techo y al final el suelo.
+export function buildAt(s, x, y, flat) { // flat: solo piso, caminos y orillas
+  const e = snap('wall', x, y), edge = Math.min(Math.abs(x - Math.round(x)), Math.abs(y - Math.round(y))) < 0.25 && s.structures.find(b => BUILDS[b.type]?.edge && b.x === e.x && b.y === e.y); if (edge) return edge;
+  const hit = s.structures.filter(b => touches(b, { type: 'floor', x: Math.floor(x) + 0.5, y: Math.floor(y) + 0.5 }));
+  return flat ? hit.find(b => layerOf(b.type) === 'ground') : hit.find(b => layerOf(b.type) === 'thing') || hit.find(b => b.type === 'roof') || hit[0];
+}
 export function removeBuild(s, b) {
-  if (b.type === 'floor' && s.structures.some(o => BUILDS[o.type]?.floor && touches(o, 'floor', b.x, b.y))) return 'Primero quita lo que está encima.';
+  if (b.type === 'floor' && s.structures.some(o => (BUILDS[o.type]?.floor || o.type === 'roof') && touches(o, b))) return 'Primero quita lo que está encima.';
   for (const k in BUILDS[b.type].cost) s.inventory[k] += BUILDS[b.type].cost[k] - (b.plan?.need[k] || 0);
-  unstamp(s, b); s.structures.splice(s.structures.indexOf(b), 1);
+  unstamp(s, b); s.structures.splice(s.structures.indexOf(b), 1); rebuilt(s);
   return `Quitaste: ${BUILDS[b.type].name}. Recuperaste los materiales.`;
 }
 export const needsLeft = plan => Object.entries(plan.need).filter(([, n]) => n > 0);
 export function finishBuild(s, b) {
-  delete b.plan;
-  if (b.type === 'floor') return;
+  delete b.plan; rebuilt(s);
+  if (BUILDS[b.type].ground) return;
   for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME); // que nadie quede dentro
   for (const o of s.items) if (!isFree(s, o.x, o.y, 0.1)) Object.assign(o, freeSpot(s, o.x, o.y, 0.1) || HOME);
-  s.news.push(`¡Listo! ${BUILDS[b.type].name}.`);
+  if (!BUILDS[b.type].edge) s.news.push(`¡Listo! ${BUILDS[b.type].name}.`); // las paredes son muchas: no se avisa de cada una
 }
 export function workOn(s, b, amount) { b.plan.work -= amount; if (b.plan.work <= 0) finishBuild(s, b); }
 function fill(s, b, key, n) { // pone material en un plano y devuelve lo que sobró
@@ -156,37 +192,31 @@ export function settledInventory(s) {
 }
 
 // ---------- Tareas de la familia ----------
-const workers = s => [...s.twins, ...s.children];
+export const workers = s => [...s.twins, ...s.children];
 const onTheWay = (s, key) => workers(s).reduce((n, c) => { // material que ya va en camino a un plano
   if (!c.act?.toPlan) return n;
   if (c.carry) return (c.carry.type === 'log' ? 'wood' : c.carry.type) === key ? n + c.carry.n * (c.carry.type === 'log' ? LOG_WOOD : 1) : n;
   return c.act.key === key ? n + c.act.n : n;
 }, 0);
-const near = (list, c) => list.reduce((best, o) => (!best || dist(o, c) < dist(best, c) ? o : best), null);
+export const near = (list, c) => list.reduce((best, o) => (!best || dist(o, c) < dist(best, c) ? o : best), null);
 const planFor = (s, c, key) => near(plansOf(s).filter(b => b.plan.need[key] > 0), c);
 
 export function haulAct(s, c) { // con las manos llenas: al plano que lo necesite o al almacén
-  const key = c.carry.type === 'log' ? 'wood' : c.carry.type, b = key === 'berries' || key === 'water' ? null : planFor(s, c, key);
-  if (b) return { kind: 'haul', toPlan: b, x: b.x, y: b.y, reach: sizeOf(b.type) / 2 + 0.9, time: 0.4 };
-  return { kind: 'haul', ...campOf(s), time: 0.4 };
+  const key = c.carry.type === 'log' ? 'wood' : c.carry.type, b = planFor(s, c, key);
+  if (b) return { kind: 'haul', toPlan: b, x: b.x, y: b.y, reach: girth(b) + 0.9, time: 0.4 };
+  return { kind: 'haul', ...storeOf(s, c, key), time: 0.4 };
 }
 export function jobFor(s, c) {
   const child = isChild(c), camp = campOf(s), reach = child ? 14 : 45, plans = plansOf(s), strong = strengthOf(c);
   const ready = near(plans.filter(b => !needsLeft(b.plan).length), c);
-  if (ready && !child) return { kind: 'build', target: ready, x: ready.x, y: ready.y, reach: sizeOf(ready.type) / 2 + 0.8, time: 60 };
+  if (ready && !child) return { kind: 'build', target: ready, x: ready.x, y: ready.y, reach: girth(ready) + 0.8, time: 60 };
   if (child) { const busy = s.children.find(o => o !== c && o.carry?.type === 'log' && !s.children.some(h => h.act?.follow === o) && dist(o, c) < 9); if (busy) return { kind: 'help', follow: busy, reach: 1.15, time: 60 }; }
   const taken = new Set(workers(s).map(o => o.act?.item)), log = near(s.items.filter(o => !taken.has(o) && dist(o, camp) < reach), c);
   if (log) return { kind: 'log', item: log, x: log.x, y: log.y, reach: 0.8, time: 0.6 };
-  for (const key of ['wood', 'stone', 'fiber']) {
+  for (const key of ['wood', 'stone', 'fiber', 'rope']) {
     const left = plans.reduce((n, b) => n + (b.plan.need[key] || 0), 0) - onTheWay(s, key), n = Math.min(left, s.inventory[key], 1 + strong * 2);
     if (n > 0) return { kind: 'take', key, n, toPlan: planFor(s, c, key), ...camp, time: 0.5 };
   }
-  const mouths = shownFamily(s).length + 1, doing = kind => workers(s).some(o => o !== c && (o.act?.kind === kind || o.carry?.type === { pick: 'berries', fetch: 'water' }[kind]));
-  if (s.inventory.berries < mouths * 2 && !doing('pick')) {
-    const bush = near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && dist(r, camp) < reach), c);
-    if (bush) return { kind: 'pick', id: bush.id, x: bush.x, y: bush.y, reach: 1.2, time: 1.5 };
-  }
-  if (!child && s.inventory.water < mouths && !doing('fetch')) { const w = nearestRiver(c.x, c.y); return { kind: 'fetch', x: w.x, y: w.y, reach: w.w + 0.7, time: 1.5 }; }
   return null;
 }
 // Termina un paso de una tarea y devuelve el siguiente, si lo hay.
@@ -201,34 +231,18 @@ export function nextStep(s, c) {
   } else if (a.kind === 'take') {
     const n = Math.min(a.n, s.inventory[a.key]); if (!n) return null;
     s.inventory[a.key] -= n; c.carry = { type: a.key, n };
-  } else if (a.kind === 'pick') {
-    const r = s.resources.find(o => o.id === a.id), n = Math.min(3, r?.amount || 0); if (!n) return null;
-    r.amount -= n; c.carry = { type: 'berries', n };
-  } else if (a.kind === 'fetch') c.carry = { type: 'water', n: 3 };
+  }
   return haulAct(s, c);
 }
 
-// ---------- Lo que hacen por el pedido del momento ----------
-export function orderAct(s, c) {
-  if (!s.order?.left.includes(c.id) || c.dry > 0) return null;
-  const child = isChild(c), camp = campOf(s), stock = { ...camp, time: 1.2 };
-  if (s.order.kind === 'food') {
-    if (s.inventory.berries > 0) return { kind: 'meal', ...stock };
-    const bush = child ? null : near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid), c);
-    return bush && { kind: 'eat', id: bush.id, x: bush.x, y: bush.y, reach: 1.2, time: 2 };
-  }
-  if (s.order.kind !== 'water') return null;
-  const source = drinkAct(s, c), far = source.kind === 'drink' ? dist(source, c) - source.reach : 0;
-  if (s.inventory.water > 0 && dist(camp, c) < far) return { kind: 'sip', ...stock };
-  return child && far > 14 ? null : source; // las pequeñas no van solas tan lejos: hay que llevarlas o darles agua
-}
+// ---------- Beber y dormir ----------
 export function drinkAct(s, c) {
-  const w = nearestRiver(c.x, c.y), well = near(s.structures.filter(b => b.type === 'well' && !b.plan), c);
+  const w = nearestRiver(c.x, c.y), well = near(readyBuilds(s, 'well'), c);
   if (well && dist(well, c) < w.edge) return { kind: 'drink', x: well.x, y: well.y, reach: SOLID.well + 0.8, time: 2 };
   return { kind: 'drink', x: w.x, y: w.y, reach: w.w + 0.7, time: 2 };
 }
 export function bedAct(s, c, rng) {
-  const spot = assignBeds(s).get(c.id);
+  const spot = !c.locked && assignBeds(s).get(c.id);
   if (spot) return { kind: 'sleep', bed: spot.b, slot: spot.slot, x: spot.b.x, y: spot.b.y, reach: SOLID[spot.b.type] + 0.9, time: Infinity };
   const camp = campOf(s), turn = rng() * Math.PI * 2, far = 2.6 + rng() * 1.4, at = freeSpot(s, camp.x + Math.cos(turn) * far, camp.y + Math.sin(turn) * far) || c; // cerca, pero sin pegarse a la cama de nadie
   return { kind: 'sleep', x: at.x, y: at.y, reach: 0.7, time: Infinity };

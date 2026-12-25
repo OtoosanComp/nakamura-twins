@@ -1,11 +1,12 @@
 """Arma los personajes a partir de sus hojas y genera src/cast.js (una sola imagen WebP + coordenadas).
 
-Uso: python3 juego/arte/personajes.py gemelas.png hijas.png otoosan.webp [vista_previa.png]
+Uso: python3 juego/arte/personajes.py gemelas.png hijas.png otoosan.png [vista_previa.png]
 Necesita Pillow, numpy y scipy. Las hojas de gemelas e hijas son de 4 columnas x 6 filas:
-frente, espalda y perfil de la lavanda, y lo mismo de la cobriza.
+frente, espalda y perfil de la lavanda, y lo mismo de la cobriza. La de Otoosan se explica más abajo.
 
 Cuadros por personaje: f = frente, b = espalda, s = perfil mirando a la derecha.
   f0 b0 s0 quieta · f1 f2 b1 b2 s1 s2 pasos · s3 paso intermedio de s2 · fz ojos cerrados
+Solo Otoosan: a0-a3 hacha · g0 g1 agachado · t0 tz sentado · c0-c3 perfil con los brazos al frente
 El cuerpo sale siempre del mismo cuadro y solo cambian las piernas: así la ropa y la cola no parpadean al caminar.
 """
 import base64, io, json, pathlib, sys
@@ -95,39 +96,45 @@ girl(twins, 3, 'yami', AY - 82, 33, 222, side=(2, 3), flip=False)
 girl(girls, 0, 'lavender', AY - 48, 24, 178)
 girl(girls, 3, 'copper', AY - 48, 24, 178)
 
-# Otoosan, provisional: solo hay vistas quietas con buena resolución, así que los pasos se arman moviendo las piernas.
-sheet = load(sys.argv[3], 110, 235)
-def view(x, y, w, h, side=False):
-    im = Image.fromarray(sheet[y - 3:y + h + 3, x - 3:x + w + 3].astype(np.uint8)); k = 2.2
-    a = place(np.array(im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)).astype(np.float32), side)
-    neck, grow = AY - 160, 1.2  # cuerpo un poco más alto, para que no parezca niño junto a las gemelas
-    lift = 160 * (grow - 1)
-    return warp(a, lambda x, y: (x, np.where(y > neck - lift, AY - (AY - y) / grow, y + lift)))
+# Otoosan: 4 columnas x 6 filas. Frente, espalda, perfil, hacha, agacharse (2) y sentarse (2), y perfil con los brazos al frente.
+oto = load(sys.argv[3], 60, 210)
+cell = lambda row, col: oto[row * 384:(row + 1) * 384, col * 432:(col + 1) * 432]
 HIP = AY - 62
-def lifted(a, right):
-    body, low = split(a, HIP); keep, move = low.copy(), low.copy()
-    keep[:, AX:, 3] *= not right; keep[:, :AX, 3] *= right; move[:, AX:, 3] *= right; move[:, :AX, 3] *= not right
-    move = warp(move, lambda x, y: (x, HIP + (y - HIP) * 62 / 50)); move[..., :3] *= .82
-    return over(body, over(keep, move))
-def stride(a, far):
-    body, low = split(a, HIP); lean = lambda k: warp(low, lambda x, y: (x - k * np.clip(y - HIP, 0, None), y + np.abs(x - AX) * 0))
-    back = lean(-far); back[..., :3] *= .72
-    return over(body, over(lean(far), back))
-F, S, B = view(64, 435, 89, 156), view(176, 437, 82, 154, True), view(283, 436, 87, 155)
-cast['otoosan'] = dict(f0=F, f1=lifted(F, False), f2=lifted(F, True), fz=closed_eyes(F, [(188, 122, 214, 154), (250, 122, 272, 155)]), b0=B, b1=lifted(B, False), b2=lifted(B, True), s0=S, s1=stride(S, .5), s2=stride(S, -.5), s3=S)
+def swap_legs(a):
+    """La hoja trae siempre la misma pierna adelante: para el otro paso, la de adelante pasa a ser la del fondo (más oscura) y al revés."""
+    body, low = split(a, HIP); k = np.ones((H, W, 1), np.float32); k[:, AX:] = .74; k[:, :AX] = 1.3
+    low[..., :3] = np.clip(low[..., :3] * k, 0, 255); return over(body, low)
+def at(piece, cx, bottom):
+    """Coloca la figura con un centro medido a mano: con el hacha, los pies y la cabeza no sirven de guía."""
+    out = np.zeros((H, W, 4), np.float32); y0, x0 = AY - bottom, AX - cx
+    ys, xs = max(0, -y0), max(0, -x0); part = piece[ys:min(piece.shape[0], H - y0), xs:min(piece.shape[1], W - x0)]
+    out[y0 + ys:y0 + ys + part.shape[0], x0 + xs:x0 + xs + part.shape[1]] = part; return out
+F = stand(place(cell(0, 0), False), place(cell(0, 1), False), HIP)
+B = stand(place(cell(1, 1), False), place(cell(1, 0), False), HIP); B = [B[0], B[2], B[1]]
+def side(row):
+    s = [place(cell(row, 2), True), swap_legs(place(cell(row, 3), True))]
+    return passing(s[0], HIP, 30, 200), s[0], s[1], passing(s[1], HIP, 30, 200)
+S, C = side(2), side(5)
+sit = place(cell(4, 2), False)
+EYES, SIT_EYES = [(194, 136, 220, 159), (240, 136, 267, 159)], [(194, 191, 222, 214), (240, 191, 268, 214)]
+cast['otoosan'] = dict(f0=F[0], f1=F[1], f2=F[2], fz=closed_eyes(F[0], EYES), b0=B[0], b1=B[1], b2=B[2], s0=S[0], s1=S[1], s2=S[2], s3=S[3],
+                       a0=at(cell(3, 0)[:, ::-1], 219, 371), a1=at(cell(3, 1), 194, 371), a2=at(cell(3, 2), 195, 371), a3=at(cell(3, 3), 192, 371),
+                       g0=place(cell(4, 0), False), g1=place(cell(4, 1), False), t0=sit, tz=closed_eyes(sit, SIT_EYES),
+                       c0=C[0], c1=C[1], c2=C[2], c3=C[3])
 
-# Tamaño guardado: adultos a la mitad; las niñas, más pequeñas en pantalla, a un tercio.
-SCALE = {'tsuki': .5, 'yami': .5, 'otoosan': .5, 'lavender': .36, 'copper': .36}
+# Tamaño en pantalla de cada quien (píxeles de pantalla por píxel de la hoja) y cuánto más grande se guarda, para que se vea nítido con la cámara cercana.
+DENSITY = 2.6
+SCALE = {'tsuki': .25, 'yami': .25, 'otoosan': .276, 'lavender': .18, 'copper': .18}
 pieces, same = {}, {}
 for who, frames in cast.items():
-    k = SCALE[who]
+    k = SCALE[who] * DENSITY
     for name, a in frames.items():
         twin = next((n for n, o in frames.items() if o is a and n != name and f'{who}_{n}' in pieces), None)
         if twin: same[f'{who}_{name}'] = f'{who}_{twin}'; continue
         rows, cols = np.nonzero(a[..., 3] > 20); x0, x1, y0, y1 = cols.min() - 2, cols.max() + 3, rows.min() - 2, rows.max() + 3
         im = Image.fromarray(a[y0:y1, x0:x1].astype(np.uint8)); im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
         pieces[f'{who}_{name}'] = (im, round((AX - x0) * k, 1), round((AY - y0) * k, 1))
-WIDE, x, y, row, coords = 1024, 0, 0, 0, {}
+WIDE, x, y, row, coords = 2048, 0, 0, 0, {}
 for name in sorted(pieces, key=lambda n: -pieces[n][0].height):
     im, ax, ay = pieces[name]
     if x + im.width + 2 > WIDE: x, y, row = 0, y + row + 2, 0
@@ -137,11 +144,10 @@ for name, c in coords.items(): atlas.paste(pieces[name][0], (c[0], c[1]))
 for name, twin in same.items(): coords[name] = coords[twin]
 buf = io.BytesIO(); atlas.save(buf, 'WEBP', quality=90, alpha_quality=95, method=6)
 (pathlib.Path(__file__).parent.parent / 'src' / 'cast.js').write_text('// Generado por arte/personajes.py. No editar a mano.\n// personaje_cuadro: [x, y, ancho, alto, pies x, pies y]\n'
-    f'export const CAST = {json.dumps(coords)};\nexport const CAST_URL = \'data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode()}\';\n')
+    f'export const CAST_DENSITY = {DENSITY};\nexport const CAST = {json.dumps(coords)};\nexport const CAST_URL = \'data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode()}\';\n')
 if len(sys.argv) > 4:
-    order = ['f0', 'f1', 'f2', 'fz', 'b0', 'b1', 'b2', 's0', 's1', 's2', 's3']
-    sheet_ = Image.new('RGBA', (len(order) * 230, len(cast) * 205), (108, 130, 72, 255))
+    sheet_ = Image.new('RGBA', (max(map(len, cast.values())) * 230, len(cast) * 205), (108, 130, 72, 255))
     for j, who in enumerate(cast):
-        for i, n in enumerate(order): sheet_.alpha_composite(Image.fromarray(cast[who][n].astype(np.uint8)).resize((W // 2, H // 2), Image.LANCZOS), (i * 230, j * 205))
+        for i, n in enumerate(cast[who]): sheet_.alpha_composite(Image.fromarray(cast[who][n].astype(np.uint8)).resize((W // 2, H // 2), Image.LANCZOS), (i * 230, j * 205))
     sheet_.convert('RGB').save(sys.argv[4])
 print(f'{len(pieces)} cuadros, {atlas.size}, {len(buf.getvalue()) // 1024} KB')

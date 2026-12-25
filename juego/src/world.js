@@ -1,5 +1,5 @@
 // Geometría del mundo: río, senderos, recursos, obstáculos, movimiento y rutas. Sin nada de pantalla.
-import { MAP, HOME, CLEARING, HW, HH, SOLID, BODY, FORD_HALF, AMOUNT } from './config.js';
+import { MAP, HOME, CLEARING, HW, HH, SOLID, SPAN, BUILDS, BODY, FORD_HALF, AMOUNT } from './config.js';
 
 // Azar repetible: el mismo bosque en todas las partidas, así el guardado solo anota lo que cambió.
 export function hash(x, y, k = 0) {
@@ -135,17 +135,50 @@ export function* resourcesNear(s, x, y, reach) {
   for (let j = lo(y); j <= hi(y); j++) for (let i = lo(x); i <= hi(x); i++) yield* cells[j * COLS + i];
 }
 export const radiusOf = o => (o.plan || o.amount < 0 || (o.amount === 0 && o.type !== 'berry') ? 0 : SOLID[o.type] || 0); // los planos se pueden atravesar
+const barrier = (o, beast) => radiusOf(o) || (beast && o.type === 'gate' && !o.plan ? SOLID.fence : 0); // la puerta de cerca solo detiene a los animales
+// Las paredes y cercas van sobre la orilla de una loseta: su posición dice hacia dónde corren. Los muebles corren a lo largo de y, y al girarlos, de x.
+export const alongX = o => (BUILDS[o.type]?.edge ? !Number.isInteger(o.x) : !!o.flip);
+// Punto del eje de un obstáculo más cercano a (x, y): el centro, si es redondo.
+export function core(o, x, y) {
+  const l = SPAN[o.type]; if (!l) return o;
+  return alongX(o) ? { x: o.x + Math.max(-l, Math.min(l, x - o.x)), y: o.y } : { x: o.x, y: o.y + Math.max(-l, Math.min(l, y - o.y)) };
+}
 
-function* solidsNear(s, x, y, reach) {
+// Resumen de lo construido: se rehace solo cuando cambia algo, porque hay partidas con cientos de losetas de piso. Otros módulos guardan aquí lo suyo.
+const DIGEST = new WeakMap();
+export const rebuilt = s => DIGEST.delete(s.structures);
+export function digest(s) {
+  let d = DIGEST.get(s.structures);
+  if (!d || d.n !== s.structures.length) {
+    d = { n: s.structures.length, solid: s.structures.filter(b => barrier(b, true)), cells: new Map() }; DIGEST.set(s.structures, d);
+    for (const b of d.solid) { const k = cellOf(b.x, b.y), l = d.cells.get(k); if (l) l.push(b); else d.cells.set(k, [b]); }
+  }
+  return d;
+}
+const cellOf = (x, y) => Math.floor(y / CELL) * COLS + Math.floor(x / CELL);
+function* solidsNear(s, x, y, reach, beast) {
   for (const r of resourcesNear(s, x, y, reach + 1)) if (radiusOf(r)) yield r;
-  for (const b of s.structures) if (radiusOf(b)) yield b;
+  const { cells } = digest(s), far = reach + 2;
+  if (cells.size) for (let j = Math.floor((y - far) / CELL); j <= (y + far) / CELL; j++) for (let i = Math.floor((x - far) / CELL); i <= (x + far) / CELL; i++) for (const b of cells.get(j * COLS + i) || []) if (barrier(b, beast)) yield b;
   yield* LANDMARKS;
 }
 
-export function isFree(s, x, y, r = BODY, ignore) {
+// ¿Hay una pared entre dos puntos cercanos? A través de ella no se alcanza nada; por la entrada, sí.
+export function walled(s, a, b) {
+  const { cells } = digest(s); if (!cells.size) return false;
+  const lo = (u, v) => Math.floor((Math.min(u, v) - 0.5) / CELL), hi = (u, v) => Math.floor((Math.max(u, v) + 0.5) / CELL);
+  for (let j = lo(a.y, b.y); j <= hi(a.y, b.y); j++) for (let i = lo(a.x, b.x); i <= hi(a.x, b.x); i++) for (const w of cells.get(j * COLS + i) || []) {
+    if (w.type !== 'wall' && w.type !== 'window') continue;
+    const x = alongX(w), da = x ? a.y - w.y : a.x - w.x, db = x ? b.y - w.y : b.x - w.x; if (da * db >= 0) continue;
+    const k = da / (da - db); if (Math.abs(x ? a.x + (b.x - a.x) * k - w.x : a.y + (b.y - a.y) * k - w.y) <= 0.5) return true;
+  }
+  return false;
+}
+
+export function isFree(s, x, y, r = BODY, ignore, beast) {
   if (!(x >= 1 && y >= 1 && x <= MAP - 1 && y <= MAP - 1)) return false;
-  if (waterAt(x, y).edge < r - 0.005 && !(r <= BODY && fordAt(x, y))) return false;
-  for (const o of solidsNear(s, x, y, r)) if (o.type !== ignore && Math.hypot(o.x - x, o.y - y) < radiusOf(o) + r - 0.005) return false;
+  if (!(r < 0.6 && isDry(x, y)) && waterAt(x, y).edge < r - 0.005 && !(r <= BODY && fordAt(x, y))) return false;
+  for (const o of solidsNear(s, x, y, r, beast)) if (o.type !== ignore) { const c = core(o, x, y); if (Math.hypot(c.x - x, c.y - y) < barrier(o, beast) + r - 0.005) return false; }
   return true;
 }
 
@@ -160,18 +193,18 @@ export function walk(s, c, dx, dy, dist) {
       if (d < 1e-6) { x = ox + min; return; }
       x = ox + vx / d * min; y = oy + vy / d * min;
     };
-    const near = [...solidsNear(s, x, y, BODY + 0.3)], ford = fordAt(c.x, c.y);
+    const near = [...solidsNear(s, x, y, BODY + 0.3, c.beast)], dry = isDry(x, y), ford = !dry && fordAt(c.x, c.y);
     for (let k = 0; k < 3; k++) {
-      for (const o of near) push(o.x, o.y, radiusOf(o) + BODY);
-      const w = waterAt(x, y);
-      if (w.edge < BODY && !fordAt(x, y)) {
+      for (const o of near) { const k = core(o, x, y); push(k.x, k.y, barrier(o, c.beast) + BODY); }
+      const w = dry ? null : waterAt(x, y);
+      if (w && w.edge < BODY && !fordAt(x, y)) {
         if (ford) { // va cruzando por las piedras: se queda sobre ellas
           const f = nearestOn(ford.line, x, y), m = (FORD_HALF - 0.01) / f.d; x = f.x + (x - f.x) * m; y = f.y + (y - f.y) * m;
         } else push(w.x, w.y, w.w + BODY);
       }
       x = Math.max(1, Math.min(MAP - 1, x)); y = Math.max(1, Math.min(MAP - 1, y));
     }
-    if (Math.hypot(x - c.x, y - c.y) > 0.45 || !isFree(s, x, y)) break; // nunca salta de un lado a otro
+    if (Math.hypot(x - c.x, y - c.y) > 0.45 || !isFree(s, x, y, BODY, undefined, c.beast)) break; // nunca salta de un lado a otro
     c.x = x; c.y = y;
   }
   return Math.hypot(c.x - x0, c.y - y0);
@@ -187,23 +220,24 @@ export function freeSpot(s, x, y, r = BODY, avoid = []) {
 }
 
 // ---------- Rutas (A* sobre una cuadrícula de media loseta) ----------
-let waterGrid = null;
+let waterGrid = null, dryGrid = null; // dryGrid: celdas a más de 1 cuadro del agua, donde no hace falta medirla
+const isDry = (x, y) => !!dryGrid && dryGrid[Math.floor(y * 2) * N + Math.floor(x * 2)] === 1;
 function stamp(nav, o, r, delta) {
-  const reach = r + BODY, lo = v => Math.max(0, Math.floor((v - reach) * 2)), hi = v => Math.min(N - 1, Math.ceil((v + reach) * 2));
-  for (let j = lo(o.y); j <= hi(o.y); j++) for (let i = lo(o.x); i <= hi(o.x); i++) if (Math.hypot((i + 0.5) / 2 - o.x, (j + 0.5) / 2 - o.y) < reach) nav[j * N + i] += delta;
+  const reach = r + BODY, far = reach + (SPAN[o.type] || 0), lo = v => Math.max(0, Math.floor((v - far) * 2)), hi = v => Math.min(N - 1, Math.ceil((v + far) * 2));
+  for (let j = lo(o.y); j <= hi(o.y); j++) for (let i = lo(o.x); i <= hi(o.x); i++) { const x = (i + 0.5) / 2, y = (j + 0.5) / 2, c = core(o, x, y); if (Math.hypot(x - c.x, y - c.y) < reach) nav[j * N + i] += delta; }
 }
 export function navOf(s) {
   const ix = indexOf(s);
   if (!waterGrid) {
-    waterGrid = new Uint8Array(N * N);
+    waterGrid = new Uint8Array(N * N); dryGrid = new Uint8Array(N * N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const x = (i + 0.5) / 2, y = (j + 0.5) / 2;
-      waterGrid[j * N + i] = x < 1 || y < 1 || x > MAP - 1 || y > MAP - 1 || (waterAt(x, y).edge < BODY && !fordAt(x, y)) ? 1 : 0;
+      const x = (i + 0.5) / 2, y = (j + 0.5) / 2, { edge } = waterAt(x, y); dryGrid[j * N + i] = edge > 1.2 ? 1 : 0;
+      waterGrid[j * N + i] = x < 1 || y < 1 || x > MAP - 1 || y > MAP - 1 || (edge < BODY && !fordAt(x, y)) ? 1 : 0;
     }
     for (const l of LANDMARKS) stamp(waterGrid, l, SOLID[l.type], 1);
   }
   if (!ix.nav) { ix.nav = waterGrid.slice(); ix.built.clear(); for (const r of s.resources) if (radiusOf(r)) stamp(ix.nav, r, radiusOf(r), 1); }
-  for (const b of s.structures) if (radiusOf(b) && !ix.built.has(b)) { ix.built.add(b); stamp(ix.nav, b, radiusOf(b), 1); }
+  for (const b of digest(s).solid) if (radiusOf(b) && !ix.built.has(b)) { ix.built.add(b); stamp(ix.nav, b, radiusOf(b), 1); }
   return ix.nav;
 }
 // Cambia lo que queda de un recurso y pone al día las rutas: lo agotado deja pasar y lo que rebrota estorba. -1 = se quitó para siempre.
@@ -238,7 +272,7 @@ function heapPop() {
   }
   return top;
 }
-function astar(nav, a, b, reach) {
+function astar(s, nav, a, b, reach) {
   const gx = b.x * 2 - 0.5, gy = b.y * 2 - 0.5, stop = Math.max(0.75, reach * 2 - 0.3); // en celdas
   const start = Math.floor(a.y * 2) * N + Math.floor(a.x * 2);
   const left = (i, j) => Math.max(0, Math.hypot(i - gx, j - gy) - stop);
@@ -246,7 +280,7 @@ function astar(nav, a, b, reach) {
   for (let steps = 0; heapK.length && steps < 12000; steps++) {
     const cur = heapPop(); if (closed[cur] === search) continue; closed[cur] = search;
     const ci = cur % N, cj = (cur - ci) / N;
-    if (left(ci, cj) === 0) { const path = []; for (let k = cur; k !== -1; k = from[k]) path.push({ x: (k % N + 0.5) / 2, y: (Math.floor(k / N) + 0.5) / 2 }); return path.reverse(); }
+    if (left(ci, cj) === 0 && !walled(s, { x: (ci + 0.5) / 2, y: (cj + 0.5) / 2 }, b)) { const path = []; for (let k = cur; k !== -1; k = from[k]) path.push({ x: (k % N + 0.5) / 2, y: (Math.floor(k / N) + 0.5) / 2 }); return path.reverse(); }
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       if (!di && !dj) continue;
       const i = ci + di, j = cj + dj, k = j * N + i;
@@ -261,12 +295,21 @@ function astar(nav, a, b, reach) {
 // Lista de puntos hasta quedar a menos de `reach` del destino. null = no hay camino.
 export function findRoute(s, a, b, reach) {
   const nav = navOf(s);
-  if (clearLine(nav, a, b, reach)) return [{ x: b.x, y: b.y }];
-  const path = astar(nav, a, b, reach); if (!path) return null;
+  if (clearLine(nav, a, b, reach) && !walled(s, a, b)) return [{ x: b.x, y: b.y }];
+  const path = astar(s, nav, a, b, reach); if (!path) return null;
   const out = []; let at = a;
   for (let i = 1; i < path.length; i++) if (!clearLine(nav, at, path[i])) { at = path[i - 1]; if (i > 1) out.push(at); }
   out.push(path[path.length - 1]);
   return out;
+}
+
+// Avanza por una ruta y anota hacia dónde mira y si de verdad se movió. Devuelve lo que anduvo.
+export function follow(s, c, points, step) {
+  while (points.length > 1 && dist(points[0], c) < 0.3) points.shift();
+  const dx = points[0].x - c.x, dy = points[0].y - c.y, d = Math.hypot(dx, dy); if (d < 0.02) return 0;
+  const want = Math.min(d, step), done = walk(s, c, dx / d, dy / d, want);
+  c.moving = done > want * 0.2; c.face = { x: dx, y: dy };
+  return done;
 }
 
 export const toScreen = (x, y) => ({ x: (x - y) * HW, y: (x + y) * HH });

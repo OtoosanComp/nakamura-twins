@@ -30,20 +30,46 @@ export const NEKO = {
 
 export const AMOUNT = { tree: 3, log: 2, stone: 2, boulder: 5, berry: 3, grass: 3 };
 export const YIELD = { tree: 'wood', log: 'wood', stone: 'stone', boulder: 'stone', berry: 'berries', grass: 'fiber' };
-export const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, bed: 0.95, cot: 0.45, well: 0.6, chest: 0.42, giant: 1.1, waterfall: 2 };
+export const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, bed: 0.95, cot: 0.45, cradle: 0.4, well: 0.6, chest: 0.42, giant: 1.1, waterfall: 2,
+  wall: 0.1, window: 0.1, fence: 0.1, table: 0.42, bench: 0.25, clothesline: 0.1, logpile: 0.45, plankpile: 0.45, torch: 0.12, lamp: 0.15, garden: 0.92 };
+// Obstáculos alargados: media longitud de su eje. La entrada y la puerta dejan pasar a las personas; la puerta de cerca detiene a los animales.
+export const SPAN = { wall: 0.5, window: 0.5, door: 0.5, fence: 0.5, gate: 0.5, table: 0.5, bench: 0.55, clothesline: 0.85, logpile: 0.35, plankpile: 0.35 };
 export const BODY = 0.25;        // radio de un personaje
 export const FORD_HALF = 0.75;   // medio ancho de los pasos de piedras
 
-// Planos. size: losetas por lado. work: martillazos para terminarlo. floor: va encima del piso de madera.
+// Planos. size: losetas en x y en y (al girar se intercambian). work: martillazos para terminarlo. ground: va pegado al suelo.
+// edge: va sobre la orilla de una loseta. floor: necesita piso debajo. out: no puede ir sobre piso. roof: cubre lo que haya abajo.
 export const BUILDS = {
-  floor: { name: 'Piso de madera', cost: { wood: 1 }, work: 0, size: 1 },
-  bed: { name: 'Cama grande', cost: { wood: 6, fiber: 4 }, work: 5, size: 2, floor: true, about: 'Para los adultos' },
-  cot: { name: 'Camita', cost: { wood: 2, fiber: 2 }, work: 3, size: 1, floor: true, about: 'Para una hija' },
-  shelter: { name: 'Refugio', cost: { wood: 8, fiber: 4 }, work: 5, size: 2, about: 'Duermen dos' },
-  fire: { name: 'Fogata', cost: { wood: 4, stone: 2 }, work: 2, size: 1, about: 'Da luz de noche' },
-  chest: { name: 'Almacén', cost: { wood: 4 }, work: 3, size: 1, about: 'Aquí llevan todo' },
-  well: { name: 'Pozo', cost: { stone: 8, wood: 2 }, work: 6, size: 1, about: 'Agua en el campamento' },
+  floor: { group: 'casa', name: 'Piso de madera', cost: { wood: 1 }, work: 0, size: [1, 1], ground: true, about: 'Arrastra para pintarlo' },
+  wall: { group: 'casa', name: 'Pared', cost: { wood: 2 }, work: 1, size: [0, 1], edge: true, about: 'Arrastra por la orilla' },
+  window: { group: 'casa', name: 'Pared con ventana', cost: { wood: 3 }, work: 1, size: [0, 1], edge: true },
+  door: { group: 'casa', name: 'Entrada', cost: { wood: 2 }, work: 1, size: [0, 1], edge: true, about: 'Por aquí se pasa' },
+  roof: { group: 'casa', name: 'Techo', cost: { wood: 4, fiber: 2 }, work: 3, size: [2, 2], roof: true, about: 'Se quita solo al entrar' },
+  bed: { group: 'casa', name: 'Cama grande', cost: { wood: 6, fiber: 4 }, work: 5, size: [2, 2], floor: true, about: 'Para los adultos' },
+  cot: { group: 'casa', name: 'Camita', cost: { wood: 2, fiber: 2 }, work: 3, size: [1, 1], floor: true, about: 'Para una hija' },
+  cradle: { group: 'casa', name: 'Cuna', cost: { wood: 2, fiber: 1 }, work: 3, size: [1, 1], floor: true, about: 'Para una hija' },
+  table: { group: 'casa', name: 'Mesa', cost: { wood: 4 }, work: 2, size: [1, 2], about: 'Comer aquí las alegra' },
+  bench: { group: 'casa', name: 'Banca', cost: { wood: 3 }, work: 2, size: [1, 2], about: 'Para sentarse' },
+  fire: { group: 'campo', name: 'Fogata con olla', cost: { wood: 4, stone: 2 }, work: 2, size: [1, 1], out: true, about: 'Da luz y sirve para cocinar' },
+  chest: { group: 'campo', name: 'Almacén', cost: { wood: 4 }, work: 3, size: [1, 1], about: 'Aquí llevan todo' },
+  well: { group: 'campo', name: 'Pozo', cost: { stone: 8, wood: 2 }, work: 6, size: [1, 1], out: true, about: 'Agua en el campamento' },
+  shelter: { group: 'campo', name: 'Refugio', cost: { wood: 8, fiber: 4 }, work: 5, size: [2, 2], out: true, about: 'Duermen dos' },
+  torch: { group: 'campo', name: 'Antorcha', cost: { wood: 1, fiber: 1 }, work: 0, size: [1, 1], about: 'Luz que espanta al zorro' },
+  lamp: { group: 'campo', name: 'Farol', cost: { wood: 3, stone: 1 }, work: 2, size: [1, 1], about: 'Luz que espanta al zorro' },
+  logpile: { group: 'campo', name: 'Leñera', cost: { wood: 3 }, work: 1, size: [1, 1], about: 'Otro lugar donde dejar troncos' },
+  plankpile: { group: 'campo', name: 'Pila de tablas', cost: { wood: 3 }, work: 1, size: [1, 1], about: 'Otro lugar donde dejar troncos' },
+  clothesline: { group: 'campo', name: 'Tendedero', cost: { wood: 2, rope: 1 }, work: 2, size: [1, 2], about: 'Ropa limpia: más cariño' },
+  garden: { group: 'granja', name: 'Huerto', cost: { wood: 4 }, work: 3, size: [2, 2], out: true, about: 'Siembra, riega y cosecha' },
+  fence: { group: 'granja', name: 'Cerca', cost: { wood: 1 }, work: 0, size: [0, 1], edge: true, about: 'Arrastra por la orilla' },
+  gate: { group: 'granja', name: 'Puerta de cerca', cost: { wood: 2 }, work: 1, size: [0, 1], edge: true, about: 'Pasas tú; los animales no' },
+  way_dirt: { group: 'camino', name: 'Camino de tierra', cost: { fiber: 1 }, work: 0, size: [1, 1], ground: true, path: true, about: 'Se camina más rápido' },
+  way_sand: { group: 'camino', name: 'Camino de arena', cost: { stone: 1 }, work: 0, size: [1, 1], ground: true, path: true, about: 'Se camina más rápido' },
+  way_stone: { group: 'camino', name: 'Camino de piedra', cost: { stone: 2 }, work: 0, size: [1, 1], ground: true, path: true, about: 'Se camina más rápido' },
+  way_planks: { group: 'camino', name: 'Camino de tablas', cost: { wood: 1 }, work: 0, size: [1, 1], ground: true, path: true, about: 'Se camina más rápido' },
 };
+export const GROUPS = { casa: '🏠 Casa', campo: '🔥 Campamento', granja: '🌱 Granja', camino: '👣 Caminos' };
+export const MAX_BUILDS = 1200;
+export const PATH_SPEED = 1.2;   // cuánto más rápido se anda sobre un camino
 export const CAMP_REACH = 6;     // cuadros alrededor de cada construcción donde no vuelven a crecer árboles ni quedan tocones
 export const REGROW = 0.25;      // probabilidad diaria de que rebrote un árbol talado lejos del campamento
 export const LOG_WOOD = 2;       // madera que da cada tronco
@@ -58,5 +84,34 @@ export const PHASES = [
 
 export const RECIPES = {
   rope: { name: 'Cuerda', cost: { fiber: 3 }, done: 'Fabricaste una cuerda.' },
+  rod: { name: 'Caña de pescar', cost: { wood: 2, rope: 1 }, done: 'Tienes caña. Acércate al río o al lago para pescar.', once: true },
+  scarf: { name: 'Bufanda de lana', cost: { wool: 2 }, done: 'Tejiste una bufanda. Toca a alguien de la familia para regalársela.' },
 };
-export const ITEM_NAMES = { wood: 'madera', stone: 'piedra', fiber: 'fibra', berries: 'bayas', water: 'agua', fish: 'peces', rope: 'cuerda' };
+export const ITEM_NAMES = { wood: 'madera', stone: 'piedra', fiber: 'fibra', berries: 'bayas', water: 'agua', fish: 'pescado crudo', rope: 'cuerda', rod: 'caña', seeds: 'semillas', veg: 'verduras', egg: 'huevos', milk: 'leche', wool: 'lana', scarf: 'bufandas', meat: 'carne cruda',
+  grill: 'pescado asado', roast: 'carne asada', soup: 'sopa' };
+
+// Comida: cuánta hambre y sed quita, y cuánto cariño da. Lo crudo se cocina en la fogata.
+export const FOOD = {
+  berries: { hunger: 25, name: 'bayas' }, veg: { hunger: 25, name: 'verduras' }, milk: { hunger: 25, thirst: 25, bond: 1, name: 'leche' },
+  soup: { hunger: 50, thirst: 15, bond: 2, name: 'sopa' }, grill: { hunger: 50, bond: 4, name: 'pescado asado' }, roast: { hunger: 60, bond: 2, name: 'carne asada' }, // a las nekomimis les encanta el pescado
+};
+export const DISHES = {
+  grill: { name: 'Pescado asado', cost: { fish: 1 }, makes: 1 }, roast: { name: 'Carne asada', cost: { meat: 1 }, makes: 1 },
+  soup: { name: 'Sopa de verduras', cost: { veg: 2, water: 1 }, makes: 2 }, eggsoup: { name: 'Sopa de huevo', cost: { egg: 2, water: 1 }, makes: 2, gives: 'soup' },
+};
+export const SEED_COST = 2, HARVEST = 6; // semillas por huerto y verduras que da
+export const BITE = 1.6;         // segundos para jalar cuando pica un pez
+
+// Animales. sight: a qué distancia se asustan. flee: velocidad al huir. hits: golpes para cazarlo.
+export const BEASTS = {
+  chicken: { name: 'Gallina', farm: true, wild: 2, walk: 0.9, gives: 'egg', every: 1, take: 'Recoger huevo' },
+  sheep: { name: 'Oveja', farm: true, wild: 1, walk: 0.8, gives: 'wool', every: 2, take: 'Esquilar' },
+  cow: { name: 'Vaca', farm: true, wild: 1, walk: 0.7, gives: 'milk', every: 1, take: 'Ordeñar' },
+  pig: { name: 'Cerdo', farm: true, wild: 1, walk: 0.9, gives: 'seeds', every: 1, take: 'Ver qué halló' },
+  rabbit: { name: 'Conejo', wild: 4, walk: 1.3, sight: 4, flee: 5.4, hits: 1, meat: 1 },
+  deer: { name: 'Venado', wild: 2, walk: 1.1, sight: 5.5, flee: 6, hits: 2, meat: 3 },
+  boar: { name: 'Jabalí', wild: 1, walk: 1, sight: 2.8, flee: 5.6, hits: 3, meat: 4, charge: true },
+  fox: { name: 'Zorro', wild: 0, walk: 2.4, sight: 3.2, flee: 6.5 },
+};
+export const TRUST = 3;          // veces que hay que darle de comer para que se quede contigo
+export const MAX_FARM = 10;      // animales propios

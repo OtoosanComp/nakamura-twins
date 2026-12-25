@@ -1,18 +1,19 @@
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
-import { VERSION, MAP, HOME, SOLID, BUILDS, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
+import { VERSION, MAP, HOME, SOLID, BUILDS, BEASTS, TRUST, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
 import { seedResources, isFree, freeSpot, findRoute } from './world.js';
-import { settledInventory, needsLeft, tidy } from './camp.js';
+import { TURNS, settledInventory, needsLeft, snap, tidy } from './camp.js';
+import { newBeast, checkGoals } from './farm.js';
 
 export const KEY = 'ftn_save', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
 
-export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false });
+export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false, view: 'wide', zoom: 1 });
 
 export const newState = (now = Date.now()) => ({
   version: VERSION, day: 1, minute: 480, lastSeen: now,
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
-  inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0 },
-  structures: [], items: [], order: null, children: [], familyEventLog: [],
-  news: [], falls: [], // avisos y árboles cayendo: solo del momento, no se guardan
+  inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0 },
+  structures: [], items: [], animals: [], order: null, children: [], familyEventLog: [], goals: [], done: {},
+  news: [], falls: [], puffs: [], // avisos, árboles cayendo y nubecitas: solo del momento, no se guardan
   twins: [
     { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, bond: 70, memories: [] },
     { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, bond: 70, memories: [] },
@@ -61,11 +62,13 @@ export function normalize(raw, now = Date.now()) {
   s.familyEventLog = list(raw.familyEventLog).slice(-50);
   const amounts = isObj(raw.amounts) ? raw.amounts : {}; // solo se guardan los recursos que cambiaron
   for (const r of s.resources) r.amount = Math.floor(num(amounts[r.id], r.max, -1, r.max));
-  for (const b of list(raw.structures).filter(b => Object.hasOwn(BUILDS, b.type)).slice(0, 400)) {
+  for (const b of list(raw.structures).filter(b => Object.hasOwn(BUILDS, b.type)).slice(0, MAX_BUILDS)) {
     const at = { x: num(b.x, HOME.x - shift, 1, MAP - 1) + shift, y: num(b.y, HOME.y - shift, 1, MAP - 1) + shift };
     const spot = shift ? freeSpot(s, at.x, at.y, SOLID[b.type]) : at; // el bosque nuevo puede tener algo ahí
     if (!spot) continue;
-    const made = { type: b.type, ...spot }, cost = BUILDS[b.type].cost;
+    const made = { type: b.type, ...(BUILDS[b.type].edge ? snap(b.type, spot.x, spot.y) : spot) }, cost = BUILDS[b.type].cost;
+    if (b.flip === true && TURNS.includes(b.type)) made.flip = true;
+    if (b.type === 'garden' && isObj(b.crop)) made.crop = { g: Math.floor(num(b.crop.g, 0, 0, 2)), wet: b.crop.wet === true };
     if (isObj(b.plan)) {
       const need = isObj(b.plan.need) ? b.plan.need : {};
       made.plan = { need: Object.fromEntries(Object.keys(cost).map(k => [k, Math.floor(num(need[k], cost[k], 0, cost[k]))])), work: num(b.plan.work, BUILDS[b.type].work, 0, BUILDS[b.type].work) };
@@ -75,6 +78,12 @@ export function normalize(raw, now = Date.now()) {
   }
   for (const b of s.structures) tidy(s, b); // limpia también los campamentos de versiones anteriores
   for (const i of list(raw.items).slice(0, 300)) if (i.type === 'log' && Number.isFinite(i.x) && Number.isFinite(i.y)) s.items.push({ type: 'log', x: num(i.x, 0, 1, MAP - 1), y: num(i.y, 0, 1, MAP - 1) });
+  list(raw.animals).filter(a => Object.hasOwn(BEASTS, a.kind) && a.kind !== 'fox' && Number.isFinite(a.x) && Number.isFinite(a.y)).slice(0, 60).forEach((a, i) => {
+    const at = (o, k, def) => num(isObj(o) ? o[k] : def, def, 1, MAP - 1), b = newBeast(i + 1, a.kind, at(a, 'x', HOME.x), at(a, 'y', HOME.y)), farm = !!BEASTS[a.kind].farm;
+    b.home = { x: at(a.home, 'x', b.x), y: at(a.home, 'y', b.y) }; b.trust = farm ? Math.floor(num(a.trust, 0, 0, TRUST)) : 0;
+    b.tame = farm && a.tame === true && s.animals.filter(o => o.tame).length < MAX_FARM; b.follow = b.tame && a.follow === true; b.days = Math.floor(num(a.days, 0, 0, 9)); b.ready = b.tame && a.ready === true; s.animals.push(b);
+  });
+  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame']) if (raw.done[k] === true) s.done[k] = true;
   if (isObj(raw.order) && ['morning', 'afternoon', 'night'].includes(raw.order.phase) && Array.isArray(raw.order.left)) {
     s.order = { phase: raw.order.phase, kind: { morning: 'water', afternoon: 'food', night: 'bed' }[raw.order.phase], left: raw.order.left.filter(id => [...s.twins, ...s.children].some(c => c.id === id)) };
   }
@@ -82,18 +91,22 @@ export function normalize(raw, now = Date.now()) {
   if ([30, 60].includes(o.fps)) set.fps = o.fps;
   if ([1, 1.5, 2].includes(o.quality)) set.quality = o.quality;
   if ([3, 5, 7].includes(o.visibleChildren)) set.visibleChildren = o.visibleChildren;
-  set.meter = o.meter === true;
+  set.meter = o.meter === true; set.view = o.view === 'tall' ? 'tall' : 'wide'; set.zoom = num(o.zoom, 1, 0.8, 2);
   // Una partida anterior pudo guardarse donde ahora hay un árbol o agua.
   for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME);
   if (shift) for (const c of [s.player, ...s.twins, ...s.children]) if (!findRoute(s, HOME, c, 0.5)) Object.assign(c, HOME);
+  if (Array.isArray(raw.goals)) s.goals = raw.goals.filter(g => typeof g === 'string').slice(0, 40);
+  checkGoals(s, true); // lo que ya estaba hecho no se anuncia otra vez
   return s;
 }
 
 export function serialize(s, now = Date.now()) {
   const person = ({ id, name, x, y, hair, needs, bond, memories }) => ({ id, name, x, y, hair, needs, bond, memories });
+  const cm = v => Math.round(v * 100) / 100;
+  const animals = s.animals.filter(a => a.kind !== 'fox').map(({ kind, x, y, home, trust, tame, follow, days, ready }) => ({ kind, x: cm(x), y: cm(y), ...(trust || tame ? { trust, tame, follow, days, ready, home: { x: cm(home.x), y: cm(home.y) } } : {}) }));
   return JSON.stringify({
     version: VERSION, day: s.day, minute: s.minute, lastSeen: now, player: person(s.player), twins: s.twins.map(person),
-    children: s.children.map(person), inventory: settledInventory(s), structures: s.structures, items: s.items, order: s.order, familyEventLog: s.familyEventLog.slice(-50),
+    children: s.children.map(person), inventory: settledInventory(s), structures: s.structures, items: s.items, animals, goals: s.goals, done: s.done, order: s.order, familyEventLog: s.familyEventLog.slice(-50),
     amounts: Object.fromEntries(s.resources.filter(r => r.amount !== r.max).map(r => [r.id, r.amount])), settings: s.settings,
   });
 }
