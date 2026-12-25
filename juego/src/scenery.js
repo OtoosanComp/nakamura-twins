@@ -1,6 +1,6 @@
 // Adornos del bosque: no estorban ni se recogen. Se calculan una vez a partir del mapa.
 import { MAP, HOME } from './config.js';
-import { hash, noise, waterAt, trailDistance, fordAt, RIVER, LANDMARKS, resourcesNear } from './world.js';
+import { hash, noise, woods, waterAt, trailDistance, fordAt, RIVERS, LANDMARKS, resourcesNear } from './world.js';
 
 // flat: se pinta en el suelo. tall: puede tapar a un personaje. edge: bosque impenetrable alrededor del mapa.
 export function makeScenery(s) {
@@ -10,18 +10,18 @@ export function makeScenery(s) {
     if (u > 0.3 || waterAt(x, y).edge < 0.7 || LANDMARKS.some(l => Math.hypot(l.x - x, l.y - y) < 2.6)) continue;
     let busy = false; for (const r of resourcesNear(s, x, y, 1)) if (Math.hypot(r.x - x, r.y - y) < 0.75) { busy = true; break; }
     if (busy) continue;
-    const forest = noise(x / 11, y / 11, 3), trail = trailDistance(x, y); if (trail < 1.3) continue;
+    const forest = woods(x, y), trail = trailDistance(x, y); if (trail < 1.3) continue;
     if (u < 0.1) flat.push({ x, y, name: ['grass0', 'grass2'][v < 0.5 ? 0 : 1], size: 0.5 + v * 0.3, alpha: 0.8 });
     else if (forest < 0.45 && u < 0.2) flat.push({ x, y, name: 'flower' + Math.floor(noise(x / 5, y / 5, 9) * 3.99), size: 0.8 + v * 0.3 });
     else if (forest > 0.5 && u < 0.14) flat.push({ x, y, name: 'shroom' + Math.floor(v * 3), size: 0.9 });
     else if (forest > 0.4 && u < 0.24 && trail > 1.8 && Math.hypot(x - HOME.x, y - HOME.y) > 6) tall.push({ x, y, name: v < 0.6 ? 'fern' : 'leaf' });
   }
-  RIVER.forEach((p, i) => { // orillas: piedras y juncos
-    const q = RIVER[i + 1]; if (!q || p.x > MAP + 6) return;
+  for (const line of RIVERS) line.forEach((p, i) => { // orillas: piedras y juncos
+    const q = line[i + 1]; if (!q || p.x > MAP + 6 || p.y > MAP + 6) return;
     const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
     for (const k of [-1, 1]) {
       const r = hash(i, k, 30), off = p.w + 0.1 + hash(i, k, 31) * 0.35, x = p.x - (q.y - p.y) / l * off * k, y = p.y + (q.x - p.x) / l * off * k;
-      if (i < 3 || fordAt(x, y) || waterAt(x, y).edge < 0) continue;
+      if ((i < 3 && !line.round) || fordAt(x, y) || waterAt(x, y).edge < 0) continue;
       if (r < 0.4) flat.push({ x, y, name: ['rock2', 'rock0', 'step1'][Math.floor(r * 7.4)], size: 0.45 + hash(i, k, 32) * 0.35 }); else if (r < 0.62) tall.push({ x, y, name: 'reeds', size: 0.8 + r * 0.3 });
     }
   });

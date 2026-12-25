@@ -1,8 +1,10 @@
 // Valores de equilibrio y rendimiento. Todo lo ajustable vive aquí.
-export const VERSION = 4;
-export const MAP = 96;           // tamaño del mapa en losetas
+export const VERSION = 4;       // del guardado
+export const GAME = '0.12';     // del juego
+export let MAP = 96;             // tamaño del mapa en losetas. Cada partida tiene el suyo: lo cambia useWorld, en world.js
 export const CLEARING = 8;       // radio del claro inicial
-export const HOME = { x: 48, y: 48 }; // el claro donde empieza la familia
+export let HOME = { x: 48, y: 48 }; // el claro donde empieza la familia
+export const setGround = (size, home) => { MAP = size; HOME = home; };
 export const HW = 30, HH = 15;   // media loseta en píxeles (isométrico 2:1)
 export const MAX_CHILDREN = 7;
 export const MAX_MEMORIES = 20;

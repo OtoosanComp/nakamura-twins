@@ -1,9 +1,11 @@
 // Geometría del mundo: río, senderos, recursos, obstáculos, movimiento y rutas. Sin nada de pantalla.
-import { MAP, HOME, CLEARING, HW, HH, SOLID, SPAN, BUILDS, BODY, FORD_HALF, AMOUNT } from './config.js';
+import { MAP, HOME, CLEARING, HW, HH, SOLID, SPAN, BUILDS, BODY, FORD_HALF, AMOUNT, setGround } from './config.js';
+import { CLASSIC, classicLand, randomLand, nearestOn } from './land.js';
 
-// Azar repetible: el mismo bosque en todas las partidas, así el guardado solo anota lo que cambió.
+// Azar repetible: con la misma semilla sale el mismo bosque, así el guardado solo anota lo que cambió.
+let SEED = 0; // la del terreno en uso
 export function hash(x, y, k = 0) {
-  let n = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(k + 11, 1274126177);
+  let n = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(k + 11, 1274126177) ^ SEED;
   n = Math.imul(n ^ (n >>> 13), 1103515245); n = Math.imul(n ^ (n >>> 15), 2654435761); return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 export function noise(x, y, k) {
@@ -12,75 +14,40 @@ export function noise(x, y, k) {
   return top * (1 - v) + low * v;
 }
 
-// Curva suave por una lista de puntos [x, y, ancho].
-function curve(points, steps) {
-  const out = [], at = i => points[Math.max(0, Math.min(points.length - 1, i))];
-  for (let i = 0; i < points.length - 1; i++) for (let n = 0; n < steps; n++) {
-    const t = n / steps, [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    const f = k => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t);
-    out.push({ x: f(0), y: f(1), w: b[2] + (c[2] - b[2]) * t });
-  }
-  const e = at(points.length - 1); out.push({ x: e[0], y: e[1], w: e[2] });
-  return out;
-}
-
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-// Punto más cercano de una línea quebrada; w es el ancho ahí.
-function nearestOn(line, x, y) {
-  let best = { x: 0, y: 0, d: Infinity, w: 0, i: 0 };
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1], b = line[i], vx = b.x - a.x, vy = b.y - a.y;
-    const k = Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / (vx * vx + vy * vy || 1)));
-    const px = a.x + vx * k, py = a.y + vy * k, d = Math.hypot(x - px, y - py);
-    if (d < best.d) best = { x: px, y: py, d, w: a.w + (b.w - a.w) * k, i };
-  }
-  return best;
+// ---------- El terreno en uso ----------
+// Solo hay uno a la vez: el de la partida abierta. La forma (río, lagos, vados, senderos y lugares) la decide land.js.
+export let WORLD = null, RIVERS = [], FORDS = [], TRAILS = [], TRAIL_MAP = { knots: [], runs: [] }, LANDMARKS = [], SIGHTS = [], LAKES = [];
+let ROUND = false, oldTrails = []; // ROUND: la orilla envuelve círculos, y no solo mide a los lados; así un lago ancho queda redondo
+let nearWater = null, nearPath = null, nearOld = null, trailGrid = null, waterAround = null;
+let N = 0, COLS = 0; // N: cuadrícula de rutas, de media loseta. COLS: zonas de CELL losetas por lado
+let forestCache = null, waterGrid = null, dryGrid = null; // el bosque se calcula una vez; cada partida recibe su copia. dryGrid: celdas a más de 1 cuadro del agua, donde no hace falta medirla
+export function useWorld({ seed, size }) {
+  if (WORLD && WORLD.seed === seed && WORLD.size === size) return WORLD;
+  SEED = Math.imul(seed, 0x9e3779b1); const land = seed ? randomLand(seed, size) : classicLand();
+  WORLD = { seed, size }; ({ RIVERS, FORDS, TRAIL_MAP, TRAILS, LANDMARKS, SIGHTS, LAKES } = land); ROUND = !!seed; oldTrails = land.oldTrails || [];
+  setGround(size, land.home); N = MAP * 2; COLS = Math.ceil(MAP / CELL); forestCache = waterGrid = dryGrid = null; pathCost = new Float32Array(N * N); from = new Int32Array(N * N); seen = new Uint32Array(N * N); closed = new Uint32Array(N * N); search = 0;
+  nearWater = tilesAlong(RIVERS, 2.6); nearOld = tilesAlong(oldTrails, 2.6); nearPath = new Uint8Array(MAP * MAP); trailGrid = new Uint8Array(MAP * MAP); waterAround = ROUND ? streamsByTile() : null;
+  const along = ([a, b], m, fn) => { for (let y = Math.max(0, Math.floor(a.y - m)); y < Math.min(MAP, b.y + m); y++) for (let x = Math.max(0, Math.floor(a.x - m)); x < Math.min(MAP, b.x + m); x++) fn(x, y); };
+  for (const l of TRAILS) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i]; along([{ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) }, { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) }], 4, (x, y) => { nearPath[y * MAP + x] = 1; }); }
+  for (const run of TRAIL_MAP.runs) along(run, 1, (x, y) => { if (trailDistance(x + 0.5, y + 0.5) < 0.9) trailGrid[y * MAP + x] = 1; });
+  return WORLD;
 }
 
-// ---------- Río, vados, senderos y lugares ----------
-export const LANDMARKS = [
-  { type: 'waterfall', name: 'La cascada', x: 18.5, y: 24, visit: { x: 22, y: 20.8 } },
-  { type: 'giant', name: 'El Gran Roble', x: 81, y: 20, visit: { x: 79, y: 22 } },
-];
-export const RIVER = curve([[19.4, 24, 1.5], [24, 24.6, 1.2], [29, 31, 1], [33, 42, 1.1], [37, 54, 1], [48, 61, 1.5], [60, 60.5, 1], [70, 64, 1.1], [80, 77, 3.4], [88, 84, 1.4], [108, 98, 1.6]], 12);
-export const nearestRiver = (x, y) => { const n = nearestOn(RIVER, x, y); n.edge = n.d - n.w; return n; }; // edge: distancia a la orilla
-
-export const FORDS = [[34.5, 47], [54, 61], [73, 67]].map(([x, y]) => {
-  const n = nearestRiver(x, y), a = RIVER[n.i - 1], b = RIVER[n.i], l = Math.hypot(b.x - a.x, b.y - a.y), r = (n.w + 1) / l, dx = (b.y - a.y) * r, dy = (a.x - b.x) * r;
-  return { x: n.x, y: n.y, line: [{ x: n.x + dx, y: n.y + dy }, { x: n.x - dx, y: n.y - dy }] }; // line[0] es la orilla del campamento
-});
-// Senderos rectos de dos losetas de ancho, sobre la cuadrícula. Llegan a los vados y a todos los lugares, y dejan libre el claro para construir.
-export const TRAILS = [
-  [[42, 47], [37, 47]], [[32, 47], [22, 47], [22, 60], [14, 60]],
-  [[54, 54], [54, 58.5]], [[54, 63.5], [54, 74], [44, 74], [44, 86]],
-  [[46, 41], [46, 31], [34, 31], [34, 21], [24, 21]],
-  [[56, 45], [68, 45], [68, 33], [79, 33], [79, 24]],
-  [[68, 45], [68, 54], [76, 54], [76, 64.5]], [[76, 54], [84, 54], [84, 70]],
-  [[70, 70], [70, 74], [54, 74]], [[70, 74], [70, 86]],
-].map(l => l.map(([x, y]) => ({ x, y, w: 0 })));
-// Piezas de los senderos: cada esquina o cruce según sus ramas (arriba, derecha, abajo, izquierda) y los tramos rectos entre ellas.
-export const TRAIL_MAP = (() => {
-  const arms = new Map(), at = p => { const k = p.x + ',' + p.y; if (!arms.has(k)) arms.set(k, { ...p, on: [false, false, false, false] }); return arms.get(k); };
-  for (const l of TRAILS) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i], side = a.x === b.x ? (b.y > a.y ? 2 : 0) : b.x > a.x ? 1 : 3; at(a).on[side] = at(b).on[(side + 2) % 4] = true; }
-  const knots = [...arms.values()], runs = [];
-  for (const l of TRAILS) for (let i = 1; i < l.length; i++) { // un cruce a media recta la parte en dos
-    const a = l[i - 1], b = l[i], along = k => (a.x === b.x ? k.x === a.x && (k.y - a.y) * (k.y - b.y) < 0 : k.y === a.y && (k.x - a.x) * (k.x - b.x) < 0), mid = knots.filter(along);
-    for (const k of mid) { if (a.x === b.x) k.on[0] = k.on[2] = true; else k.on[1] = k.on[3] = true; }
-    const stops = [at(a), ...mid, at(b)].sort((p, q) => p.x - q.x || p.y - q.y); for (let n = 1; n < stops.length; n++) runs.push([stops[n - 1], stops[n]]);
-  }
-  return { knots, runs };
-})();
-export const SIGHTS = [...LANDMARKS.map(l => ({ name: l.name, ...l.visit })), { name: 'El lago', x: 84, y: 71.5 }, { name: 'El vado', ...FORDS[1].line[0] }];
-
-// Por dónde iban los senderos hasta la 0.8: ahí sigue sin haber árboles, para que en las partidas guardadas no aparezca ninguno donde ya construiste.
-const OLD_TRAILS = [
-  [[48, 48], [51, 54], [53.67, 58.75], [54.33, 63.21], [56, 70], [49, 80], [38, 86]], [[48, 48], [42, 48], [36.29, 46.6], [32.27, 47.5], [24, 54], [15, 66]],
-  [[48, 48], [43, 40], [35, 28], [27, 21], [22, 20.5]], [[48, 48], [57, 45], [68, 37], [76, 27], [79, 22.5]], [[57, 45], [67, 52], [70.67, 68.78], [75.03, 65.45], [68, 80]],
-].map(t => curve(t.map(p => [...p, 0]), 8));
+// Como nearestOn, pero gana la orilla más cercana, contando que el ancho cambia a lo largo del tramo.
+function nearestBank(best, line, i, x, y) {
+  const a = line[i - 1], b = line[i], vx = b.x - a.x, vy = b.y - a.y, l = Math.sqrt(vx * vx + vy * vy) || 1, m = (b.w - a.w) / l, u = ((x - a.x) * vx + (y - a.y) * vy) / l, h = Math.abs((x - a.x) * vy - (y - a.y) * vx) / l;
+  const k = Math.max(0, Math.min(1, (u + h * m / Math.sqrt(Math.max(0.05, 1 - m * m))) / l)), px = a.x + vx * k, py = a.y + vy * k, w = a.w + (b.w - a.w) * k, dx = x - px, dy = y - py, d = Math.sqrt(dx * dx + dy * dy);
+  if (d - w < best.edge) { best.x = px; best.y = py; best.d = d; best.w = w; best.i = i; best.edge = d - w; best.line = line; }
+}
+export function nearestRiver(x, y) { // edge: distancia a la orilla, negativa adentro del agua
+  if (!ROUND) { const n = nearestOn(RIVERS[0], x, y); n.edge = n.d - n.w; n.line = RIVERS[0]; return n; }
+  const best = { x: 0, y: 0, d: Infinity, w: 0, i: 0, edge: Infinity, line: null }; for (const line of RIVERS) for (let i = 1; i < line.length; i++) nearestBank(best, line, i, x, y); return best;
+}
 
 // Losetas cercanas al agua y a los senderos: evita medir contra todo el río en cada paso.
-const inMap = (x, y) => x >= 0 && y >= 0 && x < MAP && y < MAP;
+const inMap = (x, y) => x >= 0 && y >= 0 && x < MAP && y < MAP, FAR = { edge: 9 };
 function tilesAlong(lines, reach) {
   const grid = new Uint8Array(MAP * MAP);
   for (const l of lines) for (const p of l) {
@@ -89,18 +56,25 @@ function tilesAlong(lines, reach) {
   }
   return grid;
 }
-const nearWater = tilesAlong([RIVER], 2.6), nearOld = tilesAlong(OLD_TRAILS, 2.6), FAR = { edge: 9 };
-export const waterAt = (x, y) => (inMap(x, y) && !nearWater[Math.floor(y) * MAP + Math.floor(x)] ? FAR : nearestRiver(x, y));
-const oldTrail = (x, y) => (inMap(x, y) && nearOld[Math.floor(y) * MAP + Math.floor(x)] ? Math.min(...OLD_TRAILS.map(t => nearestOn(t, x, y).d)) : 9);
-export const trailDistance = (x, y) => Math.min(...TRAILS.map(t => nearestOn(t, x, y).d)); // al centro del sendero, que mide 1 a cada lado
-const trailGrid = new Uint8Array(MAP * MAP); // losetas que son sendero
-for (const [a, b] of TRAIL_MAP.runs) for (let y = Math.floor(a.y - 1); y < b.y + 1; y++) for (let x = Math.floor(a.x - 1); x < b.x + 1; x++) if (trailDistance(x + 0.5, y + 0.5) < 0.9) trailGrid[y * MAP + x] = 1;
+// Qué tramos de agua le tocan a cada loseta. En un terreno grande hay cientos y solo importan los de al lado.
+function streamsByTile() {
+  const all = []; for (const line of RIVERS) for (let i = 1; i < line.length; i++) all.push([line, i]);
+  const visit = fn => all.forEach(([line, i], n) => { const a = line[i - 1], b = line[i], r = Math.max(a.w, b.w) + 3.2, lo = (u, v) => Math.max(0, Math.floor(Math.min(u, v) - r)), hi = (u, v) => Math.min(MAP - 1, Math.floor(Math.max(u, v) + r)); for (let y = lo(a.y, b.y); y <= hi(a.y, b.y); y++) for (let x = lo(a.x, b.x); x <= hi(a.x, b.x); x++) if (nearWater[y * MAP + x]) fn(y * MAP + x, n); });
+  const start = new Uint32Array(MAP * MAP + 1); visit(k => { start[k + 1]++; }); for (let k = 0; k < MAP * MAP; k++) start[k + 1] += start[k];
+  const fill = start.slice(), list = new Uint16Array(start[MAP * MAP]); visit((k, n) => { list[fill[k]++] = n; }); return { all, start, list };
+}
+export function waterAt(x, y) {
+  if (!inMap(x, y)) return nearestRiver(x, y); const k = Math.floor(y) * MAP + Math.floor(x); if (!nearWater[k]) return FAR; if (!ROUND) return nearestRiver(x, y);
+  const { all, start, list } = waterAround, best = { x: 0, y: 0, d: Infinity, w: 0, i: 0, edge: 9, line: null }; for (let n = start[k]; n < start[k + 1]; n++) nearestBank(best, all[list[n]][0], all[list[n]][1], x, y); return best;
+}
+const oldTrail = (x, y) => (inMap(x, y) && nearOld[Math.floor(y) * MAP + Math.floor(x)] ? Math.min(...oldTrails.map(t => nearestOn(t, x, y).d)) : 9);
+export const trailDistance = (x, y) => (inMap(x, y) && nearPath[Math.floor(y) * MAP + Math.floor(x)] ? TRAILS.reduce((d, t) => Math.min(d, nearestOn(t, x, y).d), 9) : 9); // al centro del sendero, que mide 1 a cada lado. 9: lejos
 export const onTrail = (x, y) => inMap(x, y) && trailGrid[Math.floor(y) * MAP + Math.floor(x)] === 1;
-export const fordAt = (x, y) => FORDS.find(f => nearestOn(f.line, x, y).d < FORD_HALF);
+export const fordAt = (x, y) => FORDS.find(f => Math.abs(f.x - x) < 9 && Math.abs(f.y - y) < 9 && nearestOn(f.line, x, y).d < FORD_HALF);
+// Qué tan tupido es el bosque ahí, de 0 a 1. En los terrenos grandes hay además praderas y espesuras amplias.
+export const woods = (x, y) => (ROUND ? noise(x / 11, y / 11, 3) + (noise(x / 40, y / 40, 13) - 0.5) * 0.5 : noise(x / 11, y / 11, 3));
 
 // ---------- Recursos ----------
-const N = MAP * 2; // cuadrícula de rutas, de media loseta
-let forestCache = null; // el bosque se calcula una vez; cada partida recibe su copia
 export const seedResources = () => (forestCache ||= growForest()).map(r => ({ ...r }));
 function growForest() {
   const out = [], cell = 1.5;
@@ -108,14 +82,16 @@ function growForest() {
     const x = (i + 0.5 + (hash(i, j, 1) - 0.5) * 0.6) * cell, y = (j + 0.5 + (hash(i, j, 2) - 0.5) * 0.6) * cell;
     const home = Math.hypot(x - HOME.x, y - HOME.y);
     if (home < 3.5 || waterAt(x, y).edge < 1 || LANDMARKS.some(l => Math.hypot(l.x - x, l.y - y) < SOLID[l.type] + 1.6)) continue;
+    if (ROUND && FORDS.some(f => f.line.some(p => Math.hypot(p.x - x, p.y - y) < 1.8))) continue; // las llegadas a los vados, libres
     if (oldTrail(x, y) < 1.15 || SIGHTS.some(v => Math.hypot(v.x - x, v.y - y) < 1.5)) continue;
-    const forest = noise(x / 11, y / 11, 3), rocky = noise(x / 9, y / 9, 4), open = home < CLEARING;
+    const forest = woods(x, y), rocky = noise(x / 9, y / 9, 4), open = home < CLEARING;
     const p = { // probabilidad de cada cosa en esta celda
       tree: open ? 0.06 : forest > 0.42 ? Math.min(0.62, 0.16 + (forest - 0.42) * 1.5) : 0.04,
       stone: rocky > 0.62 ? 0.14 : open ? 0.06 : 0.03, boulder: rocky > 0.7 && !open ? 0.07 : 0, log: forest > 0.4 ? 0.035 : 0.01,
       berry: open ? 0.09 : 0.045, grass: open ? 0.13 : forest < 0.42 ? 0.13 : 0.03,
     };
     if (FORDS.some(f => { const a = toScreen(x - f.x, y - f.y); return Math.abs(a.x) < 95 && a.y > 0 && a.y < 190; })) p.tree = 0; // que ningún árbol tape el vado
+    if (ROUND && LAKES.some(l => { const v = SIGHTS.find(o => o.name === l.name); return Math.hypot(v.x - x, v.y - y) < 5.5; })) p.tree = 0; // orilla despejada para entrar a nadar
     let u = hash(i, j, 5), type = null;
     for (const k in p) if ((u -= p[k]) < 0) { type = k; break; }
     if (!type) continue;
@@ -132,16 +108,19 @@ function openPockets(list) {
     const nav = navOf({ resources: list, structures: [] }), seen = nav.slice(), queue = [Math.floor(HOME.y * 2) * N + Math.floor(HOME.x * 2)];
     seen[queue[0]] = 1;
     while (queue.length) { const k = queue.pop(); for (const d of [1, -1, N, -N]) if (!seen[k + d]) { seen[k + d] = 1; queue.push(k + d); } }
-    const pockets = []; seen.forEach((v, k) => { if (!v) pockets.push({ x: (k % N + 0.5) / 2, y: (Math.floor(k / N) + 0.5) / 2 }); });
-    if (!pockets.length) break;
-    list = list.filter(r => !radiusOf(r) || !pockets.some(p => Math.hypot(p.x - r.x, p.y - r.y) < radiusOf(r) + 0.7));
+    let pockets = 0; seen.forEach(v => { if (!v) pockets++; }); if (!pockets) break;
+    list = list.filter(r => { // cerca de un hueco: se quita
+      const m = radiusOf(r) + 0.7; if (!radiusOf(r)) return true;
+      for (let j = Math.max(0, Math.floor((r.y - m) * 2)); j <= Math.min(N - 1, (r.y + m) * 2); j++) for (let i = Math.max(0, Math.floor((r.x - m) * 2)); i <= Math.min(N - 1, (r.x + m) * 2); i++) if (!seen[j * N + i] && Math.hypot((i + 0.5) / 2 - r.x, (j + 0.5) / 2 - r.y) < m) return false;
+      return true;
+    });
   }
   return list;
 }
 
 // Índice espacial: solo se revisan los recursos cercanos, no los del mapa entero.
 export const CELL = 4;
-const COLS = Math.ceil(MAP / CELL), INDEX = new WeakMap();
+const INDEX = new WeakMap();
 function indexOf(s) {
   let ix = INDEX.get(s.resources);
   if (!ix) {
@@ -241,7 +220,6 @@ export function freeSpot(s, x, y, r = BODY, avoid = []) {
 }
 
 // ---------- Rutas (A* sobre una cuadrícula de media loseta) ----------
-let waterGrid = null, dryGrid = null; // dryGrid: celdas a más de 1 cuadro del agua, donde no hace falta medirla
 const isDry = (x, y) => !!dryGrid && dryGrid[Math.floor(y * 2) * N + Math.floor(x * 2)] === 1;
 function stamp(nav, o, r, delta) {
   const reach = r + BODY, far = reach + (SPAN[o.type] || 0), lo = v => Math.max(0, Math.floor((v - far) * 2)), hi = v => Math.min(N - 1, Math.ceil((v + far) * 2));
@@ -276,8 +254,7 @@ export function clearLine(nav, a, b, stop = 0) {
   return true;
 }
 
-const pathCost = new Float32Array(N * N), from = new Int32Array(N * N), seen = new Uint32Array(N * N), closed = new Uint32Array(N * N);
-let search = 0;
+let pathCost, from, seen, closed, search = 0;
 const heapK = [], heapV = [];
 function heapPush(k, v) {
   let i = heapK.length; heapK.push(k); heapV.push(v);
@@ -295,10 +272,10 @@ function heapPop() {
 }
 function astar(s, nav, a, b, reach) {
   const gx = b.x * 2 - 0.5, gy = b.y * 2 - 0.5, stop = Math.max(0.75, reach * 2 - 0.3); // en celdas
-  const start = Math.floor(a.y * 2) * N + Math.floor(a.x * 2);
+  const start = Math.floor(a.y * 2) * N + Math.floor(a.x * 2), limit = 12000 + 16 * dist(a, b) ** 2; // de cerca se rinde pronto; de lejos, quizá haya que rodear el río
   const left = (i, j) => Math.max(0, Math.hypot(i - gx, j - gy) - stop);
   search++; heapK.length = heapV.length = 0; pathCost[start] = 0; seen[start] = search; from[start] = -1; heapPush(0, start);
-  for (let steps = 0; heapK.length && steps < 12000; steps++) {
+  for (let steps = 0; heapK.length && steps < limit; steps++) {
     const cur = heapPop(); if (closed[cur] === search) continue; closed[cur] = search;
     const ci = cur % N, cj = (cur - ci) / N;
     if (left(ci, cj) === 0 && !walled(s, { x: (ci + 0.5) / 2, y: (cj + 0.5) / 2 }, b)) { const path = []; for (let k = cur; k !== -1; k = from[k]) path.push({ x: (k % N + 0.5) / 2, y: (Math.floor(k / N) + 0.5) / 2 }); return path.reverse(); }
@@ -342,3 +319,5 @@ export function screenToWorldDir(sx, sy) {
   const x = sx / HW + sy / HH, y = sy / HH - sx / HW, l = Math.hypot(x, y);
   return { x: x / l, y: y / l, m };
 }
+
+useWorld(CLASSIC);

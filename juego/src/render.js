@@ -4,7 +4,7 @@ import { MAP, HOME, HW, HH, CLEARING, ITEM_NAMES, BUILDS, BEASTS } from './confi
 import { ATLAS } from './atlas.js';
 import { CAST, CAST_DENSITY } from './cast.js';
 import { KIT, WALL_TALL } from './kit.js';
-import { RIVER, FORDS, TRAIL_MAP, LANDMARKS, CELL, hash, noise, resourcesNear, toScreen, digest, alongX, nearestRiver } from './world.js';
+import { WORLD, RIVERS, FORDS, TRAIL_MAP, LANDMARKS, LAKES, CELL, hash, woods, noise, resourcesNear, toScreen, digest, alongX, nearestRiver } from './world.js';
 import { makeScenery } from './scenery.js';
 import { createPlan } from './plan.js';
 import { activity, FLOAT } from './sim.js';
@@ -105,12 +105,22 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   // ---------- Suelo ----------
   const tint = color => sprite('tint' + color, 128, 128, 64, 64, g => { const f = g.createRadialGradient(0, 0, 0, 0, 0, 64); f.addColorStop(0, color); f.addColorStop(1, color + '00'); g.fillStyle = f; g.fillRect(-64, -64, 128, 128); });
   const line = pts => { const p = new Path2D(); pts.forEach((q, i) => (i ? p.lineTo(q.x, q.y) : p.moveTo(q.x, q.y))); return p; };
-  function riverPath(grow) { // contorno del río con ancho variable
-    const a = [], b = [];
-    RIVER.forEach((p, i) => { const q = RIVER[i + 1] || p, o = RIVER[i - 1] || p, l = Math.hypot(q.x - o.x, q.y - o.y) || 1, w = Math.max(0.05, p.w + grow + (hash(i, 0, 50) - 0.5) * 0.12), nx = -(q.y - o.y) / l * w, ny = (q.x - o.x) / l * w; a.push({ x: p.x + nx, y: p.y + ny }); b.push({ x: p.x - nx, y: p.y - ny }); });
-    const p = line([...a, ...b.reverse()]); p.closePath(); return p;
+  function riverPath(grow) { // contorno del agua con ancho variable, a `grow` losetas de la orilla
+    const all = new Path2D(), arc = (c, p, q) => { const w = Math.hypot(p.x - c.x, p.y - c.y), t = Math.atan2(p.y - c.y, p.x - c.x), sweep = (t - Math.atan2(q.y - c.y, q.x - c.x) + 12.566) % 6.283; return [1, 2, 3, 4, 5, 6, 7].map(n => ({ x: c.x + Math.cos(t - sweep * n / 8) * w, y: c.y + Math.sin(t - sweep * n / 8) * w })); };
+    for (const river of RIVERS) {
+      let a = [], b = [], first = 0; const last = river.length - 1; // a y b: las dos orillas
+      const close = end => { if (a.length > 1) { const p = line([...a, ...(river.round && end === last ? arc(river[last], a[a.length - 1], b[b.length - 1]) : []), ...[...b].reverse(), ...(river.round && first === 0 ? arc(river[0], b[0], a[0]) : [])]); p.closePath(); all.addPath(p); } a = []; b = []; };
+      river.forEach((p, i) => {
+        const q = river[i + 1] || p, o = river[i - 1] || p, l = Math.hypot(q.x - o.x, q.y - o.y) || 1, full = p.w + grow + (hash(i, 0, 50) - 0.5) * 0.12, w = Math.max(0.05, full); if (WORLD.seed && full < 0.05) { close(i - 1); first = i + 1; return; } // lo hondo solo existe donde el agua es ancha
+        const tx = (q.x - o.x) / l, ty = (q.y - o.y) / l, m = WORLD.seed ? Math.max(-0.9, Math.min(0.9, (q.w - o.w) / l)) : 0, k = Math.sqrt(1 - m * m) * w, sx = -tx * m * w, sy = -ty * m * w;
+        a.push({ x: p.x - ty * k + sx, y: p.y + tx * k + sy }); b.push({ x: p.x + ty * k + sx, y: p.y - tx * k + sy });
+      });
+      close(last);
+    }
+    return all;
   }
-  const water = [[0.42, '#7b7446'], [0.16, '#5a5233'], [0, '#86aca0'], [-0.1, '#5b8f89'], [-0.32, '#4b7f7c'], [-0.75, '#427271']].map(([w, c]) => [riverPath(w), c]);
+  const DEPTHS = [[0.42, '#7b7446'], [0.16, '#5a5233'], [0, '#86aca0'], [-0.1, '#5b8f89'], [-0.32, '#4b7f7c'], [-0.75, '#427271']], DEEPER = [[-1.7, '#3f6d6d'], [-2.7, '#3c6969'], [-3.8, '#396566'], [-5, '#366162'], [-6.4, '#335d5f']]; // los lagos grandes tienen partes más hondas
+  let water = null;
   const iso = (g, k, ox, oy) => g.setTransform(k * HW, k * HH, -k * HW, k * HH, ox, oy);
 
   function paintChunk(ci, cj) {
@@ -132,13 +142,13 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     const dab = (color, x, y, w, h, a, to = l) => { to.globalAlpha = a; to.drawImage(tint(color).c, x - w / 2, y - h / 2, w, h); };
     for (let y = Math.floor(Y / 26) - 3; y * 26 < Y + tall + 60; y++) for (let x = Math.floor(X / 44) - 3; x * 44 < X + w + 90; x++) {
       const px = (x + hash(x, y, 60)) * 44, py = (y + hash(x, y, 61)) * 26, wx = (px / HW + py / HH) / 2, wy = (py / HH - px / HW) / 2;
-      const f = noise(wx / 11, wy / 11, 3), v = hash(x, y, 62), out = Math.max(-wx, -wy, wx - MAP, wy - MAP);
+      const f = woods(wx, wy), v = hash(x, y, 62), out = Math.max(-wx, -wy, wx - MAP, wy - MAP);
       if (out > 1) { dab('#26351f', px, py, 190, 110, Math.min(1, out / 7)); continue; }
       dab(f > 0.5 ? (v < 0.5 ? '#567733' : '#5f8238') : v < 0.5 ? '#7b9e47' : '#739643', px, py, 110 + v * 70, 60 + v * 34, 0.42);
     }
     const h = toScreen(HOME.x, HOME.y); dab('#7fa24a', h.x, h.y, CLEARING * 85, CLEARING * 42, 0.5); px(); g.drawImage(lawn, X - edge, Y - edge, bw, bh); if (!plain) blades(g, near, X, Y, w, tall);
     trails(g, world, near); world(); g.lineCap = g.lineJoin = 'round';
-    if (RIVER.some(p => near(toScreen(p.x, p.y), 330))) for (const [p, color] of water) { g.fillStyle = color; g.fill(p); }
+    if (RIVERS.some(river => river.some(p => near(toScreen(p.x, p.y), 130 + p.w * 62)))) for (const [p, color] of water) { g.fillStyle = color; g.fill(p); }
     px();
     for (const f of FORDS) { const [a, b] = f.line, n = Math.round(Math.hypot(a.x - b.x, a.y - b.y) / 0.62); for (let i = 0; i <= n; i++) { const q = toScreen(a.x + (b.x - a.x) * i / n + (hash(i, 4, 64) - 0.5) * 0.3, a.y + (b.y - a.y) * i / n + (hash(i, 5, 64) - 0.5) * 0.3); if (near(q, 60)) { blob(g, '#2b4d4c66', q.x, q.y + 4, 22, 9); stampAt(g, piece('step' + (i % 3), 1.1), q); } } }
     if (!plain) for (const o of scenery.flat) { const q = o.q; if (near(q, 50)) { g.globalAlpha = o.alpha || 1; stampAt(g, piece(o.name, Math.round((o.size || 1) * 10) / 10), q); } }
@@ -149,7 +159,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (let j = Math.floor(Y / 21) - 1; j * 21 < Y + tall + 30; j++) for (let i = Math.floor(X / 38) - 1; i * 38 < X + w + 38; i++) {
       const u = hash(i, j, 90); if (u > 0.46) continue; const q = { x: (i + hash(i, j, 91)) * 38, y: (j + hash(i, j, 92)) * 21 }; if (!near(q, 40)) continue;
       const wx = (q.x / HW + q.y / HH) / 2, wy = (q.y / HH - q.x / HW) / 2, v = hash(i, j, 93); if (wx < 0 || wy < 0 || wx > MAP || wy > MAP) continue;
-      const wild = noise(wx / 11, wy / 11, 3), name = u < 0.012 ? 11 : u < 0.03 && wild > 0.45 ? 12 + Math.floor(v * 3) : wild > 0.52 && v < 0.35 ? 8 + (v < 0.17 ? 0 : 1) : u > 0.42 ? 10 : Math.floor(v * 8); g.globalAlpha = 0.9; stampAt(g, kit('tuft' + name), q);
+      const wild = woods(wx, wy), name = u < 0.012 ? 11 : u < 0.03 && wild > 0.45 ? 12 + Math.floor(v * 3) : wild > 0.52 && v < 0.35 ? 8 + (v < 0.17 ? 0 : 1) : u > 0.42 ? 10 : Math.floor(v * 8); g.globalAlpha = 0.9; stampAt(g, kit('tuft' + name), q);
     }
     g.globalAlpha = 1;
   }
@@ -234,14 +244,16 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   }
 
   // Adornos altos y recursos agrupados por zonas de 4x4 losetas.
+  let drawn = null; // el terreno que ya está pintado
   function prepare(s) {
+    if (drawn !== WORLD) { drawn = WORLD; chunks.clear(); cam.x = cam.y = null; known = null; tiles = new Map(); water = (WORLD.seed ? [...DEPTHS, ...DEEPER] : DEPTHS).map(([w, c]) => [riverPath(w), c]); fresh.forEach(fn => fn()); }
     scenery = makeScenery(s); for (const o of scenery.flat) o.q = toScreen(o.x, o.y);
     const map = zones = new Map();
     for (const o of scenery.tall) { const i = Math.floor(o.x / CELL), j = Math.floor(o.y / CELL), key = i * 1000 + j; if (!map.has(key)) map.set(key, []); map.get(key).push(o); }
     buckets = [];
     for (let j = -3; j < MAP / CELL + 3; j++) for (let i = -3; i < MAP / CELL + 3; i++) buckets.push({ i, j, q: toScreen((i + 0.5) * CELL, (j + 0.5) * CELL), tall: map.get(i * 1000 + j) || [] });
   }
-  let zones = new Map();
+  let zones = new Map(); const fresh = []; // qué más hay que olvidar al cambiar de terreno
   function lookOf(s, r) { // cerca del campamento no quedan tocones
     if (r.amount > 0) return r.look; if (r.amount < 0) return null; if (r.type === 'berry') return 'bush'; if (r.type !== 'tree') return null;
     let hide = stumps.get(r); if (hide === undefined) { hide = inCamp(s, r); stumps.set(r, hide); } return hide ? null : 'stump';
@@ -425,9 +437,9 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   // Brillos que bajan con la corriente y espuma de la cascada: lo único animado del paisaje.
   function ripples(ox, oy, time) {
     cx.lineWidth = 1.5; cx.strokeStyle = '#cfe3da'; cx.lineCap = 'round';
-    for (let i = 1; i < RIVER.length - 1; i++) {
-      const a = RIVER[i], b = RIVER[i + 1], q = toScreen(a.x, a.y); if (q.x + ox < -120 || q.x + ox > vw + 120 || q.y + oy < -80 || q.y + oy > vh + 80) continue;
-      for (let n = 0; n < 2; n++) {
+    for (const river of RIVERS) for (let i = 1; i < river.length - 1; i++) {
+      const a = river[i], b = river[i + 1], q = toScreen(a.x, a.y), m = 60 + a.w * 40; if (q.x + ox < -m || q.x + ox > vw + m || q.y + oy < -m || q.y + oy > vh + m) continue;
+      for (let n = 0; n < 2 + a.w / 3; n++) {
         const t = (time * 0.35 + hash(i, n, 70)) % 1, side = (hash(i, n, 71) - 0.5) * 1.3 * a.w, l = Math.hypot(b.x - a.x, b.y - a.y) || 1, dx = (b.x - a.x) / l, dy = (b.y - a.y) / l;
         const p = toScreen(a.x + dx * t * 0.8 - dy * side, a.y + dy * t * 0.8 + dx * side), e = toScreen(dx * 0.22, dy * 0.22);
         cx.globalAlpha = Math.sin(t * Math.PI) * 0.45; cx.beginPath(); cx.moveTo(p.x + ox - e.x, p.y + oy - e.y); cx.lineTo(p.x + ox + e.x, p.y + oy + e.y); cx.stroke();
@@ -480,7 +492,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     cam.up += ((chosen && W > H ? 40 : 0) - cam.up) * k; // con la tarjeta abierta, la vista sube para que se vea a quién atiendes
     const c0 = toScreen(cam.x, cam.y), ox = vw / 2 - c0.x, oy = vh * 0.5 + (22 - cam.up) / Z - c0.y; cam.ox = ox; cam.oy = oy;
     const at = o => { const q = toScreen(o.x, o.y); return { x: q.x + ox, y: q.y + oy }; };
-    if (!scenery) prepare(s);
+    if (!scenery || drawn !== WORLD) prepare(s);
     survey(s); touchable = [];
     cx.setTransform(scale, 0, 0, scale, 0, 0);
     ground(ox, oy); ripples(ox, oy, time);
@@ -559,7 +571,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const breath = c.moving || c.swing ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
       if (c.id === chosen) { cx.strokeStyle = '#d9c8ff'; cx.lineWidth = 2.5; cx.beginPath(); cx.ellipse(q.x, q.y, child ? 17 : 24, child ? 8 : 11, 0, 0, 7); cx.stroke(); }
       const [hx, hy] = HAND[child ? 'child' : c === p ? 'otoosan' : 'twin'], hand = c.carry && { x: q.x + (frame[0] === 'c' ? (g.flip ? -hx : hx) * grow : 0), y: q.y - hy * grow + 2 };
-      if (c.helper) { const h = at(c.helper); hand.x = (q.x + h.x) / 2; hand.y = (q.y + h.y) / 2 - 30; } // cargan entre dos
+      if (hand && c.helper) { const h = at(c.helper); hand.x = (q.x + h.x) / 2; hand.y = (q.y + h.y) / 2 - 30; } // cargan entre dos
       if (hand && g.view === 'b') carried(c.carry, hand.x, hand.y);
       const flip = o?.frame ? (c === p ? o.face.x - o.face.y < 0 : false) : g.flip;
       if (o) turned(sp, q.x, q.y - o.up, flip, flip ? -o.lean : o.lean, breath); else if (flip || breath !== 1) turned(sp, q.x, q.y, flip, 0, breath); else put(sp, q.x, q.y);
@@ -613,7 +625,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
 
   // Mapa general para la ventana del reloj.
   function drawMap(target, s) {
-    if (!scenery) prepare(s);
+    if (!scenery || drawn !== WORLD) prepare(s);
     const w = 720, g = target.getContext('2d'), k = w / (MAP * HW * 2), at = o => { const q = toScreen(o.x, o.y); return { x: q.x * k + w / 2, y: q.y * k }; };
     target.width = w; target.height = w / 2;
     iso(g, k, w / 2, 0); g.fillStyle = '#7c9f4a'; g.fillRect(0, 0, MAP, MAP); g.save(); g.beginPath(); g.rect(0, 0, MAP, MAP); g.clip();
@@ -633,7 +645,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     };
     for (const a of s.animals) if (BEASTS[a.kind].farm) { const q = at(a); blob(g, a.tame ? '#5d4c86' : '#17231ecc', q.x, q.y, 15); picture(g, a.kind + '1', q.x, q.y, 24); } // dónde andan los que puedes hacer tuyos
     const marks = LANDMARKS.map(l => mark(l, l.name, '#e6d9a8', 5));
-    marks.push(mark({ x: 80, y: 77 }, 'El lago', '#8fc4bf', 5), mark(campOf(s), s.structures.some(b => !b.plan) ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
+    marks.push(...LAKES.map(l => mark(l, l.name, '#8fc4bf', 5)), mark(campOf(s), s.structures.some(b => !b.plan) ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
     marks.reverse().forEach(name);
   }
 
@@ -652,8 +664,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const personAt = (sx, sy) => { const x = sx / Z, y = sy / Z, m = 6 / Z; return touchable.filter(t => t.c.id !== 'otoosan' && Math.abs(x - t.x) < t.w + m && y > t.y - t.h - m && y < t.y + 12).sort((a, b) => Math.abs(x - a.x) - Math.abs(x - b.x) || b.y - a.y)[0]?.c.id || null; };
   // Lo que usa la vista de construir.
   const plan = createPlan({
-    cx, piece, kit, lookOf, size: () => ({ W, H, D, Z }), person: look => person(look, 'f0'),
-    page: (s, x, y, n, q, list) => { if (!scenery) prepare(s); survey(s); return paintPage(x, y, n, q, list); },
+    cx, piece, kit, lookOf, fresh, size: () => ({ W, H, D, Z }), person: look => person(look, 'f0'),
+    page: (s, x, y, n, q, list) => { if (!scenery || drawn !== WORLD) prepare(s); survey(s); return paintPage(x, y, n, q, list); },
     floors: s => { const d = digest(s); return (d.floors ||= s.structures.filter(b => BUILDS[b.type].ground && !b.plan).sort((a, b) => a.x + a.y - b.x - b.y)); },
     art: b => { const name = lookFor(b), [, , w, h, ax, ay, k] = KIT[name] || ATLAS[name]; return [[KIT[name] ? kit(name) : piece(name)], { x: -ax * k, y: -ay * k, w: w * k, h: h * k }]; },
     tag: (text, x, y) => { const g = label(text, 15, true); cx.drawImage(g.c, x - g.ax, y - g.ay, g.w, g.h); },

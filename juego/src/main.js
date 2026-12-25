@@ -1,6 +1,8 @@
 // Arranque, controles, interfaz y bucle principal.
-import { RECIPES, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT } from './config.js';
-import { load, save, newState, normalize, serialize } from './state.js';
+import { GAME, RECIPES, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT } from './config.js';
+import { newWorld } from './land.js';
+import { phone, phoneStore, packSave, unpackSave, createProbe } from './phone.js';
+import { PAST, load, save, newState, normalize, serialize, moveAway, peek, past } from './state.js';
 import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, craft, canCraft, costText, births, mood, activity, isCritical, fallsAsleep } from './sim.js';
 import { gift, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, whyNotBoth, tooTired, names, childWhyNot, invite, decideScene, finishScene } from './bond.js';
 import { startDuo, duoWhyNot } from './duo.js';
@@ -17,20 +19,20 @@ import { createBuilder } from './builder.js';
 import { createSound, VOLUMES } from './sound.js';
 
 const $ = id => document.getElementById(id);
-const store = { // en algunos navegadores el solo hecho de tocar localStorage lanza un error
+const store = phoneStore || { // en algunos navegadores el solo hecho de tocar localStorage lanza un error
   getItem: k => window.localStorage.getItem(k), setItem: (k, v) => window.localStorage.setItem(k, v), removeItem: k => window.localStorage.removeItem(k),
 };
 let { state: s, status } = load(store);
 let canSave = status !== 'nostorage';
 applyOffline(s); stockAnimals(s);
 let view = null, builder = null, ready = false, time = 0; // view: el dibujo, y builder: el modo construir; se crean cuando ya cargaron las imágenes
-const sound = createSound({ state: () => s, heard: name => window.FTN?.heard?.push(name) });
+const probe = createProbe(), sound = createSound({ state: () => s, heard: name => window.FTN?.heard?.push(name) });
 
 // ---------- Pantalla ----------
 // Se juega en horizontal. Si el teléfono está en vertical, el juego se gira por dentro y basta con ladear el teléfono.
-let turned = false;
+let turned = false, upright = false; // upright: si la app ya puso el teléfono en vertical
 function layout() {
-  const w = window.innerWidth, h = window.innerHeight; turned = s.settings.view === 'wide' && h > w && matchMedia('(pointer: coarse)').matches;
+  if (phone && upright !== (s.settings.view === 'tall')) phone.girar(upright = !upright); const w = window.innerWidth, h = window.innerHeight; turned = !phone && s.settings.view === 'wide' && h > w && matchMedia('(pointer: coarse)').matches;
   const [W, H] = turned ? [h, w] : [w, h], g = $('game'); g.classList.toggle('turn', turned); g.style.width = W + 'px'; g.style.height = H + 'px';
   if (ready) { view.resize(s.settings.quality, W, H); if (builder.on) builder.redraw(); else view.draw(s, 0, time, chosen); }
 }
@@ -224,25 +226,61 @@ $('rename').onclick = () => askName(selected());
 $('clock').onclick = () => {
   modal('Mapa y metas', '', [], true); const c = document.createElement('canvas'), list = document.createElement('ul'); c.id = 'map'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Mapa del bosque');
   list.append(...GOALS.map(([id, name, , progress]) => { const li = document.createElement('li'), done = s.goals.includes(id); li.textContent = `${done ? '✅' : '⬜'} ${name}`; if (!done && progress) { const small = document.createElement('small'); small.textContent = progress(s); li.append(small); } li.classList.toggle('done', done); return li; }));
-  $('mb').append(c, list); view.drawMap(c, s);
+  $('mb').append(c, list); view.drawMap(c, s); $('mp').textContent = 'Toca el mapa para verlo en grande.'; c.onclick = () => { $('mp').textContent = $('mb').classList.toggle('big') ? 'Tócalo otra vez para ver las metas.' : 'Toca el mapa para verlo en grande.'; };
 };
 $('sleep').onclick = () => modal('Dormir', 'La familia descansa hasta las 08:00. Recuperan energía, pero despiertan con algo de hambre y sed.\nTambién puedes acercarte a la cama grande y tocar «Acostarse».', [
   { label: 'Dormir hasta mañana', fn: dream }]);
 function settings() {
   const o = s.settings, pick = (key, value, label) => ({ label, on: o[key] === value, fn: () => { o[key] = value; layout(); persist(); settings(); } }), louder = (key, name) => pick(key, (o[key] + 3) % 4, `${o[key] ? '🔊' : '🔇'} ${name}: ${VOLUMES[o[key]][0]}`); // cada toque baja un punto; de apagado pasa a alto
   modal('Ajustes', canSave ? 'Si el teléfono se calienta, usa 30 FPS y calidad baja.' : 'Este navegador no permite guardar: la partida se perderá al cerrar.', [
+    { label: '🗺️ Terreno nuevo', fn: landMenu }, { label: '📦 Llevar o traer la partida', fn: () => carryMenu() }, { label: '🌡️ Informe de prueba', fn: reportMenu }, { label: '💾 Guardar ahora', fn: () => persist(true) },
     louder('sfx', 'Efectos'), louder('amb', 'Bosque'), louder('mus', 'Música'), louder('voz', 'Voces'), pick('talk', !o.talk, o.talk ? '💬 Dicen frases y «nya»' : '💬 Solo «nya» y palabras'),
     pick('view', 'wide', '📱 Horizontal'), pick('view', 'tall', '📱 Vertical'),
     pick('fps', 30, '30 FPS (fresco)'), pick('fps', 60, '60 FPS (fluido)'),
     pick('quality', 1, 'Calidad baja'), pick('quality', 1.5, 'Calidad media'), pick('quality', 2, 'Calidad alta'),
     pick('visibleChildren', 3, 'Mostrar 3 hijas'), pick('visibleChildren', 5, 'Mostrar 5 hijas'), pick('visibleChildren', 7, 'Mostrar 7 hijas'),
     pick('meter', !o.meter, o.meter ? 'Ocultar medidor' : 'Mostrar medidor'),
-    ...(document.fullscreenEnabled ? [{ label: document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa', fn: wholeScreen }] : []),
-    { label: 'Guardar ahora', fn: () => persist(true) },
-    { label: 'Nueva partida', fn: () => modal('¿Empezar de cero?', 'Se borrará la partida actual. No se puede deshacer.', [{ label: 'Borrar y empezar', fn: () => {
-      const keep = s.settings; s = newState(); s.settings = keep; chosen = null; navOf(s); stockAnimals(s); view.recenter(); persist(); persist(); toast('Nueva partida.'); // dos veces: también renueva el respaldo
-    } }]) },
+    ...(document.fullscreenEnabled && !phone ? [{ label: document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa', fn: wholeScreen }] : []),
   ]);
+}
+
+// ---------- Cambiar de partida ----------
+// Abre otra partida. La de ahora queda guardada aparte, por si quieres volver.
+function swapGame(text, make, hello) {
+  const keep = s.settings, before = serialize(s); let ok = true;
+  blackout(text, () => {
+    let next = null; try { next = make(); } catch { /* se queda en la de antes */ } ok = !!next; s = next || normalize(JSON.parse(before)); s.settings = keep; s.lastSeen = Date.now(); chosen = null; navOf(s); stockAnimals(s); view.recenter();
+    if (ok) { try { store.setItem(PAST, before); } catch { /* sin lugar para la anterior */ } } persist(); // blackout guarda otra vez: así también se renueva el respaldo
+  }, () => toast(ok ? hello : 'No se pudo. Sigues en tu partida.', 5000));
+}
+const about = v => `Día ${v.day} · ${v.kids === 1 ? '1 hija' : `${v.kids} hijas`} · ${v.built} construcciones`;
+function landMenu() {
+  const old = past(store);
+  modal('Terreno nuevo', `Cada terreno sale al azar: es 2,5 veces más ancho, con lagos grandes, y empiezas en otra zona. Tu partida de ahora queda guardada aparte${old ? ', en lugar de la que tenías ahí' : ''}.`, [
+    { pic: '🧳', label: 'Mudarnos juntos', note: 'Van la familia, la mochila, tus animales y los días. Lo construido vuelve como materiales.', fn: () => swapGame('Buscando un terreno…', () => moveAway(s, newWorld()), '¡Llegaron! Toca el reloj para ver el mapa.') },
+    { pic: '🌱', label: 'Empezar de cero', note: 'Día 1: solo Tsuki, Yami y tú.', fn: () => swapGame('Buscando un terreno…', () => newState(Date.now(), newWorld()), 'Partida nueva. Toca el reloj para ver el mapa.') },
+    ...(old ? [{ pic: '↩️', label: 'Volver a la anterior', note: `${about(old)}\nLa de ahora queda en su lugar.`, fn: () => swapGame('Volviendo…', () => normalize(JSON.parse(store.getItem(PAST))), 'De vuelta en tu partida anterior.') }] : []),
+  ], true);
+}
+async function copyText(text, box) {
+  let ok = false; if (phone) { phone.copiar(text); ok = true; } else try { await navigator.clipboard.writeText(text); ok = true; } catch { box.focus(); box.select(); try { ok = document.execCommand('copy'); } catch { /* sin permiso */ } }
+  toast(ok ? 'Copiado.' : 'Mantén el dedo sobre el texto y elige Copiar.', 4000);
+}
+function textBox(text, label) { const b = document.createElement('textarea'); b.value = text; b.setAttribute('aria-label', label); b.spellcheck = false; return b; }
+function carryMenu(tab = 'take') { // con un código: sirve para pasar de la página a la app del teléfono y al revés
+  const take = tab === 'take', box = textBox('', 'Código de la partida'); box.readOnly = take; modal('Llevar o traer la partida', take ? 'Copia este código. En el otro lado, abre Ajustes → Llevar o traer la partida → Traer, y pégalo.' : 'Pega aquí el código que copiaste.', [], true); $('mb').className = 'text';
+  $('tabs').replaceChildren(...[['take', '📤 Llevar'], ['bring', '📥 Traer']].map(([id, label]) => button({ label, on: id === tab, stay: true, fn: () => carryMenu(id) })));
+  const open = async () => {
+    const raw = await unpackSave(box.value), v = peek(raw); if (!v) return toast('Ese código no sirve o llegó incompleto. Cópialo otra vez.', 4000);
+    modal('¿Abrir esta partida?', `${about(v)}\nLa de ahora queda guardada aparte: Ajustes → Terreno nuevo → Volver a la anterior.`, [{ label: 'Abrir', on: true, fn: () => swapGame('Abriendo la partida…', () => normalize(raw), 'Partida abierta.') }]);
+  };
+  const paste = async () => { try { box.value = phone ? phone.pegar() : await navigator.clipboard.readText(); } catch { box.focus(); toast('Mantén el dedo sobre el cuadro y elige Pegar.', 4000); } };
+  $('mb').append(box, ...(take ? [button({ label: '📋 Copiar el código', on: true, stay: true, fn: () => copyText(box.value, box) })] : [button({ label: '📋 Pegar', stay: true, fn: paste }), button({ label: 'Abrir la partida', on: true, stay: true, fn: open })]));
+  if (take) packSave(serialize(s)).then(code => { box.value = code; }, () => { box.value = 'Este navegador no puede crear el código.'; });
+}
+function reportMenu() {
+  const o = s.settings, text = probe.report([`Family Time Nakamura ${GAME}${phone ? ' (app)' : ''}`, `Pantalla ${Math.round(window.innerWidth * devicePixelRatio)}×${Math.round(window.innerHeight * devicePixelRatio)} · calidad ${o.quality} · límite ${o.fps} FPS`, `Terreno ${s.world.seed} de ${s.world.size} · día ${s.day} · hijas ${s.children.length} · construcciones ${s.structures.length}`]), box = textBox(text, 'Informe de prueba'); box.readOnly = true;
+  modal('Informe de prueba', 'Juega de 15 a 20 minutos seguidos, vuelve aquí, cópialo y pégaselo a Claude. No se envía solo a ningún lado.', [], true); $('mb').className = 'text'; $('mb').append(box, button({ label: '📋 Copiar el informe', on: true, stay: true, fn: () => copyText(text, box) }));
 }
 async function wholeScreen() {
   try { if (document.fullscreenElement) return await document.exitFullscreen(); await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (s.settings.view === 'wide') await screen.orientation.lock('landscape').catch(() => {}); } catch { toast('Aquí no se puede poner en pantalla completa.'); }
@@ -269,10 +307,11 @@ addEventListener('keydown', e => {
   if (naming) { // escribir no mueve a Otoosan
     if (e.key === 'Escape') close(); else if (e.key === 'Enter') naming.done(); else if (e.key === 'Backspace' || [...e.key].length === 1) naming.type(e.key === 'Backspace' ? '⌫' : e.key); else return; e.preventDefault(); return;
   }
+  if (e.target.tagName === 'TEXTAREA' && e.key !== 'Escape') return;
   if (e.key === 'Escape') { if (builder?.on) builder.close(); close(); } if (builder?.on && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') return builder.undo(); keys.add(e.key.toLowerCase()); });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => { keys.clear(); stopJoy(); fingers.clear(); pinch = null; if (builder?.on) builder.cancel(); });
-addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('contextmenu', e => { if (e.target.tagName !== 'TEXTAREA') e.preventDefault(); }); // en los cuadros de texto sí hace falta el menú para pegar
 for (const type of ['pointerup', 'touchend', 'keydown', 'click']) addEventListener(type, sound.unlock, { passive: true });
 addEventListener('click', e => { if (e.target.closest?.('button') && !s.cues.length) sound.play('tap'); }); // si la acción ya trae su sonido, el botón calla
 const down = (a, b) => (keys.has(a) || keys.has(b) ? 1 : 0);
@@ -294,9 +333,9 @@ function loop(now) {
   if (biting(s.player) !== bit) { bit = !bit; hudAt = 0; if (bit) { navigator.vibrate?.(80); sound.play('bite'); } }
   if (time > hudAt) { hudAt = time + 0.4; hud(); }
   if (time > saveAt) { saveAt = time + 30; persist(); }
-  cost += performance.now() - t0; count++;
+  const work = performance.now() - t0; cost += work; count++; probe.frame(gap, work, s.settings.fps);
   if (now - meterAt > 1000) {
-    $('meter').textContent = s.settings.meter ? `${Math.round(count * 1000 / (now - meterAt))} FPS · ${(cost / count).toFixed(1)} ms` : '';
+    $('meter').textContent = s.settings.meter ? `${Math.round(count * 1000 / (now - meterAt))} FPS · ${(cost / count).toFixed(1)} ms${probe.heat ? ` · ${probe.heat.toFixed(1)} °C` : ''}` : '';
     meterAt = now; count = cost = 0;
   }
 }
@@ -328,5 +367,7 @@ async function boot() {
   toast(turned ? `${hello} Ladea el teléfono: se juega en horizontal. Para volver al vertical, usa Ajustes.` : hello, turned ? 6000 : 2400);
 }
 boot();
-window.FTN = { get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), zoomTo, get builder() { return builder; }, sound, // para pruebas
+// El botón Atrás del teléfono: cierra lo que esté abierto. false: no había nada que cerrar.
+function back() { if (dreaming || $('modal').classList.contains('fixed')) return true; if ($('modal').classList.contains('show')) { close(); return true; } if (builder?.on) { builder.close(); return true; } if (chosen) { chosen = null; hud(true); return true; } return false; }
+window.FTN = { back, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), zoomTo, get builder() { return builder; }, sound, // para pruebas
   screen: (x, y) => { const q = builder.on ? builder.screen(x, y) : view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };

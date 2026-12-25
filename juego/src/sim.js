@@ -67,6 +67,7 @@ export const fallsAsleep = s => !!s.player.bed && !s.scene && s.player.bed.time 
 
 // ---------- Acciones de Otoosan ----------
 const SHORE = 1.2; // a esta distancia de la orilla se alcanza el agua
+const TRIP = 70; // hasta dónde salen de paseo
 // Lo que Otoosan puede hacer donde está, de lo más útil a lo menos.
 export function nearbyTargets(s) {
   const p = s.player; if (s.play) return [{ kind: 'tug', d: 0 }, { kind: 'endplay', d: 0 }]; if (p.swim) { const c = swimmerNear(s); return [...(c ? [{ kind: 'spray', c, d: 0 }] : []), { kind: 'ashore', d: 0 }]; } if (p.bed) return [{ kind: 'up', d: 0 }]; if (p.fishing) return [{ kind: 'reel', d: 0 }];
@@ -216,7 +217,7 @@ function decide(s, c, rng) {
   if (s.scene) return goAway(s, c, rng); // mientras hay mimos, las demás andan por su lado
   if (isBedtime(s)) return bedAct(s, c, rng);
   const wish = orderAct(s, c, drinkAct); if (wish) return wish;
-  const n = c.needs, p = c.personality, child = isChild(c), like = natureOf(c); if (!child && wantsSwim(s, c, rng)) return swimAct(s, rng);
+  const n = c.needs, p = c.personality, child = isChild(c), like = natureOf(c); if (!child && wantsSwim(s, c, rng)) return swimAct(s, c, rng);
   if (willHelp(c) && n.energy > 30 && rng() < (child ? (like?.work ?? 0.5) + (c.grown ? 0.15 : 0) : 0.7)) { const job = jobFor(s, c) || choreFor(s, c, rng); if (job) return job; }
   if (n.energy < 25) return { kind: 'rest', x: c.x, y: c.y, reach: 9, time: 999 };
   const options = [
@@ -233,7 +234,7 @@ function decide(s, c, rng) {
   if (kind === 'sister') return { kind, follow: 'sister', reach: 1.2, time };
   if (kind === 'rest') return { kind, x: c.x, y: c.y, reach: 9, time: n.energy < 50 ? 999 : 12, nap: n.energy >= 50 };
   if (kind === 'observe') return { kind, x: c.x, y: c.y, reach: 9, time };
-  if (kind === 'explore' && rng() < 0.3) { const v = SIGHTS[Math.floor(rng() * SIGHTS.length)]; return { kind, place: v.name, x: v.x, y: v.y, reach: 1.5, time: time + 4 }; }
+  const trips = kind === 'explore' && rng() < 0.3 ? SIGHTS.filter(v => dist(v, campOf(s)) < TRIP) : []; if (trips.length) { const v = trips[Math.floor(rng() * trips.length)]; return { kind, place: v.name, x: v.x, y: v.y, reach: 1.5, time: time + 4 }; }
   const home = child ? s.player.swim?.shore || s.player : campOf(s), far = child ? like?.far || 3 : 11;
   const at = freeSpot(s, home.x + (rng() * 2 - 1) * far, home.y + (rng() * 2 - 1) * far) || home;
   return { kind, x: at.x, y: at.y, reach: 0.5, time: time / 2 };
@@ -246,7 +247,7 @@ function finish(s, c, rng) {
   if (a.kind === 'meal') { const k = bestFood(s, c, true); if (k) { serve(s, c, k, 45); add(c, 'fun', a.table ? -12 : -5); if (a.table) addBond(c, 1); satisfy(s, c, 'food'); } }
   if (['haul', 'log', 'take'].includes(a.kind)) { c.act = nextStep(s, c); c.route = null; return; }
   if (CHORES.includes(a.kind)) { endChore(s, c, a, rng); c.act = c.carry ? haulAct(s, c) : null; c.route = null; return; }
-  if (a.place === 'El lago' && !isChild(c) && alone(s, c, rng)) { c.act = swimAct(s, rng); c.route = null; return; }
+  if (a.place && !isChild(c) && alone(s, c, rng)) { c.act = swimAct(s, c, rng); c.route = null; return; }
   if (a.kind === 'eat') { const r = s.resources.find(o => o.id === a.id); if (r?.amount > 0) { r.amount--; add(c, 'hunger', -45); satisfy(s, c, 'food'); } }
   c.act = null;
 }

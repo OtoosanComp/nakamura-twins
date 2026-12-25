@@ -1,10 +1,10 @@
 // Nadar en el lago: solo los tres adultos, en traje de baño. Las hijas se quedan jugando en la orilla con su ropa de siempre. Sin nada de pantalla.
 import { NEKO, RATES } from './config.js';
-import { dist, nearestRiver, freeSpot, SIGHTS } from './world.js';
+import { dist, nearestRiver, freeSpot } from './world.js';
 import { isBedtime, willHelp, add, putDown, cue } from './camp.js';
 import { attend, remember, delight } from './bond.js';
 
-const LAKE = SIGHTS.find(v => v.name === 'El lago'), BROAD = 1.9, DEEP = 0.7, HOP = 0.45, STROKE = 2.8, DRESS = 9; // ancho desde el que cuenta como lago, distancia a la orilla, lo que dura el brinco, velocidad de Otoosan y segundos que siguen en traje de baño ya afuera
+const BROAD = 1.9, DEEP = 0.7, HOP = 0.45, STROKE = 2.8, DRESS = 9; // ancho desde el que cuenta como lago, distancia a la orilla, lo que dura el brinco, velocidad de Otoosan y segundos que siguen en traje de baño ya afuera
 export const byLake = (o, far = 1.2) => { const w = nearestRiver(o.x, o.y); return w.w > BROAD && w.edge < far; };
 const inside = (w, x, y, deep) => { const d = w.d || 1e-6, k = Math.max(0, w.w - deep) / d; return { x: w.x + (x - w.x) * k, y: w.y + (y - w.y) * k }; }; // el mismo rumbo desde el centro, pero a esa distancia de la orilla
 const hop = (c, to, out) => { c.swim.go = { from: { x: c.x, y: c.y }, to, t: 0, out }; c.moving = false; c.face = { x: to.x - c.x, y: to.y - c.y }; };
@@ -33,7 +33,7 @@ export function swimPlayer(s, dir, dt) { // en lugar de caminar
 // ---------- Tsuki y Yami ----------
 const daylight = s => s.minute > 540 && s.minute < 1140;
 export const wantsSwim = (s, c, rng = Math.random) => !!s.player.swim && !s.player.swim.go && dist(c, s.player) < 16 && daylight(s) && willHelp(c) && c.needs.energy > 30 && rng() < 0.75; // te ven nadando y se animan
-export const swimAct = (s, rng = Math.random) => { const a = s.player.swim?.shore || inside(nearestRiver(LAKE.x, LAKE.y), LAKE.x, LAKE.y, -0.7), turn = rng() * 7, at = freeSpot(s, a.x + Math.cos(turn) * 0.9, a.y + Math.sin(turn) * 0.9); return { kind: 'swim', ...(at && byLake(at, 1.6) ? at : a), reach: 0.9, time: 16 + rng() * 14 }; };
+export const swimAct = (s, c, rng = Math.random) => { const a = s.player.swim?.shore || inside(nearestRiver(c.x, c.y), c.x, c.y, -0.7), turn = rng() * 7, at = freeSpot(s, a.x + Math.cos(turn) * 0.9, a.y + Math.sin(turn) * 0.9); return { kind: 'swim', ...(at && byLake(at, 1.6) ? at : a), reach: 0.9, time: 16 + rng() * 14 }; };
 export const alone = (s, c, rng) => daylight(s) && c.needs.energy > 45 && byLake(c, 4.8) && rng() < 0.5; // de paseo por el lago, a veces se mete sola
 function swimTwin(s, c, dt, rng) {
   const v = c.swim, a = c.act, p = s.player; if (hopping(c, dt)) { if (!c.swim) endSwim(s, c); return; } v.t += dt; add(c, 'fun', -2.5 * dt); add(c, 'social', p.swim ? -1.5 * dt : 0); if (p.swim && dist(c, p) < 5) v.near += dt;

@@ -11,7 +11,7 @@ const FILL = { plan: '#4f78ff80', good: '#7df08a80', bad: '#ff5a4080' };
 
 // r: lo que presta el dibujo principal (lienzo, láminas ya recortadas y el pintor de suelo).
 export function createPlan(r) {
-  const { cx } = r; let pages = new Map(), level = 0;
+  const { cx } = r; let pages = new Map(), level = 0; r.fresh.push(() => { pages = new Map(); });
   // De losetas a pantalla: look = { x, y: loseta al centro; T: tamaño de cada loseta }
   const origin = (look, W, H) => ({ ox: W / 2 - look.x * look.T, oy: H / 2 - look.y * look.T });
 

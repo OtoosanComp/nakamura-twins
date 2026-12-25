@@ -1,15 +1,17 @@
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
-import { VERSION, MAP, HOME, SOLID, CARE, NATURES, GROW_DAYS, BUILDS, BEASTS, TRUST, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
-import { seedResources, isFree, freeSpot, findRoute } from './world.js';
+import { VERSION, MAP, HOME, SOLID, CARE, NATURES, GROW_DAYS, BUILDS, BEASTS, TRUST, LOG_WOOD, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
+import { CLASSIC, newWorld, BIG } from './land.js';
+import { useWorld, seedResources, isFree, freeSpot, findRoute } from './world.js';
 import { TURNS, settledInventory, needsLeft, snap, tidy } from './camp.js';
 import { newBeast, checkGoals } from './farm.js';
 
-export const KEY = 'ftn_save', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
+export const KEY = 'ftn_save', PAST = 'ftn_save_past', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
 
 export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false, view: 'wide', zoom: 1, sfx: 3, amb: 2, mus: 2, voz: 3, talk: true });
 
-export const newState = (now = Date.now()) => ({
-  version: VERSION, day: 1, minute: 480, lastSeen: now,
+// world: la semilla y el tamaño del terreno. Al crear una partida, ese terreno pasa a ser el que está en uso.
+export const newState = (now = Date.now(), world = CLASSIC) => ({
+  world: useWorld(world), version: VERSION, day: 1, minute: 480, lastSeen: now,
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
   inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0 },
   structures: [], items: [], animals: [], order: null, children: [], familyEventLog: [], goals: [], done: {},
@@ -46,10 +48,12 @@ function readPerson(raw, base, shift) {
   return base;
 }
 
+const landOf = raw => (isObj(raw.world) && Number.isInteger(raw.world.seed) && raw.world.seed > 0 && raw.world.seed < 2 ** 31 && raw.world.size === BIG && raw.version === VERSION ? { seed: raw.world.seed, size: BIG } : CLASSIC); // sin terreno anotado: partida de la 0.11 o anterior
+
 // Convierte datos guardados en una partida válida, rellenando lo que falte. null = irrecuperable.
 export function normalize(raw, now = Date.now()) {
   if (!isObj(raw) || ![2, 3, VERSION].includes(raw.version)) return null;
-  const s = newState(now), shift = raw.version < 4 ? OLD_SHIFT : 0;
+  const s = newState(now, landOf(raw)), shift = raw.version < 4 ? OLD_SHIFT : 0;
   s.day = Math.floor(num(raw.day, 1, 1, 1e6)); s.minute = num(raw.minute, 480, 0, 1439.99);
   s.lastSeen = num(raw.lastSeen, now, 0, now);
   readPerson(raw.player, s.player, shift);
@@ -110,7 +114,7 @@ export function serialize(s, now = Date.now()) {
   const cm = v => Math.round(v * 100) / 100;
   const animals = s.animals.filter(a => a.kind !== 'fox').map(({ kind, x, y, home, trust, tame, follow, days, ready }) => ({ kind, x: cm(x), y: cm(y), ...(trust || tame ? { trust, tame, follow, days, ready, home: { x: cm(home.x), y: cm(home.y) } } : {}) }));
   return JSON.stringify({
-    version: VERSION, day: s.day, minute: s.minute, lastSeen: now, player: person(s.player), twins: s.twins.map(person),
+    version: VERSION, world: s.world, day: s.day, minute: s.minute, lastSeen: now, player: person(s.player), twins: s.twins.map(person),
     children: s.children.map(person), inventory: settledInventory(s), structures: s.structures, items: s.items, animals, goals: s.goals, done: s.done, order: s.order, familyEventLog: s.familyEventLog.slice(-50),
     amounts: Object.fromEntries(s.resources.filter(r => r.amount !== r.max).map(r => [r.id, r.amount])), settings: s.settings,
   });
@@ -136,6 +140,20 @@ export function load(store, now = Date.now()) {
     if (back.s) return { state: back.s, status: 'backup' };
     const old = main.t ? {} : read(OLD_KEY);
     if (old.s) return { state: old.s, status: 'migrated' };
-    return { state: newState(now), status: main.t || back.t || old.t ? 'lost' : 'new' };
-  } catch { return { state: newState(now), status: 'nostorage' }; }
+    return { state: newState(now, newWorld()), status: main.t || back.t || old.t ? 'lost' : 'new' };
+  } catch { return { state: newState(now, newWorld()), status: 'nostorage' }; }
 }
+
+// Mudanza: la familia se va a otro terreno con la mochila, sus animales, sus metas y sus días. Lo construido vuelve como materiales.
+export function moveAway(s, world, now = Date.now()) {
+  const raw = JSON.parse(serialize(s, now)), bag = raw.inventory; bag.wood += s.items.filter(i => i.type === 'log').length * LOG_WOOD;
+  for (const b of s.structures) { const { cost } = BUILDS[b.type]; for (const k in cost) bag[k] += cost[k] - (b.plan?.need[k] || 0); if (b.crop) bag.seeds++; }
+  if (s.minute >= 480) raw.day++; raw.minute = 480; for (const c of [...raw.twins, ...raw.children]) delete c.today; // llegan por la mañana
+  raw.world = useWorld(world); const around = (o, i, n, far) => Object.assign(o, { x: HOME.x + Math.cos(i / n * 6.283) * far, y: HOME.y + Math.sin(i / n * 6.283) * far });
+  Object.assign(raw.player, HOME); raw.twins.forEach((c, i) => around(c, i + 0.4, 2, 2)); raw.children.forEach((c, i, l) => around(c, i, l.length, 3));
+  raw.animals = raw.animals.filter(a => a.tame).map((a, i, l) => { around(a, i, l.length, 5); return { ...a, home: { x: a.x, y: a.y } }; });
+  const m = normalize({ ...raw, structures: [], items: [], amounts: {}, order: null }, now); for (const a of m.animals) { Object.assign(a, freeSpot(m, a.x, a.y, 0.45) || HOME); a.home = { x: a.x, y: a.y }; } return m;
+}
+// Un vistazo a una partida guardada, sin abrirla. null: no es una partida.
+export const peek = raw => (isObj(raw) && [2, 3, VERSION].includes(raw.version) && isObj(raw.player) && Array.isArray(raw.twins) ? { day: Math.floor(num(raw.day, 1, 1, 1e6)), kids: Math.min(MAX_CHILDREN, list(raw.children).length), built: list(raw.structures).length } : null);
+export const past = store => { try { return peek(JSON.parse(store.getItem(PAST))); } catch { return null; } };

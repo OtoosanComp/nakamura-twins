@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sin permiso de Internet: la app no puede mandar ni recibir nada. Vibrar es solo para avisar que picó un pez. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="nakamura.familytime">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application android:label="Family Time" android:icon="@mipmap/icono" android:theme="@style/Juego" android:allowBackup="false" android:hardwareAccelerated="true" android:appCategory="game">
+        <activity android:name=".Juego" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorLandscape" android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
