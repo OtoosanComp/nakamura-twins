@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { CAST } from '../src/cast.js';
 import assert from 'node:assert/strict';
 import { newState, normalize, serialize, save, load, KEY, BACKUP, BROKEN, OLD_KEY } from '../src/state.js';
 import { tick, sleep, applyOffline, advanceClock, gather, eat, drink, craft, familyEvent, nearbyTarget } from '../src/sim.js';
@@ -182,4 +183,11 @@ test('las rutas rodean obstáculos y se actualizan al talar', () => {
 
 test('siempre hay camino libre al empezar', () => {
   const s = newState(); for (const c of [s.player, ...s.twins]) assert.ok(inside(s, c), c.name); assert.equal(typeof (nearbyTarget(s)?.kind ?? ''), 'string');
+});
+
+test('cada personaje tiene todos sus cuadros y los pies bien apoyados', () => {
+  for (const who of ['otoosan', 'tsuki', 'yami', 'lavender', 'copper']) for (const f of ['f0', 'f1', 'f2', 'fz', 'b0', 'b1', 'b2', 's0', 's1', 's2', 's3']) {
+    const c = CAST[`${who}_${f}`]; assert.ok(c, `${who}_${f}`);
+    const [, , w, h, ax, ay] = c; assert.ok(ax > 0 && ax < w && Math.abs(h - ay) < 4, `${who}_${f}`);
+  }
 });

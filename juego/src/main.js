@@ -3,6 +3,7 @@ import { RECIPES, ITEM_NAMES, MAX_CHILDREN } from './config.js';
 import { load, save, newState, normalize, serialize } from './state.js';
 import { tick, applyOffline, sleep, gather, nearbyTarget, eat, drink, care, craft, canCraft, costText, familyEvent, mood, activity, isCritical } from './sim.js';
 import { ATLAS_URL } from './atlas.js';
+import { CAST_URL } from './cast.js';
 import { navOf } from './world.js';
 import { createRenderer } from './render.js';
 
@@ -13,7 +14,7 @@ const store = { // en algunos navegadores el solo hecho de tocar localStorage la
 let { state: s, status } = load(store);
 let canSave = status !== 'nostorage';
 applyOffline(s);
-const art = new Image(), view = createRenderer($('world'), art);
+const art = new Image(), castArt = new Image(), view = createRenderer($('world'), art, castArt);
 let ready = false;
 const resize = () => { if (ready) { view.resize(s.settings.quality); view.draw(s, 0, 0); } };
 
@@ -152,8 +153,8 @@ addEventListener('pageshow', start);
 addEventListener('resize', resize);
 
 async function boot() {
-  art.src = ATLAS_URL;
-  try { await art.decode(); } catch { if (!art.naturalWidth) { $('hint').textContent = 'No se pudieron cargar las imágenes. Vuelve a abrir el juego.'; return; } }
+  art.src = ATLAS_URL; castArt.src = CAST_URL;
+  try { await Promise.all([art.decode(), castArt.decode()]); } catch { if (!art.naturalWidth || !castArt.naturalWidth) { $('hint').textContent = 'No se pudieron cargar las imágenes. Vuelve a abrir el juego.'; return; } }
   for (const k in ICONS) img[k] = `<img src="${view.icon(ICONS[k])}" alt="">`;
   $('eat').firstChild.innerHTML = img.berries; $('drink').firstChild.innerHTML = img.water;
   navOf(s); // prepara las rutas antes de empezar, no a mitad del juego

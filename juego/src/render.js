@@ -1,22 +1,21 @@
 // Dibujo en Canvas. Todo se pinta una vez en lienzos ocultos y luego solo se copia: menos trabajo, menos calor.
-// El bosque usa la lámina de naturaleza (atlas.js). Los personajes siguen siendo provisionales hasta la fase C.
+// El bosque sale de atlas.js y los personajes de cast.js; los dos se generan con los programas de arte/.
 import { MAP, HOME, HW, HH, CLEARING } from './config.js';
 import { ATLAS } from './atlas.js';
+import { CAST } from './cast.js';
 import { RIVER, FORDS, TRAILS, LANDMARKS, CELL, hash, noise, resourcesNear, toScreen } from './world.js';
 import { makeScenery } from './scenery.js';
 import { activity } from './sim.js';
 
-const LOOKS = {
-  otoosan: { hair: '#2b2830', shade: '#1d1b22', eye: '#4a3a33', cloth: '#30384c', trim: '#55617d' },
-  lavender: { hair: '#b9a2e2', shade: '#9179bf', eye: '#3c9a58', cloth: '#2c2836', trim: '#b9a2e2', accent: '#26222e', cat: true },
-  copper: { hair: '#bb5a36', shade: '#8f3f25', eye: '#3c9a58', cloth: '#2f282c', trim: '#c9714c', accent: '#8f3f25', cat: true, long: true },
-};
+const MARK = { tsuki: '#b9a2e2', yami: '#bb5a36' }; // color de cada una en el mapa
+const CAST_SCALE = 0.5; // cast.js se guarda al doble, para que en calidad alta se vea nítido
+const CADENCE = { adult: 3.6, child: 4.4 }; // ritmo de los pasos
 const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
 
-export function createRenderer(canvas, art) {
+export function createRenderer(canvas, art, castArt) {
   const cx = canvas.getContext('2d', { alpha: false });
   let W = 0, H = 0, D = 1, sprites = new Map(), chunks = new Map(), scenery = null, buckets = null;
-  const cam = { x: null, y: null };
+  const cam = { x: null, y: null }, gait = new Map(); // gait: hacia dónde mira y por qué paso va cada personaje
 
   function resize(quality) {
     const d = Math.min(window.devicePixelRatio || 1, quality);
@@ -113,44 +112,24 @@ export function createRenderer(canvas, art) {
   }
   const lookOf = r => (r.amount > 0 ? r.look : r.type === 'tree' ? 'stump' : r.type === 'berry' ? 'bush' : null);
 
-  // Personaje provisional. pose: 0 quieta, 1 y 2 caminar, 3 sentada.
-  function person(look, back, pose) {
-    return sprite(`c${look}${back}${pose}`, 72, 84, 36, 74, g => {
-      const L = LOOKS[look], sit = pose === 3, y = sit ? 9 : pose === 0 ? 0 : -1, swing = pose === 1 ? 3 : pose === 2 ? -3 : 0;
-      const tail = () => {
-        if (!L.cat) return;
-        const path = () => { g.beginPath(); g.moveTo(5, -18 + y); g.bezierCurveTo(16, -10 + y, 25, -16 + y, 23 + swing / 2, -31 + y); };
-        path(); g.lineWidth = 6; g.strokeStyle = L.hair; g.stroke();
-        g.beginPath(); g.moveTo(23.3 + swing / 2, -27 + y); g.lineTo(23 + swing / 2, -31 + y); g.strokeStyle = L.accent; g.stroke();
-      };
-      blob(g, '#0004', 0, 0, 14, 6);
-      if (!back) tail();
-      if (L.long && !back) { blob(g, L.shade, 0, -31 + y, 14, 18); }
-      g.lineWidth = 6; g.strokeStyle = '#1f1d26'; g.beginPath();
-      if (sit) { g.moveTo(-4, -5); g.lineTo(-10, -1); g.moveTo(4, -5); g.lineTo(10, -1); } else { g.moveTo(-4, -15); g.lineTo(-4 + swing, -2); g.moveTo(4, -15); g.lineTo(4 - swing, -2); }
-      g.stroke();
-      g.fillStyle = L.cloth; g.beginPath(); g.roundRect(-9, -33 + y, 18, 21, 6); g.fill();
-      g.lineWidth = 5; g.strokeStyle = L.cloth; g.beginPath(); g.moveTo(-8, -29 + y); g.lineTo(-12 - swing / 2, -18 + y); g.moveTo(8, -29 + y); g.lineTo(12 - swing / 2, -18 + y); g.stroke();
-      blob(g, '#f1d9c8', -12 - swing / 2, -16 + y, 2.4); blob(g, '#f1d9c8', 12 - swing / 2, -16 + y, 2.4);
-      if (!back) { g.lineWidth = 1.5; g.strokeStyle = L.trim; g.beginPath(); g.moveTo(0, -31 + y); g.lineTo(0, -14 + y); g.stroke(); }
-      const hy = -43 + y;
-      if (L.cat) for (const k of [-1, 1]) { // orejas: parte del cuerpo, del color del cabello
-        poly(g, L.hair, 3 * k, hy - 9, 13 * k, hy - 21, 13 * k, hy - 3); poly(g, '#e6b3ab', 6.5 * k, hy - 9, 11.3 * k, hy - 16, 11.3 * k, hy - 5);
-        poly(g, L.accent, 10.8 * k, hy - 18.4, 13 * k, hy - 21, 13 * k, hy - 14.5);
-      }
-      blob(g, L.shade, 0, hy + 1, 13, L.cat ? 14 : 12);
-      if (back) {
-        blob(g, L.hair, 0, hy, 13, 13);
-        if (L.long) { g.fillStyle = L.hair; g.beginPath(); g.roundRect(-13, hy, 26, 28, 9); g.fill(); g.strokeStyle = L.shade; g.lineWidth = 1.5; for (const x of [-5, 1, 6]) { g.beginPath(); g.moveTo(x, hy + 4); g.lineTo(x, hy + 24); g.stroke(); } }
-        else if (L.cat) { g.fillStyle = L.hair; g.beginPath(); g.roundRect(-13, hy, 26, 13, 5); g.fill(); }
-        tail(); return;
-      }
-      blob(g, '#f1d9c8', 0, hy + 2, 10, 10);
-      if (sit) { g.strokeStyle = L.eye; g.lineWidth = 1.6; g.beginPath(); g.arc(-4.3, hy + 2.5, 2.2, 0.2, 2.9); g.moveTo(6.4, hy + 3); g.arc(4.3, hy + 2.5, 2.2, 0.2, 2.9); g.stroke(); }
-      else for (const k of [-1, 1]) { blob(g, L.eye, 4.3 * k, hy + 3, 2, 2.8); blob(g, '#fff', 4.3 * k - 0.7, hy + 2, 0.7); }
-      g.fillStyle = L.hair; g.beginPath(); g.arc(0, hy, 13, Math.PI, 0); g.lineTo(11, hy + 1); g.lineTo(7, hy - 3); g.lineTo(3, hy); g.lineTo(-2, hy - 4); g.lineTo(-6, hy); g.lineTo(-11, hy + 1); g.closePath(); g.fill();
-      if (L.cat) for (const k of [-1, 1]) { g.fillStyle = L.hair; g.beginPath(); g.roundRect(k < 0 ? -13.5 : 9, hy - 2, 4.5, L.long ? 30 : 13, 2.2); g.fill(); }
+  function person(look, frame) {
+    const [sx, sy, w, h, ax, ay] = CAST[`${look}_${frame}`], k = CAST_SCALE, pad = 8;
+    return sprite(`c${look}${frame}`, w * k + pad * 2, h * k + pad * 2, ax * k + pad, ay * k + pad, g => {
+      blob(g, '#0004', 0, -1, h * k * 0.21, h * k * 0.085);
+      g.imageSmoothingQuality = 'high'; g.drawImage(castArt, sx, sy, w, h, -ax * k, -ay * k, w * k, h * k);
     });
+  }
+
+  // Elige el cuadro. El ritmo de los pasos sigue la velocidad real, así los pies casi no patinan.
+  function poseOf(c, child, time) {
+    let g = gait.get(c.id); if (!g) { g = { x: c.x, y: c.y, time, step: 0, view: 'f', flip: false, seed: gait.size * 1.7 }; gait.set(c.id, g); }
+    const d = Math.hypot(c.x - g.x, c.y - g.y), dt = Math.max(0, time - g.time); g.x = c.x; g.y = c.y; g.time = time;
+    if (c.act?.kind === 'rest' && c.act.there) { g.view = 'f'; g.flip = false; return [g, 'fz']; }
+    const f = c.face || { x: 1, y: 1 }, dx = (f.x - f.y) * HW, dy = (f.x + f.y) * HH, side = Math.abs(dx), up = Math.abs(dy) * (g.view === 's' ? 0.85 : 1.25); // margen: en diagonal no cambia de vista a cada rato
+    g.view = side > up ? 's' : dy < 0 ? 'b' : 'f'; g.flip = g.view === 's' && dx < 0;
+    if (!c.moving) { g.step = 0; return [g, g.view === 'f' && (time + g.seed) % 4.3 < 0.13 ? 'fz' : g.view + '0']; }
+    if (d < 2) g.step += Math.sqrt(d * dt) * (child ? CADENCE.child : CADENCE.adult);
+    return [g, g.view + (g.view === 's' ? '1023' : '1020')[Math.floor(g.step) % 4]];
   }
 
   const label = (text, size, bold) => sprite(`t${size}${bold}${text}`, text.length * size * 0.72 + 12, size + 8, (text.length * size * 0.72 + 12) / 2, size + 2, g => {
@@ -201,11 +180,10 @@ export function createRenderer(canvas, art) {
         if (hides) cx.globalAlpha = 0.4;
         put(sp, q.x, q.y); cx.globalAlpha = 1; continue;
       }
-      const child = c.id.startsWith('child'), look = c.hair || 'otoosan', f = c.face || { x: 1, y: 1 };
-      const sx = f.x - f.y, back = f.x + f.y < -0.25 * Math.hypot(f.x, f.y);
-      const pose = c.act?.kind === 'rest' && c.act.there ? 3 : c.moving ? 1 + (Math.floor(time * 7) % 2) : 0;
-      const k = child ? 0.66 : 1;
-      cx.save(); cx.translate(q.x, q.y); cx.scale(sx < 0 ? -k : k, k); put(person(look, back, pose), 0, 0); cx.restore();
+      const child = c.id.startsWith('child'), [g, frame] = poseOf(c, child, time), sp = person(child ? c.hair : c.id, frame);
+      const breath = c.moving ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
+      if (g.flip || breath !== 1) { cx.save(); cx.translate(q.x, q.y); cx.scale(g.flip ? -1 : 1, breath); put(sp, 0, 0); cx.restore(); } else put(sp, q.x, q.y);
+      if (frame === 'fz' && c.act?.kind === 'rest') for (let i = 0; i < 2; i++) { const t = (time * 0.45 + g.seed + i / 2) % 1; cx.globalAlpha = Math.sin(t * Math.PI); put(label('z', 10 + i * 3, true), q.x + 20 + t * 8, q.y - (child ? 44 : 66) - t * 16); cx.globalAlpha = 1; }
     }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const far = c => Math.hypot(c.x - p.x, c.y - p.y);
@@ -213,7 +191,7 @@ export function createRenderer(canvas, art) {
     for (const { q, c } of items) if (c) {
       const child = c.id.startsWith('child');
       if (child && c !== near) continue;
-      put(label(c.name, child ? 10 : 11, true), q.x, q.y - (child ? 46 : 68));
+      put(label(c.name, child ? 10 : 11, true), q.x, q.y - (child ? 62 : 92));
       if (c !== p && !child && !(c.act?.follow && c.act.there)) put(label(activity(c), 9, false), q.x, q.y + 16);
     }
   }
@@ -239,11 +217,11 @@ export function createRenderer(canvas, art) {
       taken.push(b); g.textAlign = 'left'; g.textBaseline = 'top'; g.lineWidth = 5; g.strokeStyle = '#17231e'; g.strokeText(text, b[0], b[1]); g.fillStyle = '#fff'; g.fillText(text, b[0], b[1]);
     };
     const marks = LANDMARKS.map(l => mark(l, l.name, '#e6d9a8', 5));
-    marks.push(mark({ x: 80, y: 77 }, 'El lago', '#8fc4bf', 5), mark(s.structures[0] || HOME, s.structures.length ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, LOOKS[c.hair].hair, 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
+    marks.push(mark({ x: 80, y: 77 }, 'El lago', '#8fc4bf', 5), mark(s.structures[0] || HOME, s.structures.length ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
     marks.reverse().forEach(name);
   }
 
   const icon = name => { const [x, y, w, h] = ATLAS[name], c = document.createElement('canvas'); c.width = c.height = 64; const k = 64 / Math.max(w, h); c.getContext('2d').drawImage(art, x, y, w, h, (64 - w * k) / 2, (64 - h * k) / 2, w * k, h * k); return c.toDataURL(); };
 
-  return { resize, draw, drawMap, icon, recenter: () => { cam.x = null; } };
+  return { resize, draw, drawMap, icon, recenter: () => { cam.x = null; gait.clear(); } };
 }
