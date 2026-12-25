@@ -22,7 +22,7 @@ export function lightAt(minute) {
   return [1, 2, 3].map(n => Math.round(a[n] + (b[n] - a[n]) * k));
 }
 const WISH = { water: 'drop', food: 'meat', bed: 'bed' }, HOLD = { stone: 'iconStone', fiber: 'grass2', berries: 'basket', water: 'bucket', rope: 'iconRope' };
-const TOOL = { build: 'hammer', harvest: 'basket', pick: 'basket', wet: 'bucket', fetch: 'bucket', sow: 'seeds', cook: 'soup', collect: 'bucket' }; // lo que llevan en la mano al trabajar, si su dibujo no lo trae ya
+const TOOL = { build: 'hammer', harvest: 'basket', pick: 'basket', wet: 'bucket', fetch: 'bucket', sow: 'seeds', cook: 'soup', collect: 'bucket', chop: 'axe', mine: 'pick' }; // lo que llevan en la mano al trabajar, si su dibujo no lo trae ya
 // Cuadros de cada quehacer. Tsuki y Yami martillan (h) y se agachan (g); las hijas comen (e) y beben (d).
 const WORK = { build: 'h', harvest: 'g', pick: 'g', sow: 'g', wet: 'g', fetch: 'g', collect: 'g', drink: 'g', eat: 'g' }, KID_WORK = { meal: 'e', eat: 'e', sip: 'd', drink: 'd' }, RHYTHM = { h: 4.4, g: 1.5, e: 2.4, d: 1.3 };
 const SWING = { axe: ['a', 0.22, 0.42, 0.75], mine: ['p', 0.3, 0.5], hammer: ['h', 0.4], hoe: ['k', 0.3, 0.5], pick: ['g', 0.5] }; // golpes de Otoosan: cuadros y en qué momento pasa al siguiente
@@ -35,6 +35,7 @@ const SHADE = { chest: [25, 12], well: [36, 17], fire: [34, 16], lamp: [11, 6], 
 const HEADS = { tsuki: [-34, -40], otoosan: [-16, -52], yami: [4, -57], cot: [15, -30] }; // dónde queda la cabeza de quien está acostado: cada quien tiene su lugar en la cama grande
 const HOP_TIME = 0.5, BOUNCE = 0.45; // segundos que dura el brinco a la cama y lo que rebota el colchón
 const FLAMES = 8, FIRE_AT = { fire: ['hearthFire', 0, -6.6], torch: ['torchFire', 18.2, -30.7] }; // cuadros de la llama y dónde va, según lo que arde
+const COMBING = [['y1', 31, 60], ['y0', 33, 57], ['u1', 34, 45], ['u0', 35, 42]]; // el cepillo baja con la mano: cuadro de Otoosan y dónde queda su mano
 const LEAF = 0.92, WIDE = 1.45; // largo de la hoja de una puerta, en cuadros, y cuánto se abre (radianes)
 const CAST_SCALE = 1 / CAST_DENSITY;
 const CHUNK = 256; // el suelo se pinta por trozos, solo cerca de la cámara
@@ -354,6 +355,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     if (c.swing) { const [name, ...at] = SWING[c.swing.kind], n = c.swing.t / 0.5; return aim(name + at.filter(k => n >= k).length); }
     if (c.fishing) return aim(c.fishing.t < 0.22 ? 'r0' : c.fishing.t < 0.5 ? 'r1' : biting(c) ? 'r3' : 'r2');
     const move = !c.moving && !c.carry && (child ? KID_WORK : c.id !== 'otoosan' && WORK)?.[job]; if (move) return aim(turn(move, RHYTHM[move]));
+    if (!c.moving && !c.carry && (job === 'chop' || job === 'mine')) return aim('c0'); // los brazos al frente, con el hacha o el pico
     if (!c.moving && !c.carry && c.cheer > 0) { g.view = 'f'; g.flip = false; return [g, turn(child ? 'j' : 'w', 5)]; }
     if (c.idle > 14) { g.view = 'f'; g.flip = false; return [g, blink || (time + g.seed) % 9 < 1.2 ? 'tz' : 't0']; }
     g.view = side > up ? 's' : dy < 0 ? 'b' : 'f'; g.flip = g.view === 's' && dx < 0; const twin = !child && c.id !== 'otoosan', hands = c.carry && (g.view === 's' || (twin && g.view === 'f')) ? 'c' : g.view; if (hands === 'c') g.flip = dx < 0;
@@ -380,6 +382,10 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       g.font = '600 13px system-ui,sans-serif'; const w = Math.max(...rows.map(r => g.measureText(r).width)) + 18; g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-w / 2, -tall - 6, w, tall, 9); g.fill(); g.stroke(); g.beginPath(); g.moveTo(-5, -7); g.lineTo(0, 0); g.lineTo(5, -7); g.fill(); g.beginPath(); g.moveTo(-5, -6.5); g.lineTo(0, 0); g.lineTo(5, -6.5); g.stroke();
       g.fillStyle = '#17231e'; g.textAlign = 'center'; rows.forEach((r, i) => g.fillText(r, 0, -tall + 10 + i * 16)); });
   };
+  const comb = () => sprite('comb', 30, 22, 9, 11, g => { // un cepillo de madera; provisional hasta que llegue su dibujo
+    g.lineCap = 'round'; g.strokeStyle = '#3a2412'; g.lineWidth = 5.4; g.beginPath(); g.moveTo(-5, 0); g.lineTo(3, 0); g.stroke(); g.strokeStyle = '#b07a43'; g.lineWidth = 3.4; g.stroke();
+    g.strokeStyle = '#efe3c4'; g.lineWidth = 1; for (let i = 0; i < 6; i++) { g.beginPath(); g.moveTo(5 + i * 2, 1); g.lineTo(5 + i * 2, 6.5); g.stroke(); } g.fillStyle = '#b07a43'; g.strokeStyle = '#3a2412'; g.lineWidth = 1; g.beginPath(); g.roundRect(2.5, -3.6, 15, 6.2, 3); g.fill(); g.stroke(); g.fillStyle = '#d9a566'; g.fillRect(5, -2.4, 9, 1.3);
+  });
   const love = () => sign('love', 24, 24, 12, 12, g => picture(g, 'heart', 0, 0, 21));
   const bubble = name => sign('w' + name, 34, 38, 17, 36, g => {
     g.fillStyle = '#fffdf6'; g.strokeStyle = '#17231e'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(-4, -7); g.lineTo(0, -1); g.lineTo(4, -7); g.arc(0, -20, 13.5, 1.2, 1.94 + Math.PI * 2 - 0.001); g.closePath(); g.fill(); g.stroke(); picture(g, name, 0, -20, 19);
@@ -439,6 +445,21 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     cx.fillStyle = '#3d2614'; cx.beginPath(); for (const [px, py] of [[x, y], [x, y - tall], [x + tx, y + ty - tall], [x + tx + u.x, y + ty + u.y - tall], [x + tx + u.x, y + ty + u.y], [x + u.x, y + u.y]]) cx.lineTo(px, py); cx.closePath(); cx.fill();
     const was = cx.globalAlpha, dim = (o.x * o.x) / (LEAF * LEAF); cx.save(); cx.translate(x, y); cx.transform(u.x / w, u.y / w, 0, 1, 0, 0); put(sp, 0, 0); if (dim > 0.05) { cx.globalAlpha = was * dim; put(dyed(state === 'low' ? 'leafCut' : name, sp, '#1c0f0636'), 0, 0); } cx.restore(); // de este lado le da menos luz
   }
+  // El puesto del mercader: mostrador, toldo de rayas y él atrás. Es provisional: se cambia cuando llegue su arte.
+  const stallArt = () => sprite('stall', 170, 192, 85, 160, g => {
+    const at = (x, y, z = 0) => { const q = toScreen(x, y); return [q.x, q.y - z]; }, face = (color, ...pts) => { g.beginPath(); for (const p of pts) g.lineTo(...at(...p)); g.closePath(); g.fillStyle = color; g.fill(); g.strokeStyle = '#3a2412'; g.lineWidth = 1.2; g.lineJoin = 'round'; g.stroke(); };
+    const post = (x, y, z) => { const [a, b] = at(x, y), [, c] = at(x, y, z); g.lineCap = 'round'; for (const [w, k] of [[5, '#3a2412'], [3, '#96683a']]) { g.strokeStyle = k; g.lineWidth = w; g.beginPath(); g.moveTo(a, b); g.lineTo(a, c); g.stroke(); } };
+    blob(g, '#1d2a1848', 0, 2, 62, 30); post(-0.95, -0.55, 130); post(0.95, -0.55, 130);
+    const [mx, my] = at(-0.36, -0.12), [sx, sy, w, h, ax, ay] = CAST.otoosan_f0, k = CAST_SCALE; g.save(); g.translate(mx, my); g.drawImage(castArt, sx, sy, w, h, -ax * k, -ay * k, w * k, h * k); // el cuerpo es el de Otoosan, con jorongo, sombrero y bigote
+    g.lineWidth = 1.2; g.strokeStyle = '#3a1d12'; g.fillStyle = '#a8482f'; g.beginPath(); g.moveTo(-9, -52); g.quadraticCurveTo(0, -47, 9, -52); g.lineTo(18, -26); g.quadraticCurveTo(0, -17, -18, -26); g.closePath(); g.fill(); g.stroke(); g.strokeStyle = '#efc36a'; g.lineWidth = 2; g.beginPath(); g.moveTo(-15.6, -32); g.quadraticCurveTo(0, -23, 15.6, -32); g.stroke();
+    g.fillStyle = '#8d8478'; g.strokeStyle = '#4b433b'; g.lineWidth = 0.9; g.beginPath(); g.moveTo(0, -58); g.quadraticCurveTo(-7, -60, -9, -54); g.quadraticCurveTo(-4, -53, 0, -55.6); g.quadraticCurveTo(4, -53, 9, -54); g.quadraticCurveTo(7, -60, 0, -58); g.fill(); g.stroke();
+    g.fillStyle = '#d9b365'; g.strokeStyle = '#5f431c'; g.lineWidth = 1.3; g.beginPath(); g.ellipse(0, -77, 27, 8, 0, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.moveTo(-14, -79); g.quadraticCurveTo(-12, -97, 0, -98); g.quadraticCurveTo(12, -97, 14, -79); g.quadraticCurveTo(0, -73, -14, -79); g.fill(); g.stroke(); g.strokeStyle = '#a8482f'; g.lineWidth = 3; g.beginPath(); g.moveTo(-13.4, -81.5); g.quadraticCurveTo(0, -76, 13.4, -81.5); g.stroke(); g.restore();
+    face('#8a5d33', [-0.95, 0.62], [0.95, 0.62], [0.95, 0.62, 21], [-0.95, 0.62, 21]); face('#6f4826', [0.95, 0.62], [0.95, 0.12], [0.95, 0.12, 21], [0.95, 0.62, 21]); face('#b98550', [-1, 0.68, 23], [1, 0.68, 23], [1, 0.06, 23], [-1, 0.06, 23]);
+    g.strokeStyle = '#5a3a1e'; g.lineWidth = 1; for (const x of [-0.5, 0, 0.5]) { g.beginPath(); g.moveTo(...at(x, 0.62)); g.lineTo(...at(x, 0.62, 20)); g.stroke(); }
+    for (const [name, x, size] of [['basket', -0.74, 21], ['milk', -0.3, 16], ['veg', 0.1, 17], ['wool', 0.5, 17], ['seeds', 0.84, 14]]) { const [a, b] = at(x, 0.36, 23); picture(g, name, a, b - size * 0.4, size); }
+    post(-0.95, 0.62, 116); post(0.95, 0.62, 116);
+    for (let i = 0; i < 8; i++) { const a = -1.08 + i * 0.27, b = a + 0.27, color = i % 2 ? '#f3e6c8' : '#b4453a'; face(color, [a, -0.7, 134], [b, -0.7, 134], [b, 0.78, 116], [a, 0.78, 116]); const [x0, y0] = at(a, 0.78, 116), [x1, y1] = at(b, 0.78, 116); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y0 + 6); g.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + 15, x1, y1 + 6); g.lineTo(x1, y1); g.closePath(); g.fillStyle = i % 2 ? '#dccba4' : '#94342b'; g.fill(); g.lineWidth = 1; g.strokeStyle = '#3a2412'; g.stroke(); }
+  });
   // Llama que se mueve, con chispas que suben.
   function flame(b, q, time) {
     const [name, dx, dy] = FIRE_AT[b.type], seed = b.x * 3.7 + b.y * 1.3, x = q.x + (b.type === 'torch' && b.flip ? -dx : dx), y = q.y + dy; put(kit(name + Math.floor(time * 10 + seed) % FLAMES), x, y);
@@ -454,6 +475,9 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     if (d.kind === 'kiss') { // le toca la mejilla, se inclinan, cierran los ojos y se besan; ella, de puntitas
       const glide = (a, b) => { const v = Math.max(0, Math.min(1, (d.t - a) / (b - a))); return v * v * (3 - 2 * v); }, near = glide(KISS.near, KISS.meet) * (1 - glide(KISS.part, KISS.part + 0.6)), shut = near > 0.55, half = (15.6 + near) / (HW * 2), soft = shut ? Math.sin(time * 3.2) * 0.008 : 0;
       for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: -k, y: k }, moving: false, frame: o === c ? (shut ? 'sz' : 's0') : shut ? 'uz' : d.t < KISS.meet && d.t > 0.2 ? 'y0' : 's0', front: o === p, up: o === c ? near * 4.5 : 0, lean: -k * (near * 0.1 + soft) }); return pair;
+    }
+    if (d.kind === 'brush') { // ella le da la espalda y él le pasa el cepillo de arriba abajo; ella cierra los ojos a ratos
+      const half = 23.5 / (HW * 2), n = (d.t % 1.7) / 1.7; for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: d.side, y: -d.side }, moving: false, frame: o === c ? (d.t > 1 && d.t % 4 < 3.2 ? 'sz' : 's0') : COMBING[Math.min(3, Math.floor(n * 4))][0], front: o === p, up: 0, lean: o === c ? -d.side * (0.02 + Math.sin(n * Math.PI) * 0.025) : 0, brush: o === p ? COMBING[Math.min(3, Math.floor(n * 4))] : null }); return pair;
     }
     const pat = d.kind === 'pat', far = DUO[d.kind].gap * HW / Math.SQRT2, near = pat ? (kid && !c.grown ? 14 : 15) : kid ? 8 : 9.4, sway = Math.sin(time * 2) * 0.025, half = (far + (near - far) * ease) / (HW * 2); // medio cuerpo entre los dos
     for (const [o, k] of [[c, d.side], [p, -d.side]]) pair.set(o, { x: mid.x + half * k, y: mid.y - half * k, face: { x: -k, y: k }, moving: false, arms: !pat, frame: !pat ? null : o === c ? 'tz' : (kid && !c.grown ? 'u' : 'y') + (Math.sin(time * 6.5) > 0 ? 1 : 0), front: o === p, pat, up: 0, lean: (-k * 0.05 + sway) * ease });
@@ -556,6 +580,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       if (z <= pz) continue; const dx = Math.abs(q.x - pp.x), up = q.y - pp.y;
       if (b?.type === 'roof' ? dx < 66 && up > -46 && up < 140 : dx < 24 && up > 0 && up < WALL_TALL + 8) for (const id of ids) veiled.add(id ?? b);
     }
+    const shop = s.trader.here; if (shop) { const q = at(shop); if (seen(q)) { items.push({ z: shop.x + shop.y, q, shop }); solids.push({ x: shop.x, y: shop.y, hx: 0.75, hy: 0.45, z: shop.x + shop.y }); } }
     for (const o of s.items) { const q = at(o); if (seen(q)) items.push({ z: o.x + o.y, q, log: true }); }
     for (const f of s.falls) items.push({ z: f.x + f.y, q: at(f), fall: f });
     for (const f of s.puffs) items.push({ z: f.x + f.y, q: at(f), puff: f });
@@ -570,7 +595,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     items.sort((a, b) => a.z - b.z); // lo que está más abajo tapa a lo que está detrás
 
     const lights = [];
-    for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff, leaf, hung, o, fly, left } of items) {
+    for (const { z, q, name, size, c, a, b, v, ids, state, log, fall, puff, leaf, hung, o, fly, left, shop } of items) {
+      if (shop) { const up = q.y - pp.y; if (z > pz && Math.abs(q.x - pp.x) < 62 && up > 0 && up < 135) cx.globalAlpha = 0.4; put(stallArt(), q.x, q.y); cx.globalAlpha = 1; continue; }
       if (leaf) { if (ids?.some(id => veiled.has(id ?? leaf)) && z > pz) cx.globalAlpha = 0.17; doorLeaf(q, leaf, hung, state); cx.globalAlpha = 1; continue; }
       if (b || v) {
         const faint = ids?.some(id => veiled.has(id ?? b)); if (faint && z > pz) cx.globalAlpha = b?.type === 'roof' ? 0.1 : 0.17; // el techo casi desaparece: varias capas juntas volverían a taparlo
@@ -602,9 +628,11 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const flip = o?.frame ? (c === p || !o.pat) && o.face.x - o.face.y < 0 : g.flip;
       if (o) turned(sp, q.x, q.y - o.up, flip, flip ? -o.lean : o.lean, breath); else if (flip || breath !== 1) turned(sp, q.x, q.y, flip, 0, breath); else put(sp, q.x, q.y);
       if (o?.pat && c === p) { const k = Math.sin(time * 6.5), x = q.x + (flip ? -1 : 1) * (27 + k * 2), y = q.y - (frame[0] === 'u' ? 58 : 76); cx.strokeStyle = '#fffbe9cc'; cx.lineWidth = 1.4; for (const n of [-1, 1]) { cx.beginPath(); cx.arc(x, y + 9, 13 + n, n < 0 ? 3.5 : 5.4, n < 0 ? 4 : 5.9); cx.stroke(); } } // rayitas de la caricia
+      if (o?.brush) turned(comb(), q.x + (flip ? -1 : 1) * o.brush[1], q.y - o.brush[2], flip, o.brush[0][0] === 'y' ? -1.15 : -1.35);
       if (hand && g.view !== 'b') carried(c.carry, hand.x, hand.y);
       const job = c.act?.there && c.act.kind, tool = !c.carry && !/^[hged]/.test(frame) && TOOL[job], side = g.flip ? -1 : 1;
-      if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 * grow : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
+      if (tool === 'axe' || tool === 'pick') { const n = (time * 1.5) % 1; turned(kit(tool, 1), q.x + side * 33, q.y - 31, g.flip, n < 0.6 ? -1 * Math.sin(n / 0.6 * 1.57) : n < 0.72 ? -1 + (n - 0.6) / 0.12 * 1.7 : 0.7 * (1 - (n - 0.72) / 0.28)); }
+      else if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 * grow : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
       if (c === p && s.play) toyLine(q, at(s.play.toy), s.play.toy, time);
       if (c.fishing) { if (ROD_TIP[frame]) fishing(q, at(c.fishing), time, biting(c), ROD_TIP[frame]); } else if (job === 'fish') { const w = nearestRiver(c.x, c.y), l = Math.max(0.1, w.d), far = Math.min(l, w.edge + 0.8); fishing(q, at({ x: c.x + (w.x - c.x) / l * far, y: c.y + (w.y - c.y) / l * far }), time, c.act.time < 0.8); }
     }
@@ -623,7 +651,8 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const need = needsLeft(b.plan); need.forEach(([k, n], i) => tag(label(`${n} ${ITEM_NAMES[k]}`, 10, true), q.x, q.y - (12 + (need.length - 1 - i) * 13) / Z));
       if (!need.length) tag(label('¡A martillar!', 10, true), q.x, q.y - 12 / Z);
     }
-    for (const { a, b, q } of items) {
+    for (const { a, b, q, shop } of items) {
+      if (shop && far(shop) < 9) tag(label('Mercader', 12, true), q.x, q.y - 154);
       if (a?.ready) tag(bubble(BEASTS[a.kind].gives), q.x, q.y - KIT[a.kind + '1'][3] * 0.36 - 6 + bob(q)); else if (a?.charge) tag(label('!', 18, true), q.x, q.y - 50);
       if (b?.type === 'garden' && !b.plan && far(b) < 6 && plotNeeds(b)) tag(bubble({ sow: 'seeds', wet: 'drop', harvest: 'veg' }[plotNeeds(b)]), q.x, q.y - 26 + bob(q));
     }
@@ -672,7 +701,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     };
     for (const a of s.animals) if (BEASTS[a.kind].farm) { const q = at(a); blob(g, a.tame ? '#5d4c86' : '#17231ecc', q.x, q.y, 15); picture(g, a.kind + '1', q.x, q.y, 24); } // dónde andan los que puedes hacer tuyos
     const marks = LANDMARKS.map(l => mark(l, l.name, '#e6d9a8', 5));
-    marks.push(...LAKES.map(l => mark(l, l.name, '#8fc4bf', 5)), mark(campOf(s), s.structures.some(b => !b.plan) ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), mark(s.player, 'Tú', '#6f8fd0', 9));
+    marks.push(...LAKES.map(l => mark(l, l.name, '#8fc4bf', 5)), mark(campOf(s), s.structures.some(b => !b.plan) ? 'Campamento' : 'El claro', '#e0905c', 7), ...s.twins.map(c => mark(c, c.name, MARK[c.id], 8)), ...(s.trader.here ? [mark(s.trader.here, 'Mercader', '#e8c04f', 8)] : []), mark(s.player, 'Tú', '#6f8fd0', 9));
     marks.reverse().forEach(name);
   }
 

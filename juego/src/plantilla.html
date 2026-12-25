@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#17221b;color:var(--in
 #ctoday{text-align:center;font-size:11px;color:#d6ddd0;margin:-2px 0 7px}#ctoday b{color:#b9dd9c}
 .give{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.give button{min-width:0;min-height:42px;padding:3px 2px;font-size:11px;line-height:1.15;overflow:hidden}.give img{width:20px;height:20px}.give button.did{background:#33502f;border-color:#a8d69a88}
 #hint,#toast{position:absolute;left:50%;transform:translateX(-50%);background:#17231ef2;border-radius:10px;padding:8px 13px;max-width:90cqw;width:max-content;text-align:center;pointer-events:none}
-#hint{bottom:calc(var(--b) + 142px)}#hint:empty{display:none}#card.show~#hint{bottom:calc(var(--b) + 346px)}
+#hint{bottom:calc(var(--b) + 142px)}#hint:empty{display:none}#card.show~#hint{bottom:calc(var(--b) + 394px)}
 #toast{top:calc(var(--t) + 128px);max-width:calc(100cqw - 130px);opacity:0;transition:opacity .2s}#toast.show{opacity:1}
 #joy{position:absolute;left:calc(var(--l) + 4px);bottom:var(--b);width:124px;height:124px;border-radius:50%;background:#101a17b8;border:2px solid #ffffff60;touch-action:none}
 #knob{position:absolute;width:50px;height:50px;left:35px;top:35px;border-radius:50%;background:var(--accent);border:2px solid #fff;pointer-events:none}
@@ -66,9 +66,10 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,button.re
 @container game (max-height:480px){
 .top{flex-wrap:nowrap}.tools{top:calc(var(--t) + 62px)}#meter{top:calc(var(--t) + 66px)}#inventory{order:1}#clock{order:2}.actions{grid-template-columns:repeat(3,62px) 92px;width:auto}
 #hint{bottom:var(--b);left:calc(var(--l) + 134px);right:calc(var(--r) + 304px);transform:none;width:fit-content;max-width:none;margin:auto}#toast{top:calc(var(--t) + 46px);left:calc(50% + 50px);max-width:44cqw}
-#card{bottom:var(--b);left:calc(var(--l) + 134px);right:calc(var(--r) + 304px)}#card.show~#hint{bottom:calc(var(--b) + 200px)}.who{gap:4px}.who button{min-width:34px}#cbars .track{width:26px}
+#card{bottom:var(--b);left:calc(var(--l) + 134px);right:calc(var(--r) + 304px)}#card.show~#hint{bottom:calc(var(--b) + 200px)}.give{grid-template-columns:repeat(5,1fr)}.who{gap:4px}.who button{min-width:34px}#cbars .track{width:26px}
 #dialog{padding:10px 14px}#tabs{top:-10px;padding-right:52px}#close{order:-1;position:sticky;top:0;align-self:flex-end;width:44px;margin:0 0 -44px;padding:0;z-index:2;font-size:0}#close::before{content:'✕';font-size:17px}#map{grid-column:1}#mb ul{grid-column:2}#mb:has(#map){grid-template-columns:1.5fr 1fr;align-items:start}#mb.big{grid-template-columns:1fr!important}#mb.big #map{width:auto;max-width:100%;max-height:calc(100cqh - 96px);margin:auto}#dialog p,#dialog h2{padding-right:48px}}
-@container game (max-height:480px) and (max-width:700px){#inventory{gap:6px;padding:4px 7px}#inventory span:nth-child(5){display:none}.actions{grid-template-columns:repeat(3,54px) 78px}#card{left:calc(var(--l) + 130px);right:calc(var(--r) + 264px)}#hint{left:calc(var(--l) + 130px);right:calc(var(--r) + 264px)}.give{gap:4px}.give button{min-height:38px;font-size:10px}.give img{width:17px;height:17px}#card .track{width:18px}.track{width:24px}}
+@container game (max-height:700px) and (max-width:480px){.give button{min-height:36px}.give img{width:17px;height:17px}#card{padding:6px 8px}}
+@container game (max-height:480px) and (max-width:700px){#inventory{gap:6px;padding:4px 7px}#inventory span:nth-child(5){display:none}.actions{grid-template-columns:repeat(3,54px) 78px}#card{left:calc(var(--l) + 130px);right:calc(var(--r) + 264px)}#hint{left:calc(var(--l) + 130px);right:calc(var(--r) + 264px)}.give{grid-template-columns:repeat(4,1fr);gap:4px}.give button{min-height:38px;font-size:10px}#card.show~#hint{bottom:calc(var(--b) + 236px)}.give img{width:17px;height:17px}#card .track{width:18px}.track{width:24px}}
 </style>
 </head>
 <body>
@@ -80,7 +81,7 @@ button:active{background:#526b50}button:disabled{opacity:.45}button.on,button.re
 <div class="who"><button id="prev" aria-label="Anterior">‹</button><button id="rename" aria-label="Cambiar nombre">✏️</button><div><b id="cname"></b><span id="cinfo"></span></div><button id="uncard" aria-label="Cerrar tarjeta">✕</button><button id="next" aria-label="Siguiente">›</button></div>
 <div id="cbars"></div>
 <div id="ctoday"></div>
-<div class="give"><button id="gcare"></button><button id="gkiss"></button><button id="gdance"></button><button id="gplay"></button><button id="gfish"></button><button id="gfood"></button><button id="gwater"></button><button id="ggift"></button></div>
+<div class="give"><button id="gcare"></button><button id="gkiss"></button><button id="gdance"></button><button id="gbrush"></button><button id="gtask"></button><button id="gplay"></button><button id="gfish"></button><button id="gfood"></button><button id="gwater"></button><button id="ggift"></button></div>
 </div>
 <div id="hint" role="status">Cargando el bosque…</div><div id="toast" role="status"></div>
 <div id="joy" aria-label="Joystick"><div id="knob"></div></div>

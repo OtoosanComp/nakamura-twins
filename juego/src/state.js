@@ -1,5 +1,5 @@
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
-import { VERSION, MAP, HOME, SOLID, CARE, NATURES, GROW_DAYS, BUILDS, BEASTS, TRUST, LOG_WOOD, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES } from './config.js';
+import { VERSION, MAP, HOME, SOLID, CARE, NATURES, GROW_DAYS, BUILDS, BEASTS, TRUST, LOG_WOOD, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES, TRADER, TRADES, DISHES } from './config.js';
 import { CLASSIC, newWorld, BIG } from './land.js';
 import { useWorld, seedResources, isFree, freeSpot, findRoute } from './world.js';
 import { TURNS, settledInventory, needsLeft, snap, tidy } from './camp.js';
@@ -13,7 +13,8 @@ export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 
 export const newState = (now = Date.now(), world = CLASSIC) => ({
   world: useWorld(world), version: VERSION, day: 1, minute: 480, lastSeen: now,
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
-  inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0 },
+  inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0, omelet: 0, pie: 0, stew: 0, bell: 0, ribbon: 0, toyfish: 0 },
+  known: [], trader: { next: TRADER.first, here: null }, // recetas aprendidas y el mercader: qué día vuelve y, si está, dónde y con qué
   structures: [], items: [], animals: [], order: null, children: [], familyEventLog: [], goals: [], done: {},
   news: [], falls: [], puffs: [], fx: [], cues: [], play: null, scene: null, duo: null, doors: new Map(), voice: { t: 0, busy: 0, quiet: 0, wait: 8, said: {} }, // avisos, árboles cayendo, corazones, sonidos, juego y mimos: solo del momento, no se guardan
   twins: [
@@ -91,10 +92,13 @@ export function normalize(raw, now = Date.now()) {
     b.home = { x: at(a.home, 'x', b.x), y: at(a.home, 'y', b.y) }; b.trust = farm ? Math.floor(num(a.trust, 0, 0, TRUST)) : 0;
     b.tame = farm && a.tame === true && s.animals.filter(o => o.tame).length < MAX_FARM; b.follow = b.tame && a.follow === true; b.days = Math.floor(num(a.days, 0, 0, 9)); b.ready = b.tame && a.ready === true; s.animals.push(b);
   });
-  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame', 'attention', 'toy', 'cozy', 'swim', 'pat']) if (raw.done[k] === true) s.done[k] = true;
+  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame', 'attention', 'toy', 'cozy', 'swim', 'pat', 'trade', 'task', 'brush']) if (raw.done[k] === true) s.done[k] = true;
   if (isObj(raw.order) && ['morning', 'afternoon', 'night'].includes(raw.order.phase) && Array.isArray(raw.order.left)) {
     s.order = { phase: raw.order.phase, kind: { morning: 'water', afternoon: 'food', night: 'bed' }[raw.order.phase], left: raw.order.left.filter(id => [...s.twins, ...s.children].some(c => c.id === id)) };
   }
+  if (Array.isArray(raw.known)) s.known = Object.keys(DISHES).filter(k => DISHES[k].secret && raw.known.includes(k));
+  s.trader.next = isObj(raw.trader) ? Math.floor(num(raw.trader.next, s.day, 1, s.day + 9)) : Math.max(TRADER.first, s.day); const stall = raw.trader?.here; // en partidas de antes de la 0.14, llega cuanto antes
+  if (isObj(stall) && Number.isFinite(stall.x) && Number.isFinite(stall.y)) s.trader.here = { type: 'stall', x: num(stall.x, 0, 2, MAP - 2), y: num(stall.y, 0, 2, MAP - 2), day: Math.floor(num(stall.day, s.day, 1, s.day)), offers: list(stall.offers).filter(o => Object.hasOwn(TRADES, o.id)).slice(0, 8).map(o => ({ id: o.id, left: Math.floor(num(o.left, 0, 0, TRADES[o.id].times)) })) };
   const o = isObj(raw.settings) ? raw.settings : {}, set = s.settings;
   if ([30, 60].includes(o.fps)) set.fps = o.fps;
   if ([1, 1.5, 2].includes(o.quality)) set.quality = o.quality;
@@ -115,7 +119,7 @@ export function serialize(s, now = Date.now()) {
   const animals = s.animals.filter(a => a.kind !== 'fox').map(({ kind, x, y, home, trust, tame, follow, days, ready }) => ({ kind, x: cm(x), y: cm(y), ...(trust || tame ? { trust, tame, follow, days, ready, home: { x: cm(home.x), y: cm(home.y) } } : {}) }));
   return JSON.stringify({
     version: VERSION, world: s.world, day: s.day, minute: s.minute, lastSeen: now, player: person(s.player), twins: s.twins.map(person),
-    children: s.children.map(person), inventory: settledInventory(s), structures: s.structures, items: s.items, animals, goals: s.goals, done: s.done, order: s.order, familyEventLog: s.familyEventLog.slice(-50),
+    children: s.children.map(person), inventory: settledInventory(s), structures: s.structures, items: s.items, animals, goals: s.goals, done: s.done, known: s.known, trader: s.trader, order: s.order, familyEventLog: s.familyEventLog.slice(-50),
     amounts: Object.fromEntries(s.resources.filter(r => r.amount !== r.max).map(r => [r.id, r.amount])), settings: s.settings,
   });
 }
@@ -149,7 +153,7 @@ export function moveAway(s, world, now = Date.now()) {
   const raw = JSON.parse(serialize(s, now)), bag = raw.inventory; bag.wood += s.items.filter(i => i.type === 'log').length * LOG_WOOD;
   for (const b of s.structures) { const { cost } = BUILDS[b.type]; for (const k in cost) bag[k] += cost[k] - (b.plan?.need[k] || 0); if (b.crop) bag.seeds++; }
   if (s.minute >= 480) raw.day++; raw.minute = 480; for (const c of [...raw.twins, ...raw.children]) delete c.today; // llegan por la mañana
-  raw.world = useWorld(world); const around = (o, i, n, far) => Object.assign(o, { x: HOME.x + Math.cos(i / n * 6.283) * far, y: HOME.y + Math.sin(i / n * 6.283) * far });
+  raw.trader = { next: raw.day + 1 }; raw.world = useWorld(world); const around = (o, i, n, far) => Object.assign(o, { x: HOME.x + Math.cos(i / n * 6.283) * far, y: HOME.y + Math.sin(i / n * 6.283) * far });
   Object.assign(raw.player, HOME); raw.twins.forEach((c, i) => around(c, i + 0.4, 2, 2)); raw.children.forEach((c, i, l) => around(c, i, l.length, 3));
   raw.animals = raw.animals.filter(a => a.tame).map((a, i, l) => { around(a, i, l.length, 5); return { ...a, home: { x: a.x, y: a.y } }; });
   const m = normalize({ ...raw, structures: [], items: [], amounts: {}, order: null }, now); for (const a of m.animals) { Object.assign(a, freeSpot(m, a.x, a.y, 0.45) || HOME); a.home = { x: a.x, y: a.y }; } return m;

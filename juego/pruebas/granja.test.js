@@ -88,7 +88,7 @@ test('huerto: sembrar, regar cada día y cosechar', () => {
 
 test('cocina y comida: lo crudo se cocina y cada platillo llena distinto', () => {
   const s = clear(); Object.assign(s.inventory, { berries: 0, fish: 2, meat: 1, veg: 2, egg: 2, water: 2 }); s.player.needs.hunger = 80;
-  for (const id in DISHES) { assert.ok(farm.canCook(s, id), id); assert.match(farm.cook(s, id), /Cocinaste/); } assert.deepEqual([s.inventory.grill, s.inventory.roast, s.inventory.soup, s.inventory.fish, s.inventory.water], [1, 1, 4, 1, 0]);
+  for (const id of Object.keys(DISHES).filter(id => !DISHES[id].secret)) { assert.ok(farm.canCook(s, id), id); assert.match(farm.cook(s, id), /Cocinaste/); } assert.deepEqual([s.inventory.grill, s.inventory.roast, s.inventory.soup, s.inventory.fish, s.inventory.water], [1, 1, 4, 1, 0]);
   assert.match(farm.cook(s, 'soup'), /Falta/); assert.match(eat(s, s.player), /pescado asado|carne asada/); assert.ok(s.player.needs.hunger <= 30);
   const t = s.twins[0], love = t.bond; t.needs.hunger = 60; for (const k of ['roast', 'soup']) s.inventory[k] = 0; s.inventory.grill = 1; assert.match(eat(s, t), /encanta/); assert.ok(t.bond > love);
   Object.assign(s.inventory, Object.fromEntries(Object.keys(FOOD).map(k => [k, 0]))); t.needs.hunger = 60; assert.match(eat(s, t), /crudo/); s.inventory.fish = s.inventory.egg = s.inventory.meat = 0; assert.match(eat(s, t), /No tienes comida/);

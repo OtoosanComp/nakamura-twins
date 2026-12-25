@@ -1,7 +1,7 @@
 """Convierte las voces y las canciones en src/voces.js y src/musica.js.
 
 Uso: python3 arte/voces.py CARPETA
-CARPETA tiene, por cada voz, sus frases (tsuki.mp3) y dos tomas de onomatopeyas (tsuki1.mp3, tsuki2.mp3), frases.json con el segundo en que empieza cada frase, y las canciones
+CARPETA tiene, por cada voz, sus frases (tsuki.mp3) dos tomas de onomatopeyas (tsuki1.mp3, tsuki2.mp3) y una de frases más nuevas (tsuki3.mp3), frases.json con el segundo en que empieza cada frase, y las canciones
 (morning, midday, evening y night.mp3). Las tomas originales no se guardan en el repositorio.
 """
 import base64, json, subprocess, sys
@@ -21,6 +21,8 @@ SHORT = {
     'yami2': (ADULT, [(.04, .86), (2.12, 3.02), (3.7, 4.66), (5.31, 5.84), (6.3, 9.4), (9.5, 10.46), (10.6, 12), (12.68, 15.7), (16.52, 17.93), (17.95, 18.8), (19.32, 20.56)]),
     'kid1': (KID, [(.08, .8), (2.26, 3.06), (4.28, 5.14), (5.79, 6.4), (7.3, 8.18), (8.8, 9.78), (10.49, 11.06), (11.92, 14.9), (15.64, 16.48), (17.24, 18.25), (18.76, 19.68)]),
     'kid2': (KID, [(.08, .8), (2.28, 3.14), (4.58, 5.38), (6.34, 6.82), (8.16, 9.94), (10.44, 11.7), (12.4, 13.14), (14.12, 17.02), (17.84, 18.86), (19.62, 20.42), (21.15, 22.08)]),
+    # Frases de la 0.14, en una toma aparte por voz.
+    'tsuki3': (['brush', 'ok'], [(.12, 2.6), (3.75, 5.6)]), 'yami3': (['brush', 'ok'], [(.04, 2.3), (3.1, 4.96)]), 'kid3': (['ok'], [(.1, 2.32)]),
 }
 SONGS = {'morning': (360, 660), 'midday': (660, 960), 'evening': (960, 1200), 'night': (1200, 360)}  # de qué minuto a qué minuto del día suena cada una
 
@@ -47,7 +49,7 @@ def main(folder):
     for who, names in LINES.items():
         say = voices[who] = {}; report = []
         for name, a in zip(names, split(read(folder / f'{who}.mp3'), starts[who])): a = clean(a); say[name] = [pack(a, '36k')]; report.append(f'{name} {len(a) / SR:.1f}')
-        for take in (who + '1', who + '2'):
+        for take in (who + '1', who + '2', who + '3'):
             whole = read(folder / f'{take}.mp3')
             for name, (i, j) in zip(*SHORT[take]):
                 a = clean(whole[int(i * SR):int(j * SR)]); say.setdefault(name, []).append(pack(a, '40k')); report.append(f'{name} {len(a) / SR:.2f} ({loud(a)[1]:.0f})')

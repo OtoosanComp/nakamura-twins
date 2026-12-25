@@ -1,19 +1,21 @@
 // Arranque, controles, interfaz y bucle principal.
-import { GAME, RECIPES, FOOD, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT } from './config.js';
+import { GAME, RECIPES, FOOD, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT, GIFTS, TASKS, TRADES } from './config.js';
 import { newWorld } from './land.js';
 import { phone, phoneStore, phoneEdges, packSave, unpackSave, createProbe } from './phone.js';
 import { PAST, load, save, newState, normalize, serialize, moveAway, peek, past } from './state.js';
 import { tick, applyOffline, sleep, gather, nearbyTargets, eat, drink, craft, canCraft, costText, births, mood, activity, isCritical, fallsAsleep } from './sim.js';
-import { gift, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, whyNotBoth, tooTired, names, childWhyNot, invite, decideScene, finishScene } from './bond.js';
+import { gift, giftsLeft, treat, delight, startPlay, stopPlay, tug, givenToday, whyNot, whyNotBoth, tooTired, names, childWhyNot, invite, decideScene, finishScene } from './bond.js';
 import { startDuo, duoWhyNot } from './duo.js';
 import { speak } from './talk.js';
+import { tasksFor, taskWhyNot, giveTask, dropTask } from './tasks.js';
+import { trade, canTrade, tradeText, some } from './trader.js';
 import { NAME_KEYS, NAME_MAX, typeKey, cleanName, randomName } from './names.js';
 import { ATLAS_URL } from './atlas.js';
 import { CAST_URL } from './cast.js';
 import { KIT_URL } from './kit.js';
 import { navOf, dist } from './world.js';
 import { isChild, natureOf, phaseOf, shownFamily } from './camp.js';
-import { GOALS, foodLeft, bestFood, fills, canCook, cook, biting, stockAnimals } from './farm.js';
+import { GOALS, foodLeft, bestFood, fills, canCook, knows, cook, biting, stockAnimals } from './farm.js';
 import { createRenderer, ZOOM } from './render.js';
 import { createBuilder } from './builder.js';
 import { createSound, VOLUMES } from './sound.js';
@@ -65,13 +67,13 @@ function persist(manual) {
 }
 
 // ---------- Panel superior ----------
-const ICONS = { wood: 'plank', stone: 'rock', fiber: 'grass2', berries: 'basket', water: 'bucket', fish: 'fish', rope: 'iconRope', rod: 'rodIcon', seeds: 'seeds', veg: 'veg', egg: 'egg', milk: 'milk', wool: 'wool', scarf: '🧣', meat: 'rawMeat', grill: 'grill', roast: 'roast', soup: 'soup' };
+const ICONS = { wood: 'plank', stone: 'rock', fiber: 'grass2', berries: 'basket', water: 'bucket', fish: 'fish', rope: 'iconRope', rod: 'rodIcon', seeds: 'seeds', veg: 'veg', egg: 'egg', milk: 'milk', wool: 'wool', scarf: '🧣', meat: 'rawMeat', grill: 'grill', roast: 'roast', soup: 'soup', omelet: '🍳', pie: '🥧', stew: '🍲', bell: '🔔', ribbon: '🎀', toyfish: '🐠' };
 const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para construir y hacer cuerda', berries: 'Un bocado; también para los animales', water: 'Para beber, regar y cocinar', fish: 'Ásalo en la fogata', rope: 'Para la caña y el tendedero', rod: 'Pesca en el río o el lago', seeds: 'Siémbralas en un huerto', veg: 'Se comen o se hacen sopa', egg: 'Para la sopa de huevo',
-  milk: 'Quita hambre y sed', wool: 'Teje una bufanda', scarf: 'Regálasela a alguien', meat: 'Ásala en la fogata: es lo que más llena', grill: 'A las nekomimis les encanta', roast: 'Una comida completa', soup: 'Quita hambre y algo de sed' };
+  milk: 'Quita hambre y sed', wool: 'Teje una bufanda', scarf: 'Regálasela a alguien', meat: 'Ásala en la fogata: es lo que más llena', grill: 'A las nekomimis les encanta', roast: 'Una comida completa', soup: 'Quita hambre y algo de sed', omelet: 'Rápido y rico', pie: 'Lo que más cariño da al comer', stew: 'Rinde para varios', bell: 'Regálaselo a alguien', ribbon: 'Regálaselo a alguien', toyfish: 'Regálaselo a alguien: las divierte mucho' };
 const pics = {}, pic = name => (pics[name] ||= /^[a-z]/i.test(name) ? `<img src="${view.icon(name)}" alt="">` : name), item = k => pic(ICONS[k]);
 const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['pick', 'Piedra'], boulder: ['pick', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
   pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'],
-  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], swim: ['🏊', 'Nadar'], ashore: ['🏖️', 'Salir'], spray: ['drop', 'Salpicar'], endplay: ['✋', 'Terminar'] };
+  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], trade: ['🧺', 'Cambiar'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], swim: ['🏊', 'Nadar'], ashore: ['🏖️', 'Salir'], spray: ['drop', 'Salpicar'], endplay: ['✋', 'Terminar'] };
 function show(t) { // dibujo y texto del botón para cada cosa que se puede hacer
   if (!t) return ['✋', 'Recoger'];
   if (t.kind === 'reel') return ['rodIcon', biting(s.player) ? '¡Jala!' : 'Soltar']; if (t.kind === 'lead') return [t.animal.kind + '1', t.animal.follow ? 'Quedarse' : 'Que siga'];
@@ -87,7 +89,7 @@ function targets() {
   const c = household().filter(c => dist(c, s.player) < 2 && !(c.act?.kind === 'sleep' && c.act.there)).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0]; return [first, c && { kind: 'care', c }];
 }
 function act(t) {
-  if (t?.kind === 'cook') { cookMenu(); return ''; } if (t?.kind === 'cozy') { cozyMenu(t.bed); return ''; }
+  if (t?.kind === 'cook') { cookMenu(); return ''; } if (t?.kind === 'trade') { tradeMenu(); return ''; } if (t?.kind === 'cozy') { cozyMenu(t.bed); return ''; }
   return t?.kind === 'care' ? startDuo(s, t.c, 'hug') : t?.kind === 'tug' ? tug(s) : t?.kind === 'endplay' ? stopPlay(s) : gather(s, t);
 }
 const WISHES = { water: ['drop', 'Agua'], food: ['meat', 'Comida'], bed: ['bed', 'Camas'] };
@@ -123,13 +125,13 @@ const household = () => [...s.twins, ...s.children], selected = () => household(
 const write = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }; // los nombres los escribe el jugador: solo como texto
 function card() {
   const c = selected(); $('card').classList.toggle('show', !!c); if (!c) return;
-  $('gkiss').hidden = isChild(c); write('cname', c.name); write('cinfo', `${isChild(c) ? `${c.grown ? 'Joven' : 'Niña'} ${natureOf(c).name} · ` : ''}${mood(c)} · ${activity(c)}`); $('rename').hidden = !isChild(c);
+  $('gkiss').hidden = $('gbrush').hidden = isChild(c); const gifts = giftsLeft(s), many = gifts.reduce((n, k) => n + s.inventory[k], 0); write('cname', c.name); write('cinfo', `${isChild(c) ? `${c.grown ? 'Joven' : 'Niña'} ${natureOf(c).name} · ` : ''}${mood(c)} · ${c.task ? '📋 ' : ''}${activity(c)}`); $('rename').hidden = !isChild(c);
   put('cbars', bars(c) + bar(pic('heart'), 'Cariño', c.bond));
   const did = givenToday(c), daily = Object.keys(CARE).filter(k => CARE[k].daily), food = bestFood(s, c, s.order?.kind === 'food' && s.order.left.includes(c.id)), fresh = s.inventory.fish;
   const love = natureOf(c)?.loves, nice = k => CARE[k].name + (k === love ? ' 💗' : ''); // lo que más disfruta cada hija
   put('ctoday', did.length === daily.length ? '<b>⭐ Hoy tuvo toda tu atención</b>' : `Hoy: ${daily.map(k => (did.includes(k) ? `<b>✓ ${nice(k)}</b>` : nice(k))).join(' · ')}${love === 'dance' ? ' · bailar 💗' : ''}`);
-  for (const [id, icon, label, off, kind] of [['gcare', '🤗', 'Abrazar', !!s.duo, 'hug'], ['gkiss', 'heart', 'Besar', !!s.duo || !!duoWhyNot(s, c, 'kiss')], ['gdance', '💃', 'Bailar', !!s.duo], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', '🧣', `Bufanda (${s.inventory.scarf})`, !s.inventory.scarf]]) {
-    put(id, `${pic(icon)} ${label}`); $(id).disabled = off; $(id).classList.toggle('did', did.includes(kind));
+  for (const [id, icon, label, off, kind] of [['gcare', '🤗', 'Abrazar', !!s.duo, 'hug'], ['gkiss', 'heart', 'Besar', !!s.duo || !!duoWhyNot(s, c, 'kiss')], ['gdance', '💃', 'Bailar', !!s.duo], ['gbrush', '💆', 'Cepillar', !!s.duo, 'brush'], ['gtask', '📋', c.task ? TASKS[c.task.kind].name : 'Pedirle…', false, 'task'], ['gplay', '🪶', 'Jugar', !!s.play, 'play'], ['gfish', 'fish', `Pescado (${fresh})`, !fresh, 'fish'], ['gfood', food ? ICONS[food] : 'basket', `Comida (${foodLeft(s)})`, !food], ['gwater', 'drop', `Agua (${s.inventory.water})`, s.inventory.water < 1], ['ggift', gifts.length === 1 ? ICONS[gifts[0]] : '🎁', gifts.length === 1 ? `${GIFTS[gifts[0]].name} (${many})` : `Regalos (${many})`, !many]]) {
+    put(id, `${pic(icon)} ${label}`); $(id).disabled = off; $(id).classList.toggle('did', kind === 'task' ? !!c.task : kind === 'brush' ? !!c.today.brush : did.includes(kind));
   }
 }
 function turn(step) { const all = household(), i = all.findIndex(c => c.id === chosen); chosen = all[(i + step + all.length) % all.length].id; hud(true); }
@@ -191,7 +193,22 @@ $('drink').onclick = say(() => drink(s, s.player));
 $('zoom').onclick = () => { zoomTo(s.settings.zoom > 1.3 ? 1 : ZOOM.near); hud(true); };
 $('craft').onclick = () => { if (dreaming) return; chosen = null; $('hint').textContent = ''; builder.open(); };
 function cookMenu() {
-  modal('Cocinar', 'Lo que está crudo se cocina aquí. Tsuki y Yami también cocinan solas cuando hay con qué.', Object.entries(DISHES).map(([id, d]) => ({ pic: d.gives || id, label: d.name, note: `${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]} (hay ${s.inventory[k]})`).join(' + ')}\n${d.makes > 1 ? `Rinde ${d.makes} · ` : ''}${fills(d.gives || id)} (${FOOD[d.gives || id].hunger}) · Listos: ${s.inventory[d.gives || id]}`, off: !canCook(s, id), stay: true, fn: () => { toast(cook(s, id)); cookMenu(); persist(); } })), true);
+  modal('Cocinar', 'Lo que está crudo se cocina aquí. Tsuki y Yami también cocinan solas cuando hay con qué.' + (Object.keys(DISHES).some(id => !knows(s, id)) ? ' El mercader enseña más recetas.' : ''), Object.entries(DISHES).filter(([id]) => knows(s, id)).map(([id, d]) => ({ pic: d.gives || id, label: d.name, note: `${Object.entries(d.cost).map(([k, n]) => `${n} ${ITEM_NAMES[k]} (hay ${s.inventory[k]})`).join(' + ')}\n${d.makes > 1 ? `Rinde ${d.makes} · ` : ''}${fills(d.gives || id)} (${FOOD[d.gives || id].hunger}) · Listos: ${s.inventory[d.gives || id]}`, off: !canCook(s, id), stay: true, fn: () => { toast(cook(s, id)); cookMenu(); persist(); } })), true);
+}
+function tradeMenu() { // trueques del día: lo que pide y lo que da
+  const here = s.trader.here; if (!here) return toast('El mercader ya se fue.');
+  modal('Mercader', '«¡Buenas! ¿Qué me cambias hoy?» Aquí no se usa dinero: das una cosa y te llevas otra. Se va al atardecer.', here.offers.map(o => { const t = TRADES[o.id], text = tradeText(o.id), k = t.learn || Object.keys(t.get)[0], known = t.learn && s.known.includes(t.learn);
+    return { pic: ICONS[k], label: text.get, note: known ? 'Ya la sabes: cocínala en la fogata.' : `Das: ${Object.entries(t.give).map(([k, n]) => `${some(n, k)} (hay ${s.inventory[k]})`).join(' + ')}\n${t.learn ? `${fills(k)} (${FOOD[k].hunger})` : o.left ? `Quedan: ${o.left}` : 'Se acabó'}`, off: !canTrade(s, o), stay: true, fn: () => { toast(trade(s, o)); tradeMenu(); persist(); } }; }), true);
+}
+function giftMenu(c) {
+  modal(`Un regalo para ${c.name}`, '', giftsLeft(s).map(k => ({ pic: ICONS[k], label: GIFTS[k].name, note: `Tienes: ${s.inventory[k]}\nCariño: +${GIFTS[k].bond}`, fn: () => { toast(gift(s, c, k)); persist(); } })), true); return '';
+}
+const TASK_PICS = { carry: 'log', chop: 'axe', mine: 'pick', hunt: 'rawMeat', fish: 'rodIcon', fetch: 'bucket', pick: 'basket', garden: 'veg', cook: 'soup', collect: 'egg', follow: '👣', rest: '💤' };
+function taskMenu(c) { // encargos: cada quien hace lo que puede según su edad
+  const why = taskWhyNot(s, c, 'carry'), easy = taskWhyNot(s, c, 'follow');
+  modal(`¿Qué le pides a ${c.name}?`, why ? `${why}` : 'Lo hace unas vueltas y te avisa al terminar. Antes atiende su sed, su hambre y su sueño.', [
+    ...(c.task ? [{ pic: '🕊️', label: 'Que haga lo que quiera', note: `Ahora: ${TASKS[c.task.kind].name.toLowerCase()}`, on: true, fn: () => toast(dropTask(s, c)) }] : []),
+    ...tasksFor(c).map(k => ({ pic: TASK_PICS[k], label: TASKS[k].name, note: TASKS[k].note, on: c.task?.kind === k, off: !!(k === 'follow' || k === 'rest' ? easy : why), fn: () => { toast(giveTask(s, c, k), 3200); if (c.task && k !== 'follow') chosen = null; } }))], true);
 }
 function bagMenu(tab = 'have') { // lo que hay y lo que se puede hacer con ello
   const have = Object.keys(ICONS).filter(k => s.inventory[k] > 0), craftable = tab === 'make';
@@ -220,8 +237,9 @@ $('family').onclick = $('needs').onclick = () => { // abre a la más cercana; ot
   chosen = selected() ? null : household().sort((a, b) => dist(a, s.player) - dist(b, s.player))[0].id; hud(true);
 };
 $('prev').onclick = () => turn(-1); $('next').onclick = () => turn(1); $('uncard').onclick = () => { chosen = null; hud(true); };
-for (const [id, fn] of [['gfood', eat], ['gwater', drink], ['gfish', treat], ['ggift', gift]]) $(id).onclick = say(() => fn(s, selected()));
-for (const [id, kind] of [['gcare', 'hug'], ['gkiss', 'kiss'], ['gdance', 'dance']]) $(id).onclick = say(() => { const text = startDuo(s, selected(), kind); if (s.duo) chosen = null; return text; });
+for (const [id, fn] of [['gfood', eat], ['gwater', drink], ['gfish', treat]]) $(id).onclick = say(() => fn(s, selected()));
+for (const [id, kind] of [['gcare', 'hug'], ['gkiss', 'kiss'], ['gdance', 'dance'], ['gbrush', 'brush']]) $(id).onclick = say(() => { const text = startDuo(s, selected(), kind); if (s.duo) chosen = null; return text; });
+$('ggift').onclick = say(() => (giftsLeft(s).length > 1 ? giftMenu(selected()) : gift(s, selected()))); $('gtask').onclick = () => taskMenu(selected());
 $('gplay').onclick = say(() => { const text = startPlay(s, selected()); if (s.play) chosen = null; return text; });
 $('rename').onclick = () => askName(selected());
 $('clock').onclick = () => {

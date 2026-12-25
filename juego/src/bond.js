@@ -1,5 +1,5 @@
 // Cariño: la atención de cada día, el pescado fresco, jugar con una pluma y los mimos en la cama grande. Sin nada de pantalla.
-import { CARE, CARE_BONUS, EFFORT, CHILD_BOND, MAX_CHILDREN, MAX_MEMORIES, SOLID, RAW_FISH } from './config.js';
+import { CARE, CARE_BONUS, GIFTS, EFFORT, CHILD_BOND, MAX_CHILDREN, MAX_MEMORIES, SOLID, RAW_FISH } from './config.js';
 import { dist, isFree, freeSpot, walk, walled } from './world.js';
 import { isChild, traits, natureOf, add, addBond, willHelp, satisfy, putDown, cue, pop } from './camp.js';
 import { speak } from './talk.js';
@@ -35,9 +35,10 @@ export function care(s, chosen) { // un abrazo
   if (!gain) return `${c.name} ya tuvo muchos abrazos hoy, pero no se queja.`;
   return { tsuki: 'Tsuki se queda a tu lado, algo más relajada.', yami: 'Yami te abraza emocionada.' }[c.id] || `${c.name} sonríe contenta.`;
 }
-export function gift(s, c) {
-  if (s.inventory.scarf < 1) return nope(s, 'No tienes nada que regalar. Teje una bufanda con lana.');
-  s.inventory.scarf--; addBond(c, 15); add(c, 'fun', -20); delight(s, c, true, 'thanks'); return `${c.name} se puso la bufanda y no se la quiere quitar.`;
+export const giftsLeft = s => Object.keys(GIFTS).filter(k => s.inventory[k] > 0);
+export function gift(s, c, k = giftsLeft(s)[0]) {
+  if (!k || s.inventory[k] < 1) return nope(s, 'No tienes nada que regalar. Teje una bufanda con lana o búscale algo al mercader.');
+  const g = GIFTS[k]; s.inventory[k]--; addBond(c, g.bond); add(c, 'fun', -g.fun); delight(s, c, true, 'thanks'); remember(c, `Otoosan le regaló: ${g.name.toLowerCase()}`); return `${c.name} ${g.text}`;
 }
 export function treat(s, c) { // pescado fresco: lo que más les gusta
   if (s.inventory.fish < 1) return nope(s, 'No tienes pescado fresco. Pesca en el río o en el lago.');

@@ -161,7 +161,7 @@ function* solidsNear(s, x, y, reach, beast) {
   for (const r of resourcesNear(s, x, y, reach + 1)) if (radiusOf(r)) yield r;
   const { cells } = digest(s), far = reach + 2;
   if (cells.size) for (let j = Math.floor((y - far) / CELL); j <= (y + far) / CELL; j++) for (let i = Math.floor((x - far) / CELL); i <= (x + far) / CELL; i++) for (const b of cells.get(j * COLS + i) || []) if (barrier(b, beast)) yield b;
-  yield* LANDMARKS;
+  yield* LANDMARKS; if (s.trader?.here) yield s.trader.here;
 }
 
 // ¿Hay una pared entre dos puntos cercanos? A través de ella no se alcanza nada; por la entrada, sí.
@@ -237,7 +237,7 @@ export function navOf(s) {
     for (const l of LANDMARKS) stamp(waterGrid, l, SOLID[l.type], 1);
   }
   if (!ix.nav) { ix.nav = waterGrid.slice(); ix.built.clear(); for (const r of s.resources) if (radiusOf(r)) stamp(ix.nav, r, radiusOf(r), 1); }
-  for (const b of digest(s).solid) if (radiusOf(b) && !ix.built.has(b)) { ix.built.add(b); stamp(ix.nav, b, radiusOf(b), 1); }
+  for (const b of [...digest(s).solid, ...(s.trader?.here ? [s.trader.here] : [])]) if (radiusOf(b) && !ix.built.has(b)) { ix.built.add(b); stamp(ix.nav, b, radiusOf(b), 1); }
   return ix.nav;
 }
 // Cambia lo que queda de un recurso y pone al día las rutas: lo agotado deja pasar y lo que rebrota estorba. -1 = se quitó para siempre.

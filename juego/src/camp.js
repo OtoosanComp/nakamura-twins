@@ -132,6 +132,7 @@ export function cannotPlace(s, type, x, y, flip, { but = [], floors } = {}) {
   if (x - hx < 1 || y - hy < 1 || x + hx > MAP - 1 || y + hy > MAP - 1) return 'Ahí termina el bosque.';
   if (waterAt(x, y).edge < wide + 0.2) return 'Muy cerca del agua.';
   const place = LANDMARKS.find(l => dist(l, o) < SOLID[l.type] + wide); if (place) return `Ahí está: ${place.name}.`;
+  const stall = s.trader?.here; if (stall && Math.abs(stall.x - x) < hx + 1.1 && Math.abs(stall.y - y) < hy + 1.1) return 'Ahí está el mercader. Se va al atardecer.';
   for (const b of builtNear(s, x, y, wide + 1)) {
     if (but.includes(b)) continue; const other = layerOf(b.type), out = k.out || BUILDS[b.type]?.out, name = BUILDS[b.type]?.name;
     if (other === layer ? (layer === 'edge' ? b.x === x && b.y === y : touches(b, o)) : (layer === 'edge' && other === 'thing') || (layer === 'thing' && other === 'edge') ? touches(b, o) : false) return `Ahí ya hay: ${name}.`;
