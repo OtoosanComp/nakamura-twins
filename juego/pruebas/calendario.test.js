@@ -7,7 +7,7 @@ import { attend, gift, giftsLeft } from '../src/bond.js';
 import * as T from '../src/trader.js';
 import * as W from '../src/world.js';
 import * as C from '../src/calendar.js';
-import { TASKS, TRADES, TRADER, TREASURES, DISHES, ITEM_NAMES, FOOD, SEASONS, FESTIVALS, MOON_BOND, HARVEST, SEASON_VEG, SEASON_CROP, HOME, BUILDS } from '../src/config.js';
+import { TASKS, TRADES, TRADER, TREASURES, FINDS, DISHES, ITEM_NAMES, FOOD, SEASONS, FESTIVALS, MOON_BOND, HARVEST, SEASON_VEG, SEASON_CROP, HOME, BUILDS } from '../src/config.js';
 import * as camp from '../src/camp.js';
 import * as farm from '../src/farm.js';
 
@@ -34,18 +34,18 @@ test('Niji llega por el río, atiende, pasea, duerme y se va: solo se cambia con
       if (n.where === 'out') { assert.ok(W.isFree(s, n.x, n.y, 0.2), 'pasea en tierra o en el muelle'); assert.ok(W.dist(n, D.shore) < 16, 'no se aleja del lago'); }
       const can = trades('trade'); assert.equal(can, v.step === 'docked' && n.where === 'in' && T.wantOf(s) === 'shop'); if (can) open++; else assert.ok(!/Trato hecho/.test(T.trade(s, { id: 'stone', left: 1 })), 'cerrado no cambia nada');
     }
-    assert.deepEqual([...seen].sort(), ['deck', 'hop', 'in', 'out']); assert.ok(open > 1500, `${open}`); assert.equal(s.niji, null); assert.equal(s.trader.next, TRADER.first + C.YEAR, 'vuelve hasta el próximo año'); assert.equal(s.trader.offers, null); assert.match(s.news.join('|'), /viene por el río.*en el puerto.*amarras.*Vuelve el próximo año: Primavera 5/s);
+    assert.deepEqual([...seen].sort(), ['deck', 'hop', 'in', 'out']); assert.ok(open > 1500, `${open}`); assert.equal(s.niji, null); assert.equal(s.trader.next, TRADER.first + 7, 'vuelve la próxima semana'); assert.equal(s.trader.offers, null); assert.match(s.news.join('|'), /viene por el río.*en el puerto.*amarras.*Vuelve en Verano 5/s);
   }
 });
 
-test('una vez al año, aunque duermas todos los días; y dormir a media visita no la descompone', () => {
-  const s = fresh(undefined, 1, 900), r = rng(5), days = new Set(); for (let i = 0; i < 70; i++) { if (T.visitOf(s)) days.add(s.day); sleep(s, r); tick(s, STILL, 0.05, r); if (T.visitOf(s)) { days.add(s.day); assert.ok(s.niji && s.trader.offers); } happy(s); } assert.deepEqual([...days], [5, 6, 7, 33, 34, 35, 61, 62, 63]); assert.equal(s.trader.visits, 3);
+test('una vez por semana, aunque duermas todos los días; y dormir a media visita no la descompone', () => {
+  const s = fresh(undefined, 1, 900), r = rng(5), days = new Set(); for (let i = 0; i < 40; i++) { if (T.visitOf(s)) days.add(s.day); sleep(s, r); tick(s, STILL, 0.05, r); if (T.visitOf(s)) { days.add(s.day); assert.ok(s.niji && s.trader.offers); } happy(s); } assert.deepEqual([...days], [0, 1, 2, 3, 4, 5].flatMap(w => [5, 6, 7].map(d => d + w * 7)).filter(d => d <= s.day)); assert.equal(s.trader.visits, 6);
   const v = fresh(undefined, 5, 700); until(v, () => v.niji, 3); assert.equal(v.niji.where, 'in', 'al abrir la partida ya está atendiendo'); v.minute = 1400; v.niji = null; tick(v, STILL, 0.05); assert.ok(!T.shopOpen(v)); assert.match(T.portNote(v), /dormida/); v.day = 20; v.niji = null; assert.match(T.portNote({ ...v, trader: { next: 33 } }), /en 13 días: Primavera 5/);
 });
 
-test('lo que trae: un tesoro, recetas que no sabes, regalos y trueques sin repetir', () => {
+test('lo que trae: un tesoro, paquetes, recetas que no sabes, regalos y trueques sin repetir', () => {
   const s = fresh(); Object.assign(s.inventory, { wood: 20, berries: 20 }); for (let i = 1; i < 40; i++) {
-    const offers = T.stockTrader(s, rng(i)), of = kind => offers.filter(o => TRADES[o.id].kind === kind); assert.equal(new Set(offers.map(o => o.id)).size, offers.length); assert.equal(of('treasure').length, 1); assert.equal(of('recipe').length, 3); assert.equal(of('gift').length, 3); assert.equal(of(undefined).length, TRADER.swaps);
+    const offers = T.stockTrader(s, rng(i)), of = kind => offers.filter(o => TRADES[o.id].kind === kind); assert.equal(new Set(offers.map(o => o.id)).size, offers.length); assert.equal(of('treasure').length, 1); assert.equal(of('recipe').length, TRADER.recipes); assert.equal(of('gift').length, TRADER.gifts); assert.equal(of('find').length, TRADER.parcels); assert.equal(of('find').filter(o => FINDS[o.id].season === 'spring').length >= TRADER.parcels - 1, true, 'casi todo, de la estación'); assert.equal(of(undefined).length, TRADER.swaps);
     const gets = of(undefined).map(o => Object.keys(TRADES[o.id].get)[0]); assert.equal(new Set(gets).size, gets.length, 'no ofrece dos veces lo mismo'); assert.ok(of(undefined).filter(o => T.canTrade(s, o)).length >= 3, 'algo que ya puedes pagar');
   }
   s.known = Object.keys(DISHES).filter(k => DISHES[k].secret); assert.equal(T.stockTrader(s, rng()).filter(o => TRADES[o.id].kind === 'recipe').length, 0);
@@ -53,14 +53,14 @@ test('lo que trae: un tesoro, recetas que no sabes, regalos y trueques sin repet
 
 test('trueque: das, recibes, se acaba; las recetas se aprenden una vez', () => {
   const s = fresh(undefined, 5, 700); until(s, () => T.shopOpen(s), 3); s.trader.met = true; assert.ok(T.shopOpen(s));
-  for (const id in TRADES) { const t = TRADES[id]; for (const k of [...Object.keys(t.give), ...Object.keys(t.get || {})]) assert.ok(ITEM_NAMES[k], `${id}: ${k}`); for (const k in ITEM_NAMES) s.inventory[k] = 50; const o = { id, left: t.times }, text = T.tradeText(id); assert.ok(text.give && text.get); assert.ok(T.canTrade(s, o)); assert.match(T.trade(s, o), /Trato hecho|Aprendiste|tuya/i); for (const k in t.give) assert.equal(s.inventory[k], 50 - t.give[k] + (t.get?.[k] || 0)); for (const k in t.get || {}) if (!t.give[k]) assert.equal(s.inventory[k], 50 + t.get[k]); assert.equal(o.left, t.times - 1); assert.match(T.trade(s, { id, left: 0 }), /no le queda|ya la sabes/); }
+  for (const id in TRADES) { const t = TRADES[id]; s.trader.met = true; for (const k of [...Object.keys(t.give), ...Object.keys(t.get || {})]) assert.ok(ITEM_NAMES[k], `${id}: ${k}`); for (const k in ITEM_NAMES) s.inventory[k] = 50; const o = { id, left: t.times }, text = T.tradeText(id); assert.ok(text.give && text.get); assert.ok(T.canTrade(s, o)); assert.match(T.trade(s, o), /Trato hecho|Aprendiste|tuya/i); for (const k in t.give) assert.equal(s.inventory[k], 50 - t.give[k] + (t.get?.[k] || 0)); for (const k in t.get || {}) if (!t.give[k]) assert.equal(s.inventory[k], 50 + t.get[k]); assert.equal(o.left, t.times - 1); assert.match(T.trade(s, { id, left: 0 }), /no le queda|ya la sabes/); }
   assert.deepEqual([...s.known].sort(), Object.keys(DISHES).filter(k => DISHES[k].secret).sort()); for (const k in s.inventory) s.inventory[k] = 0; const poor = { id: 'ribbon', left: 1 }; assert.match(T.trade(s, poor), /Te falta/); assert.equal(poor.left, 1); assert.equal(T.some(1, 'ribbon'), '1 listón'); assert.equal(T.some(2, 'ribbon'), '2 listones');
 });
 
 test('el secreto: hay que platicar con ella mientras pasea, y cada año trae otro tesoro', () => {
   const s = fresh(undefined, 5, 700), p = s.player; until(s, () => T.shopOpen(s), 3); for (const k in ITEM_NAMES) s.inventory[k] = 90; const prize = s.trader.offers[0]; assert.equal(prize.id, 'starseed'); assert.match(T.trade(s, prize), /platica con ella/); assert.equal(s.inventory.starseed, 90); assert.equal(T.chat(s), '', 'en la tienda no cuenta su secreto');
-  s.minute = TRADER.out[1][0]; until(s, () => T.outside(s) && s.niji.act?.there, 30); Object.assign(p, { x: s.niji.x + 0.8, y: s.niji.y }); assert.equal(nearbyTargets(s)[0].kind, 'chat'); assert.match(gather(s, { kind: 'chat' }), /Semilla de estrella/); assert.ok(s.trader.met && s.done.niji); assert.ok(!/Semilla de estrella/.test(T.chat(s)), 'después platica de otras cosas');
-  assert.match(T.trade(s, prize), /vuelto|Atiende otra vez|paseando/); s.minute = TRADER.shop[1][0]; until(s, () => T.shopOpen(s), 40); assert.match(T.trade(s, prize), /tuya/); assert.ok(s.done.treasure); assert.equal(T.stockTrader(s, rng())[0].id, 'necklace', 'al año siguiente, el otro'); s.done.necklace = true; assert.equal(T.stockTrader(s, rng())[0].id, 'starseed');
+  s.minute = TRADER.out[1][0]; until(s, () => T.outside(s) && s.niji.act?.there, 30); Object.assign(p, { x: s.niji.x + 0.8, y: s.niji.y }); const prizeOf = day => { const v = { ...s, day }, first = T.stockTrader(v, rng())[0]; return TRADES[first.id].kind === 'treasure' ? first.id : null; }; assert.equal(nearbyTargets(s)[0].kind, 'chat'); assert.match(gather(s, { kind: 'chat' }), /Semilla de estrella/); assert.ok(s.trader.met && s.done.niji); assert.ok(!/Semilla de estrella/.test(T.chat(s)), 'después platica de otras cosas');
+  assert.match(T.trade(s, prize), /vuelto|Atiende otra vez|paseando/); s.minute = TRADER.shop[1][0]; until(s, () => T.shopOpen(s), 40); assert.match(T.trade(s, prize), /tuya/); assert.ok(s.done.treasure); assert.equal(T.chat({ ...s, niji: { ...s.niji, where: 'out' } }).includes('Semilla'), false, 'vendido, ya no lo cuenta'); for (const d of [12, 19, 28]) assert.equal(prizeOf(d), null, 'solo uno por año'); assert.equal(prizeOf(33), 'necklace', 'al año siguiente, el otro'); assert.ok(!s.trader.met, 'y hay que volver a platicar'); s.done.necklace = true; assert.equal(prizeOf(33), 'starseed');
 });
 
 test('árbol de estrellas: se siembra, alegra cada mañana, espanta al zorro y al mudarse se recupera la semilla', () => {
@@ -76,7 +76,7 @@ test('lágrimas de luna: solo para Tsuki y Yami, una para cada una, y el cariño
 test('el año: cuatro estaciones de siete días, con fiestas, lunas y cumpleaños', () => {
   const s = fresh(); assert.equal(C.YEAR, 28); assert.deepEqual([1, 7, 8, 15, 22, 28, 29].map(C.dateText), ['Primavera 1', 'Primavera 7', 'Verano 1', 'Otoño 1', 'Invierno 1', 'Invierno 7', 'Primavera 1']); assert.deepEqual([1, 28, 29, 57].map(C.yearOf), [0, 0, 1, 2], 'el primer año es el 0, como en el reloj');
   for (let i = 0; i < 4; i++) { const week = [1, 2, 3, 4, 5, 6, 7].map(n => i * 7 + n); assert.equal(week.filter(C.fullMoon).length, 1); assert.equal(week.filter(d => C.eventsOn(s, d).some(e => FESTIVALS.includes(e))).length, 1, `${SEASONS[i].name} tiene su fiesta`); }
-  const kid = newChild(1, HOME.x, HOME.y, 'copper'); kid.born = 10; kid.name = 'Luna'; s.children.push(kid); assert.ok(!C.eventsOn(s, 10).some(e => e.id === 'birthday')); assert.match(C.eventsOn(s, 38).map(e => e.name).join(), /Cumpleaños de Luna/); assert.match(C.eventsOn(s, 17).map(e => e.name).join(), /Tsuki y Yami/); for (const [d, text] of [[5, 'Llega Niji'], [6, 'en el puerto'], [7, 'Último día'], [33, 'Llega Niji']]) assert.match(C.eventsOn(s, d).map(e => e.name).join(), new RegExp(text)); assert.ok(!C.eventsOn(s, 8).some(e => e.id === 'niji'));
+  const kid = newChild(1, HOME.x, HOME.y, 'copper'); kid.born = 10; kid.name = 'Luna'; s.children.push(kid); assert.ok(!C.eventsOn(s, 10).some(e => e.id === 'birthday')); assert.match(C.eventsOn(s, 38).map(e => e.name).join(), /Cumpleaños de Luna/); assert.match(C.eventsOn(s, 17).map(e => e.name).join(), /Tsuki y Yami/); for (const [d, text] of [[5, 'Llega Niji'], [6, 'en el puerto'], [7, 'Último día'], [12, 'Llega Niji'], [33, 'Llega Niji']]) assert.match(C.eventsOn(s, d).map(e => e.name).join(), new RegExp(text)); assert.ok(!C.eventsOn(s, 8).some(e => e.id === 'niji'));
   for (let d = 1; d <= 60; d++) for (const e of C.eventsOn(s, d)) assert.ok(e.icon && e.name && e.text, `día ${d}`);
 });
 
@@ -100,11 +100,11 @@ test('platillos: todos se pueden hacer y comer; la familia no gasta los que son 
   const s = fresh(); s.structures.push({ type: 'fire', x: HOME.x + 3, y: HOME.y }, { type: 'chest', x: HOME.x - 3, y: HOME.y }); W.rebuilt(s); s.known = Object.keys(DISHES).filter(k => DISHES[k].own); Object.assign(s.inventory, { berries: 0, fiber: 20, water: 20, honey: 9, milk: 9 }); until(s, () => false, 60); assert.equal(s.inventory.honey, 9); assert.equal(s.inventory.tea + s.inventory.cheese + s.inventory.honeymilk, 0); assert.ok(TASKS.cook);
 });
 
-test('partidas de la 0.14: el mercader de antes se va y Niji llega al día siguiente, cada año en esa fecha', () => {
+test('partidas de la 0.14: el mercader de antes se va y Niji llega al día siguiente, y luego cada semana', () => {
   const s = fresh(undefined, 23, 1000), old = JSON.parse(serialize(s)); old.trader = { next: 26, here: { type: 'stall', x: 50, y: 50, day: 23, offers: [{ id: 'stone', left: 1 }] } }; delete old.diary; old.known = ['pie']; old.done = { ...old.done, trade: true }; for (const k of ['carrot', 'honey', 'starseed', 'necklace', 'jam']) delete old.inventory[k];
   const b = normalize(old); assert.equal(b.trader.next, 24); assert.equal(b.trader.offers, null); assert.equal(T.visitOf(b), null); assert.deepEqual(b.known, ['pie']); assert.equal(b.inventory.honey, 0); assert.ok(W.isFree(b, 50, 50) || true); sleep(b, rng()); assert.equal(b.day, 24); assert.ok(b.trader.offers); assert.equal(T.visitOf(b).step, 'coming'); until(b, () => T.shopOpen(b), 80); const again = normalize(JSON.parse(serialize(b))); assert.deepEqual(again.trader.offers, b.trader.offers); assert.equal(again.trader.next, 24); assert.ok(!('niji' in JSON.parse(serialize(b))));
-  for (let i = 0; i < 4; i++) sleep(b, rng(i + 2)); assert.equal(b.trader.next, 24 + C.YEAR); const m = moveAway(again, { seed: 5, size: 240 }), v = m.state || m; assert.equal(v.trader.next, 24 + C.YEAR, 'si te mudas durante la visita, vuelve el próximo año'); const n = moveAway(fresh(undefined, 2), { seed: 5, size: 240 }); assert.equal((n.state || n).trader.next, TRADER.first, 'si no ha venido, la fecha sigue');
-  for (const trader of [{ next: 1e9, visits: 1 }, { next: 'x', visits: -4, offers: [{ id: 'nada', left: 3 }, { id: 'stone', left: 900 }] }, 7, null]) { const w = normalize({ ...old, trader }); assert.ok(w.trader.next >= 1 && w.trader.next <= 23 + C.YEAR); for (const o of w.trader.offers || []) assert.ok(o.id === 'stone' && o.left <= TRADES.stone.times); }
+  for (let i = 0; i < 4; i++) sleep(b, rng(i + 2)); assert.equal(b.trader.next, 31); const m = moveAway(again, { seed: 5, size: 240 }), v = m.state || m; assert.equal(v.trader.next, 31, 'si te mudas durante la visita, vuelve la próxima semana'); const n = moveAway(fresh(undefined, 2), { seed: 5, size: 240 }); assert.equal((n.state || n).trader.next, TRADER.first, 'si no ha venido, la fecha sigue');
+  for (const trader of [{ next: 1e9, visits: 1 }, { next: 'x', visits: -4, offers: [{ id: 'nada', left: 3 }, { id: 'stone', left: 900 }] }, 7, null]) { const w = normalize({ ...old, trader }); assert.ok(w.trader.next >= 1 && w.trader.next < 23 + 7); for (const o of w.trader.offers || []) assert.ok(o.id === 'stone' && o.left <= TRADES.stone.times); }
 });
 
 test('todo tesoro tiene nombre, historia y dibujo de qué mostrar', () => { for (const id in TREASURES) { assert.ok(TREASURES[id].name && TREASURES[id].text && TREASURES[id].tale); assert.equal(TRADES[id].kind, 'treasure'); assert.ok(ITEM_NAMES[id]); } assert.equal(BUILDS.startree.rare, 'starseed'); });

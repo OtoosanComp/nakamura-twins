@@ -4,8 +4,9 @@ import { dist, isFree, freeSpot, walk, walled } from './world.js';
 import { isChild, traits, natureOf, add, addBond, willHelp, satisfy, putDown, cue, pop } from './camp.js';
 import { loveTimes } from './calendar.js';
 import { speak } from './talk.js';
+import { treatTo } from './finds.js';
 
-const asleepNow = c => c.act?.kind === 'sleep' && c.act.there;
+export const asleepNow = c => c.act?.kind === 'sleep' && c.act.there;
 export function delight(s, c, loud = true, moment = 'nya') { // se le nota contenta: corazones y un maullido; las hijas, risas y notas
   pop(s, c, isChild(c) ? 'note' : 'heart'); if (loud) speak(s, c, moment);
 }
@@ -39,7 +40,7 @@ export function care(s, chosen) { // un abrazo
 export const giftsLeft = (s, c) => Object.keys(GIFTS).filter(k => s.inventory[k] > 0 && (!GIFTS[k].twins || (c && !isChild(c) && !c.moon))); // las lágrimas de luna son solo para Tsuki y Yami, una para cada una
 export function gift(s, c, k = giftsLeft(s, c)[0]) {
   if (!k || s.inventory[k] < 1) return nope(s, 'No tienes nada que regalar. Haz algo en la Mochila o búscale algo a Niji cuando venga.');
-  const g = GIFTS[k]; s.inventory[k]--; if (g.twins) c.moon = true; addBond(c, g.bond * loveTimes(s, c)); add(c, 'fun', -g.fun); delight(s, c, true, 'thanks'); remember(c, `Otoosan le regaló: ${g.name.toLowerCase()}`); return `${c.name} ${g.text}`;
+  const g = GIFTS[k]; s.inventory[k]--; if (g.twins) c.moon = true; addBond(c, g.bond * loveTimes(s, c)); add(c, 'fun', -g.fun); if (g.eat) { treatTo(c, g.eat); if (g.eat.hunger > 20) satisfy(s, c, 'food'); if (g.eat.thirst > 50) satisfy(s, c, 'water'); cue(s, 'eat', c); } delight(s, c, true, 'thanks'); remember(c, `Otoosan le regaló: ${g.name.toLowerCase()}`); return `${c.name} ${g.text}`;
 }
 export function treat(s, c) { // pescado fresco: lo que más les gusta
   if (s.inventory.fish < 1) return nope(s, 'No tienes pescado fresco. Pesca en el río o en el lago.');
@@ -50,13 +51,13 @@ export function treat(s, c) { // pescado fresco: lo que más les gusta
 
 // ---------- Jugar: persiguen una pluma atada al hilo de la caña ----------
 const PLAY = { time: 20, line: 3.2, call: 7, crowd: 4 }; // segundos, largo del hilo, desde dónde se unen y cuántas juegan
-export function startPlay(s, c, rng = Math.random) {
-  const p = s.player; if (s.play) return ''; if (p.swim || c.swim) return nope(s, 'Primero salgan del agua.'); if (dist(c, p) > PLAY.call) return nope(s, `Acércate a ${c.name} para jugar.`);
+export function startPlay(s, c, rng = Math.random, kite = false) { // kite: con el papalote vienen todas, y desde más lejos
+  const p = s.player; if (s.play) return ''; if (p.swim || c.swim) return nope(s, 'Primero salgan del agua.'); const call = kite ? 10 : PLAY.call; if (dist(c, p) > call) return nope(s, `Acércate a ${c.name} para jugar.`);
   if (asleepNow(c)) return nope(s, `${c.name} está dormida.`); if (c.needs.energy < 12) return nope(s, `${c.name} está muy cansada para jugar.`); if (p.carry) return nope(s, 'Primero deja los troncos.'); if (tooTired(s, 'play')) return nope(s, tooTired(s, 'play'));
-  p.bed = p.fishing = null; const near = s.children.slice(0, s.settings.visibleChildren).filter(k => k !== c && dist(k, p) < PLAY.call && !asleepNow(k) && k.needs.energy > 12).slice(0, PLAY.crowd - 1), who = [c, ...near];
-  for (const k of who) { putDown(s, k); k.act = { kind: 'toy', x: k.x, y: k.y, reach: 9, time: Infinity }; k.route = null; k.wait = 0.3; }
-  s.play = { t: 0, who, caught: 0, turn: 0, toy: { x: p.x, y: p.y, from: { x: p.x, y: p.y }, to: { x: p.x, y: p.y }, k: 1, rest: 0 } }; toss(s, rng); cue(s, 'cast', p); speak(s, c, 'play');
-  return `${near.length ? `${c.name} y ${near.length > 1 ? 'las demás' : near[0].name} persiguen` : `${c.name} persigue`} la pluma. Toca el suelo para moverla.`;
+  p.bed = p.fishing = p.seat = null; const near = [...(kite ? s.twins : []), ...s.children.slice(0, s.settings.visibleChildren)].filter(k => k !== c && !k.swim && dist(k, p) < call && !asleepNow(k) && k.needs.energy > 12).slice(0, kite ? 9 : PLAY.crowd - 1), who = [c, ...near];
+  for (const k of who) { putDown(s, k); k.act = { kind: 'toy', x: k.x, y: k.y, reach: 9, time: Infinity, kite }; k.route = null; k.wait = 0.3; }
+  s.play = { t: 0, who, kite, caught: 0, turn: 0, toy: { x: p.x, y: p.y, from: { x: p.x, y: p.y }, to: { x: p.x, y: p.y }, k: 1, rest: 0 } }; toss(s, rng); cue(s, 'cast', p); speak(s, c, 'play');
+  return `${near.length ? `${c.name} y ${near.length > 1 ? 'las demás' : near[0].name} persiguen` : `${c.name} persigue`} ${kite ? 'el papalote. Toca el suelo para moverlo' : 'la pluma. Toca el suelo para moverla'}.`;
 }
 function toss(s, rng, aim) { // la pluma salta a otro lado, siempre a donde se pueda llegar. aim: hacia dónde se quiere mover
   const p = s.player, t = s.play.toy, go = to => Object.assign(t, { from: { x: t.x, y: t.y }, to, k: 0, rest: 0 }), fits = to => isFree(s, to.x, to.y, 0.3) && !walled(s, p, to);
@@ -67,9 +68,9 @@ function toss(s, rng, aim) { // la pluma salta a otro lado, siempre a donde se p
 export function tug(s, aim, rng = Math.random) { if (s.play) { toss(s, rng, aim); cue(s, 'cast', s.player); } return ''; }
 export function stopPlay(s) {
   const g = s.play; if (!g) return ''; s.play = null; const fun = g.t > 4 || g.caught > 0, n = g.caught, times = `${n} ${n > 1 ? 'veces' : 'vez'}`;
-  for (const c of g.who) { if (c.act?.kind === 'toy') c.act = null; c.leap = 0; if (fun) { attend(s, c, 'play'); add(c, 'fun', -60); add(c, 'social', -15); add(c, 'energy', -3); remember(c, 'Jugó con la pluma'); } }
+  for (const c of g.who) { if (c.act?.kind === 'toy') c.act = null; c.leap = 0; if (fun) { attend(s, c, 'play'); add(c, 'fun', -60); add(c, 'social', -15); add(c, 'energy', -3); remember(c, g.kite ? 'Persiguió el papalote carpa' : 'Jugó con la pluma'); if (g.kite) addBond(c, 1); } }
   if (!fun || !g.who.length) return ''; s.done.toy = true; spend(s, 'play');
-  return g.who.length > 1 ? `${n ? `¡La atraparon ${times}! ` : ''}Se divirtieron mucho.` : `${n ? `¡${g.who[0].name} la atrapó ${times}! ` : ''}Se divirtió mucho.`;
+  return g.who.length > 1 ? `${n ? `¡${g.kite ? 'Lo' : 'La'} atraparon ${times}! ` : ''}Se divirtieron mucho.` : `${n ? `¡${g.who[0].name} ${g.kite ? 'lo' : 'la'} atrapó ${times}! ` : ''}Se divirtió mucho.`;
 }
 export function updatePlay(s, dt, rng) {
   const g = s.play; if (!g) return; const p = s.player, t = g.toy; g.t += dt;

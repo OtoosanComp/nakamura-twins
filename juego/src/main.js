@@ -1,5 +1,5 @@
 // Arranque, controles, interfaz y bucle principal.
-import { GAME, RECIPES, FOOD, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT, GIFTS, TASKS, TRADES, TREASURES, SEASONS, SEASON_DAYS } from './config.js';
+import { GAME, RECIPES, FOOD, DISHES, BEASTS, ITEM_NAMES, CARE, EFFORT, GIFTS, TASKS, TRADES, TREASURES, FINDS, SKIES, SEASONS, SEASON_DAYS } from './config.js';
 import { newWorld } from './land.js';
 import { phone, phoneStore, phoneEdges, packSave, unpackSave, createProbe } from './phone.js';
 import { PAST, load, save, newState, normalize, serialize, moveAway, peek, past } from './state.js';
@@ -11,7 +11,8 @@ import { tasksFor, taskWhyNot, giveTask, dropTask } from './tasks.js';
 import { trade, canTrade, tradeText, some, chat, outside, portNote, shopOpen } from './trader.js';
 import { YEAR, WEEK, yearOf, yearDay, dayOf, dialAngle, seasonOf, dateText, eventsOn } from './calendar.js';
 import { forecast, skyIcon, skyOf, weatherNow } from './weather.js';
-import { companion } from './bench.js';
+import { companion, SEATS } from './bench.js';
+import { FIND_IDS, usable, useFind, askSky, whyNoSky, goHome, whyNoHome } from './finds.js';
 import { NAME_KEYS, NAME_MAX, typeKey, cleanName, randomName } from './names.js';
 import { ATLAS_URL } from './atlas.js';
 import { CAST_URL } from './cast.js';
@@ -74,7 +75,7 @@ function persist(manual) {
 
 // ---------- Panel superior ----------
 const ICONS = { wood: 'plank', stone: 'rock', fiber: 'grass2', berries: 'basket', water: 'bucket', fish: 'fish', rope: 'iconRope', rod: 'rodIcon', seeds: 'seeds', veg: 'veg', egg: 'egg', milk: 'milk', wool: 'wool', scarf: '🧣', meat: 'rawMeat', grill: 'grill', roast: 'roast', soup: 'soup', omelet: 'omelet', pie: 'pie', stew: 'stew', bell: '🔔', ribbon: '🎀', toyfish: 'toyfish',
-  ...Object.fromEntries(['carrot', 'potato', 'tomato', 'corn', 'pumpkin', 'wheat', 'mushroom', 'honey', 'skewer', 'fishsoup', 'salad', 'bread', 'squash', 'yogurt', 'tea', 'jam', 'cheese', 'honeymilk', 'yarn', 'bouquet', 'starseed', 'necklace'].map(k => [k, k])) };
+  ...Object.fromEntries(['carrot', 'potato', 'tomato', 'corn', 'pumpkin', 'wheat', 'mushroom', 'honey', 'skewer', 'fishsoup', 'salad', 'bread', 'squash', 'yogurt', 'tea', 'jam', 'cheese', 'honeymilk', 'yarn', 'bouquet', 'starseed', 'necklace', ...FIND_IDS].map(k => [k, k])) };
 const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para construir y hacer cuerda', berries: 'Un bocado; también para los animales', water: 'Para beber, regar y cocinar', fish: 'Ásalo en la fogata', rope: 'Para la caña y el tendedero', rod: 'Pesca en el río o el lago', seeds: 'Siémbralas en un huerto', veg: 'Se comen o se hacen sopa', egg: 'Para la sopa de huevo',
   milk: 'Quita hambre y sed', wool: 'Teje una bufanda', scarf: 'Regálasela a alguien', meat: 'Ásala en la fogata: es lo que más llena', grill: 'A las nekomimis les encanta', roast: 'Una comida completa', soup: 'Quita hambre y algo de sed', omelet: 'Rápido y rico', pie: 'Lo que más cariño da al comer', stew: 'Rinde para varios', bell: 'Regálaselo a alguien', ribbon: 'Regálaselo a alguien', toyfish: 'Regálaselo a alguien: las divierte mucho',
   carrot: 'De primavera: para la sopa de pescado', potato: 'De primavera: para la sopa de papa', tomato: 'De verano: para la ensalada', corn: 'De verano: para las brochetas', pumpkin: 'De otoño: se asa entera', wheat: 'De otoño: para el pan', mushroom: 'De los troncos caídos: para la sopa', honey: 'De los panales: para lo más dulce',
@@ -82,12 +83,12 @@ const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para con
 const pics = {}, pic = name => (pics[name] ||= /^[a-z]/i.test(name) ? `<img src="${view.icon(name)}" alt="">` : name), item = k => pic(ICONS[k]);
 const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['pick', 'Piedra'], boulder: ['pick', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
   pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'], sit: ['bench', 'Sentarse'], stand: ['bench', 'Levantarse'],
-  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], trade: ['raftE', 'Cambiar'], chat: ['💬', 'Platicar'], port: ['⚓', 'Puerto'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], swim: ['🏊', 'Nadar'], ashore: ['🏖️', 'Salir'], spray: ['drop', 'Salpicar'], endplay: ['✋', 'Terminar'] };
+  cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], wind: ['musicbox', 'Dar cuerda'], trade: ['raftE', 'Cambiar'], chat: ['💬', 'Platicar'], port: ['⚓', 'Puerto'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], swim: ['🏊', 'Nadar'], ashore: ['🏖️', 'Salir'], spray: ['drop', 'Salpicar'], endplay: ['✋', 'Terminar'] };
 function show(t) { // dibujo y texto del botón para cada cosa que se puede hacer
   if (!t) return ['✋', 'Recoger'];
   if (t.kind === 'reel') return ['rodIcon', biting(s.player) ? '¡Jala!' : 'Soltar']; if (t.kind === 'lead') return [t.animal.kind + '1', t.animal.follow ? 'Quedarse' : 'Que siga'];
   if (t.kind === 'collect') return [ICONS[BEASTS[t.animal.kind].gives], BEASTS[t.animal.kind].take]; if (t.kind === 'plot') return { sow: ['seeds', 'Sembrar'], wet: ['bucket', 'Regar'], harvest: [t.plot.crop?.k || 'veg', 'Cosechar'] }[t.want];
-  return TARGET[t.kind];
+  if (t.kind === 'sit') return [t.bench.type, SEATS[t.bench.type].sit]; if (t.kind === 'stand') return [s.player.seat.b.type, 'Levantarse']; if (t.kind === 'tug' && s.play.kite) return ['kite', 'Mover']; return TARGET[t.kind];
 }
 // Lo que hacen los dos botones de acción. El segundo ofrece otra cosa cercana, mimos junto a la cama grande o un abrazo a quien tengas al lado.
 function targets() {
@@ -134,10 +135,10 @@ function hud(force) {
 
 // ---------- Botón junto al objeto ----------
 // Lo mismo que hace el botón grande, pero flotando sobre la cosa: así se ve qué vas a tocar.
-const RISE = { tree: 58, pickup: 30, care: 104, chat: 104, reel: 118, ashore: 60, spray: 60, trade: 96, bed: 74, cozy: 74, cook: 84, lead: 58, collect: 58, feed: 58, hunt: 58, water: 26, cast: 26, swim: 26 }; // qué tan arriba queda
+const RISE = { tree: 58, pickup: 30, care: 104, chat: 104, reel: 118, ashore: 60, spray: 60, trade: 96, bed: 74, cozy: 74, cook: 84, wind: 66, lead: 58, collect: 58, feed: 58, hunt: 58, water: 26, cast: 26, swim: 26 }; // qué tan arriba queda
 let mark = null, markAt = 0, field = [0, 0]; // field: el tamaño de la pantalla de juego
 function placeOf(t) {
-  const p = s.player, on = t.r || t.item || t.plot || t.animal || t.plan || t.bench || t.bed || t.fire || t.well || t.c; if (on) return on; if (t.kind === 'chat') return s.niji; if (t.kind === 'trade' || t.kind === 'port') return DOCK.head; if (t.kind === 'store') return storeOf(s, p, 'wood');
+  const p = s.player, on = t.r || t.item || t.plot || t.animal || t.plan || t.bench || t.box || t.bed || t.fire || t.well || t.c; if (on) return on; if (t.kind === 'chat') return s.niji; if (t.kind === 'trade' || t.kind === 'port') return DOCK.head; if (t.kind === 'store') return storeOf(s, p, 'wood');
   if (['water', 'cast', 'swim'].includes(t.kind)) { const w = nearestRiver(p.x, p.y), d = w.d || 1, k = Math.min(1, (Math.max(0, w.edge) + 0.9) / d); return { x: p.x + (w.x - p.x) * k, y: p.y + (w.y - p.y) * k }; } return ['tug', 'endplay', 'up', 'stand', 'putdown'].includes(t.kind) ? null : p; // esos ya están en el botón grande
 }
 function floatMark() { // cada cuadro sigue a su objeto; qué ofrece se revisa unas ocho veces por segundo
@@ -183,7 +184,7 @@ function blackout(text, during, after) { // funde a negro, hace lo que deba pasa
   }, 1100);
 }
 const closest = () => shownFamily(s).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0];
-const dream = () => { speak(s, closest(), 'night', { phrase: 0.7 }); blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, Math.max(4000, s.news.join('').length * 48)); s.news.length = 0; sound.play('rooster', null, s.animals.some(a => a.tame && a.kind === 'chicken') ? 1 : 0.5); setTimeout(() => speak(s, closest(), 'hi', { phrase: 0.7 }), 1500); }); }; // sin gallinas, el gallo se oye a lo lejos
+const dream = () => { speak(s, closest(), 'night', { phrase: 0.7 }); blackout('Buenas noches…', () => sleep(s), () => { toast(`Buenos días. ${s.news.join(' ')}`, Math.max(4000, s.news.join('').length * 48)); s.news.length = 0; sound.play('rooster', null, s.animals.some(a => a.tame && ['chicken', 'starhen'].includes(a.kind)) ? 1 : 0.5); setTimeout(() => speak(s, closest(), 'hi', { phrase: 0.7 }), 1500); }); }; // sin gallinas, el gallo se oye a lo lejos
 
 // ---------- Mimos en la cama grande ----------
 const tired = kind => { const e = EFFORT[kind]; return `Te cansa: ⚡${e.energy} · hambre ${e.hunger} · sed ${e.thirst}`; };
@@ -225,16 +226,33 @@ function cookMenu(order = Object.keys(DISHES).filter(id => knows(s, id)).sort((a
 }
 function tradeMenu() { // trueques: lo que pide y lo que da
   if (!shopOpen(s)) { close(); return toast(portNote(s)); }
-  modal('La balsa de Niji', '«¡Buenas! ¿Qué me cambias?» Aquí no se usa dinero: das una cosa y te llevas otra. Viene una sola vez al año.', s.trader.offers.map(o => { const t = TRADES[o.id], text = tradeText(o.id), k = t.learn || Object.keys(t.get)[0], known = t.learn && s.known.includes(t.learn), prize = TREASURES[o.id];
-    if (prize && !s.trader.met) return { pic: '❓', label: 'Algo envuelto en tela', note: '«Eso no se lo enseño a cualquiera. Búscame cuando salga a pasear.»', off: true };
+  modal('La balsa de Niji', '«¡Buenas! ¿Qué me cambias?» Aquí no se usa dinero: das una cosa y te llevas otra. Viene cada semana, y lo envuelto es sorpresa hasta que lo abras.', s.trader.offers.map(o => { if (FINDS[o.id]) return parcel(o); const t = TRADES[o.id], text = tradeText(o.id), k = t.learn || Object.keys(t.get)[0], known = t.learn && s.known.includes(t.learn), prize = TREASURES[o.id];
+    if (prize && !s.trader.met && o.left) return { pic: '❓', label: 'Algo envuelto en tela', note: '«Eso no se lo enseño a cualquiera. Búscame cuando salga a pasear.»', off: true };
     return { pic: ICONS[k], label: prize ? `✨ ${prize.name}` : text.get, on: !!prize && o.left > 0, note: known ? 'Ya la sabes: cocínala en la fogata.' : `Das: ${Object.entries(t.give).map(([k, n]) => `${some(n, k)} (hay\u00a0${s.inventory[k]})`).join(' + ')}\n${t.learn ? `${fills(k)} (${FOOD[k].hunger})` : !o.left ? 'Se acabó' : prize ? prize.text : `Quedan: ${o.left}`}`, off: !canTrade(s, o), stay: true, fn: () => { toast(trade(s, o)); tradeMenu(); persist(); } }; }), true);
+}
+// ---------- Lo que trae de sus viajes: viene envuelto y se descubre al abrirlo ----------
+const WRAP = { spring: 'parcel3', summer: 'parcel1', autumn: 'parcel2', winter: 'parcel0' }, HOW = { build: 'Se coloca con Construir → Muebles o Patio.', keep: 'Ya funciona: basta con tenerlo.', use: 'Para usarlo: Mochila → De viaje.', treat: 'Para regalar, o para ti desde Mochila → De viaje.', gift: 'Toca a alguien de la familia para regalárselo.' }, comesIn = k => SEASONS.find(v => v.id === FINDS[k].season).name.toLowerCase();
+function parcel(o) {
+  const f = FINDS[o.id], known = s.finds.includes(o.id), price = `Das: ${Object.entries(f.give).map(([k, n]) => `${some(n, k)} (hay\u00a0${s.inventory[k]})`).join(' + ')}`;
+  return { pic: known ? o.id : WRAP[f.season], label: known ? `${f.name}${f.n ? ` × ${f.n}` : ''}` : `Paquete de ${comesIn(o.id)}`, on: !known, note: `${known ? '' : f.riddle + '\n'}${price}${!o.left ? '\nYa lo abriste' : known ? `\nQuedan: ${o.left}` : ''}`, off: !canTrade(s, o), stay: true, fn: () => { const text = trade(s, o); persist(); if (known || !s.finds.includes(o.id)) { toast(text); tradeMenu(); } else reveal(o.id); } };
+}
+function reveal(k) { // se abre el paquete
+  const f = FINDS[k]; modal(`¡Es ${{ windboots: 'un par de botas aladas', kotatsu: 'un kotatsu' }[k] || `${/^(Campana|Regadera|Caracola|Hamaca|Cajita|Esfera)/.test(f.name) ? 'una' : 'un'} ${f.name.toLowerCase()}`}!`, f.text); $('mb').className = 'reveal';
+  const box = document.createElement('div'), tip = document.createElement('p'); box.innerHTML = `<b>${pic(WRAP[f.season])}</b>${pic(k)}`; tip.textContent = `${HOW[f.how]}${f.mine ? ' Y guárdalo bien: también te servirá en la mina.' : ''}`;
+  $('mb').append(box, tip, button({ label: 'Ver qué más trae', on: true, stay: true, fn: tradeMenu })); hud(true);
+}
+function skyMenu() { modal('Esfera de nieve', `La agitas y adentro empieza a moverse… ¿Qué quieres ver al mirar para arriba? Dura unas horas.`, Object.entries(SKIES).map(([k, v]) => ({ pic: v.icon, label: v.name, note: v.text, fn: () => { toast(askSky(s, k)); persist(); } })), true); }
+function useIt(k) {
+  if (k === 'snowglobe') { const no = whyNoSky(s); return no ? toast(no) : skyMenu(); }
+  if (k !== 'homebell') { const n = s.inventory[k], text = useFind(s, k); toast(text); if (FINDS[k].how !== 'treat') close(); else if (s.inventory[k] < n) bagMenu('far'); return persist(); }
+  const no = whyNoHome(s); if (no) return toast(no); close(); chosen = null; let come = []; sound.play('homebell'); blackout('🔔 Tiiiin…', () => { come = goHome(s); }, () => toast(come.length ? `De vuelta en casa, junto con ${come.length > 3 ? `${come.length} de la familia` : come.map(c => c.name).join(', ').replace(/, ([^,]*)$/, ' y $1')}.` : 'De vuelta en casa.'));
 }
 function chatMenu() { // platicar con Niji mientras pasea
   const fresh = !s.trader.met, text = chat(s); if (!text) return; const prize = s.trader.offers?.find(o => TREASURES[o.id] && o.left > 0); persist();
   modal('Niji', text, fresh && prize ? [{ pic: ICONS[prize.id], label: TREASURES[prize.id].name, note: `${TREASURES[prize.id].text}\nPide: ${tradeText(prize.id).give}`, stay: true }] : []);
 }
 function giftMenu(c) {
-  modal(`Un regalo para ${c.name}`, '', giftsLeft(s, c).map(k => ({ pic: ICONS[k], label: GIFTS[k].name, note: `Tienes: ${s.inventory[k]}\nCariño: +${GIFTS[k].bond}`, fn: () => { toast(gift(s, c, k)); persist(); } })), true); return '';
+  modal(`Un regalo para ${c.name}`, '', giftsLeft(s, c).map(k => ({ pic: ICONS[k], label: GIFTS[k].name, note: `Tienes: ${s.inventory[k]}\nCariño: +${GIFTS[k].bond}${GIFTS[k].eat ? ' · se come' : ''}`, fn: () => { toast(gift(s, c, k)); persist(); } })), true); return '';
 }
 const TASK_PICS = { carry: 'log', chop: 'axe', mine: 'pick', hunt: 'rawMeat', fish: 'rodIcon', fetch: 'bucket', pick: 'basket', garden: 'veg', cook: 'soup', collect: 'egg', follow: '👣', rest: '💤' };
 function taskMenu(c) { // encargos: cada quien hace lo que puede según su edad
@@ -244,11 +262,17 @@ function taskMenu(c) { // encargos: cada quien hace lo que puede según su edad
     ...tasksFor(c).map(k => ({ pic: TASK_PICS[k], label: TASKS[k].name, note: TASKS[k].note, on: c.task?.kind === k, off: !!(k === 'follow' || k === 'rest' ? easy : why), fn: () => { toast(giveTask(s, c, k), 3200); if (c.task && k !== 'follow') chosen = null; } }))], true);
 }
 function bagMenu(tab = 'have') { // lo que hay y lo que se puede hacer con ello
-  const have = Object.keys(ICONS).filter(k => s.inventory[k] > 0), craftable = tab === 'make';
+  const have = Object.keys(ICONS).filter(k => s.inventory[k] > 0 && !FINDS[k]), craftable = tab === 'make';
+  if (tab === 'far') { // la colección: lo abierto se ve; lo demás sigue siendo sorpresa
+    modal('Mochila', `Llevas ${s.finds.length} de ${FIND_IDS.length}. Niji los trae en paquetes, según la estación. Toca los que se usan.`, FIND_IDS.map(k => { const f = FINDS[k], n = s.inventory[k], ready = n > 0 && usable(k); return s.finds.includes(k) ? { pic: k, label: `${f.name}${n > 1 || f.n ? `: ${n}` : ''}`, on: ready, note: `${f.text}${f.mine ? '\n⛏️ También servirá en la mina.' : ''}${ready ? `\n👉 ${f.how === 'treat' ? 'Toca para comértelo' : 'Toca para usarlo'}` : f.how === 'keep' && n ? '\n✓ Lo llevas contigo' : n > 0 ? `\n${HOW[f.how]}` : ''}`, stay: true, fn: ready ? () => useIt(k) : null } : { pic: '❔', label: '¿Qué será?', note: `De ${comesIn(k)}`, off: true }; }), true); return bagTabs(tab);
+  }
   modal('Mochila', craftable ? 'Se hace al momento.' : have.length ? 'Lo que hay entre lo tuyo y el almacén.' : 'Todavía no tienes nada. Tala, recoge y pesca.', craftable
     ? Object.entries(RECIPES).map(([id, o]) => ({ pic: ICONS[id], label: o.name, note: `${costText(id)}\nTienes: ${s.inventory[id]}`, off: !canCraft(s, id) || (o.once && s.inventory[id] > 0), stay: true, fn: () => { toast(craft(s, id)); persist(); bagMenu('make'); } }))
     : have.map(k => ({ pic: ICONS[k], label: `${ITEM_NAMES[k][0].toUpperCase()}${ITEM_NAMES[k].slice(1)}: ${s.inventory[k]}`, note: FOOD[k] ? `${USES[k]}\n${fills(k)} (${FOOD[k].hunger})` : USES[k], stay: true })), true);
-  $('tabs').replaceChildren(...[['have', '🎒 Lo que tengo'], ['make', '🧵 Hacer cosas']].map(([id, label]) => button({ label, on: id === tab, stay: true, fn: () => bagMenu(id) })));
+  bagTabs(tab);
+}
+function bagTabs(tab) {
+  $('tabs').replaceChildren(...[['have', '🎒 Lo que tengo'], ['make', '🧵 Hacer cosas'], ['far', '✨ De viaje']].map(([id, label]) => button({ label, on: id === tab, stay: true, fn: () => bagMenu(id) })));
 }
 $('bag').onclick = $('inventory').onclick = () => bagMenu();
 

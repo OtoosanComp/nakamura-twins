@@ -17,7 +17,8 @@ import { DUO, KISS } from './duo.js';
 import { raftAt, shopOpen } from './trader.js';
 import { festivalOn, fullMoon } from './calendar.js';
 import { weatherNow } from './weather.js';
-import { seatOf } from './bench.js';
+import { seatOf, SEATS } from './bench.js';
+import { owns } from './finds.js';
 
 const MARK = { tsuki: '#b9a2e2', yami: '#bb5a36' }; // color de cada una en el mapa
 // Luz del día: [minuto, rojo, verde, azul]. 255 = sin cambio.
@@ -35,7 +36,7 @@ const HAND = { otoosan: [21, 38], child: [13, 21], twin: [24, 36] }; // dónde q
 const ROD_TIP = { r2: [55, 66], r3: [44, 89] }; // punta de la caña en los dibujos de Otoosan pescando
 const GROWN = 1.17; // cuánto más alta es una hija joven
 const CADENCE = { adult: 3.6, child: 4.4 }; // ritmo de los pasos
-const STRIDE = { cow: 1.3, deer: 1.4, boar: 1.1, sheep: 1, pig: 0.9, fox: 1.1, chicken: 0.5, rabbit: 1.2 }; // cuadros que avanza un animal en un ciclo de pasos
+const STRIDE = { cow: 1.3, deer: 1.4, boar: 1.1, sheep: 1, pig: 0.9, fox: 1.1, chicken: 0.5, starhen: 0.5, rabbit: 1.2 }; // cuadros que avanza un animal en un ciclo de pasos
 const SHADE = { chest: [25, 12], well: [36, 17], fire: [34, 16], lamp: [11, 6], torch: [7, 4], table: [40, 18], bench: [34, 15], logpile: [38, 17], plankpile: [38, 17], cow: [38, 13], deer: [27, 10], boar: [31, 11], sheep: [26, 10], pig: [25, 9], fox: [23, 8], chicken: [11, 5], rabbit: [12, 5] };
 const HEADS = { tsuki: [-34, -40], otoosan: [-16, -52], yami: [4, -57], cot: [15, -30] }; // dónde queda la cabeza de quien está acostado: cada quien tiene su lugar en la cama grande
 const HOP_TIME = 0.5, BOUNCE = 0.45; // segundos que dura el brinco a la cama y lo que rebota el colchón
@@ -367,13 +368,14 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const SUIT = { fz: 'f0', b1: 'b0', b2: 'b0', w1: 'w0' }, dressed = (c, child, frame) => { const f = SUIT[frame] || frame, suit = c.suit && /^[fbsw]/.test(f); return suit ? [c.id + 'W', f] : [child ? c.hair : c.id, frame]; }; // en traje de baño solo caminan, saludan y nadan
 
   // Elige el cuadro. El ritmo de los pasos sigue la velocidad real, así los pies casi no patinan.
-  const SEAT_TALL = 15, seatedAt = c => c.seat || (c.act?.kind === 'bench' && c.act.there ? { b: c.act.bench, i: c.act.seat } : null); // en qué lugar de una banca está
+  const seatedAt = c => c.seat || (c.act?.kind === 'bench' && c.act.there ? { b: c.act.bench, i: c.act.seat } : null); // en qué lugar de una banca está
   function poseOf(c, child, time) {
     let g = gait.get(c.id); if (!g) { g = { x: c.x, y: c.y, time, step: 0, view: 'f', flip: false, seed: gait.size * 1.7 }; gait.set(c.id, g); }
     const d = Math.hypot(c.x - g.x, c.y - g.y), dt = Math.max(0, time - g.time); g.x = c.x; g.y = c.y; g.time = time;
     const job = c.act?.there ? c.act.kind : null, turn = (frames, speed) => frames + Math.floor(time * speed + g.seed) % 2; g.long = 0;
     const cat = c.id === 'tsuki' || c.id === 'yami', on = seatedAt(c); if (on) { g.view = 'f'; g.flip = !!on.b.flip; return [g, (time + g.seed) % 4.3 < 0.13 ? 'tz' : 't0']; }
     if (cat && (job === 'rest' || (job === 'sleep' && !c.act.bed))) { g.view = 'f'; g.flip = g.seed % 3.4 > 1.7; return [g, 'q' + [0, 1, 2, 3, 2, 1][Math.floor(time * 0.8 + g.seed) % 6]]; } // hechas bolita, moviendo la cola
+    if (job === 'dance') { const n = Math.floor(time * 2.6 + g.seed) % 8; g.flip = n % 4 > 1; g.view = n < 4 ? 'f' : 's'; return [g, n < 4 ? (child ? 'j' : 'w') + n % 2 : 's' + [1, 3][n % 2]]; } // brinca, gira y vuelve a empezar
     if (cat && job === 'observe' && !c.carry && !c.suit) { g.view = 'f'; g.flip = g.seed % 3.4 > 1.7; return [g, 'n0']; }
     if (job === 'sleep') { g.view = 'f'; g.flip = g.seed % 3.4 > 1.7; return [g, 'z0']; } if (job === 'rest') { g.view = 'f'; g.flip = false; return [g, (time + g.seed) % 7 < 5.6 ? 'tz' : 't0']; }
     if (job === 'stretch') { // manos al suelo, se alarga con los ojos cerrados y se endereza; Niji lo hace sentada, con un bostezo
@@ -399,7 +401,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     const d = Math.hypot(a.x - g.x, a.y - g.y), dx = a.face ? a.face.x - a.face.y : 0; g.x = a.x; g.y = a.y;
     if (a.moving) { if (Math.abs(dx) > 0.12) g.flip = dx < 0; if (d < 1) g.step += d * 4 / STRIDE[a.kind]; }
     const hop = a.kind === 'rabbit' && a.moving, n = Math.floor(g.step) % 4, frame = a.moving ? (hop ? [1, 2, 2, 3][n] : n) : a.kind === 'rabbit' ? 0 : 1;
-    const peck = !a.moving && a.kind === 'chicken' && (time + g.seed) % 3.7 < 0.9 ? Math.max(0, Math.sin(time * 14)) * 0.22 : 0;
+    const peck = !a.moving && (a.kind === 'chicken' || a.kind === 'starhen') && (time + g.seed) % 3.7 < 0.9 ? Math.max(0, Math.sin(time * 14)) * 0.22 : 0;
     turned(kit(a.kind + frame), q.x, q.y - (hop ? Math.sin((g.step % 4) / 4 * Math.PI) * 7 : 0), g.flip, peck, a.moving ? 1 : 1 + Math.sin(time * 1.9 + g.seed) * 0.012);
   }
 
@@ -534,6 +536,10 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   const feather = () => sprite('feather', 26, 26, 13, 13, g => {
     g.rotate(0.7); g.fillStyle = '#f2b84b'; g.strokeStyle = '#7a3f1d'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(0, -11); g.quadraticCurveTo(6.5, -4, 1, 7); g.lineTo(0, 11); g.lineTo(-1, 7); g.quadraticCurveTo(-6.5, -4, 0, -11); g.fill(); g.stroke(); g.fillStyle = '#d9483b'; g.beginPath(); g.moveTo(0, -11); g.quadraticCurveTo(4.6, -6.5, 4, -3); g.lineTo(-4, -3); g.quadraticCurveTo(-4.6, -6.5, 0, -11); g.fill(); g.beginPath(); g.moveTo(0, -10); g.lineTo(0, 11); g.stroke();
   });
+  function kiteLine(q, to, toy, time) { // el papalote vuela sobre su sombra y baja un poco para que lo alcancen
+    const left = to.x < q.x, hx = q.x + (left ? -11 : 11), hy = q.y - 44, x = to.x + Math.sin(time * 1.9) * 4, y = to.y - 66 - (toy.k < 1 ? Math.sin(toy.k * Math.PI) * 46 : Math.sin(time * 3.1) * 5), nose = { x: x + (left ? 19 : -19), y: y - 15 };
+    blob(cx, '#0003', to.x, to.y, 12, 5); cx.strokeStyle = '#f7f3e6e0'; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(hx, hy); cx.quadraticCurveTo((hx + nose.x) / 2, Math.max(hy, nose.y) + 9, nose.x, nose.y); cx.stroke(); turned(kit('kiteFly'), x, y, left, Math.sin(time * 4.3) * 0.16);
+  }
   function toyLine(q, to, toy, time) {
     const left = to.x < q.x, hx = q.x + (left ? -10 : 10), hy = q.y - 32, up = toy.k < 1 ? Math.sin(toy.k * Math.PI) * 24 : Math.abs(Math.sin(time * 5)) * 2.5, y = to.y - 5 - up, tip = { x: hx + (left ? -30 : 30), y: hy - 26 };
     blob(cx, '#0003', to.x, to.y, 7, 3); cx.lineCap = 'round'; cx.strokeStyle = '#6b4323'; cx.lineWidth = 2.6; cx.beginPath(); cx.moveTo(hx, hy); cx.lineTo(tip.x, tip.y); cx.stroke();
@@ -643,7 +649,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     const pair = pairUp(s, time); // abrazo, beso o baile
     noteHops(people);
     for (const c of people) {
-      const o = pair?.get(c), v = seatedAt(c); if (v) { const q = at(seatOf(v.b, v.i)); if (seen(q)) items.push({ z: v.b.x + v.b.y + 0.02 + v.i * 0.01, q: { x: q.x + (v.b.flip ? -6 : 6), y: q.y - SEAT_TALL }, c }); continue; } const q = at(o || c), b = bedOf(c); if (!b) { if (seen(q)) items.push({ z: c.swim ? c.x + c.y : depth(o || c, solids) + (o?.front ? 0.01 : 0), q, c, o }); continue; }
+      const o = pair?.get(c), v = seatedAt(c); if (v) { const q = at(seatOf(v.b, v.i)); if (!seen(q)) continue; const warm = v.b.type === 'kotatsu', swing = v.b.type === 'hammock' ? Math.sin(time * 1.7) * 2.2 : 0; items.push({ z: v.b.x + v.b.y + (warm ? -0.4 : 0.02) + v.i * 0.01, q: { x: q.x + (warm ? 0 : v.b.flip ? -6 : 6) + swing, y: q.y - SEATS[v.b.type].tall - Math.abs(swing) * 0.4 }, c }); continue; } const q = at(o || c), b = bedOf(c); if (!b) { if (seen(q)) items.push({ z: c.swim ? c.x + c.y : depth(o || c, solids) + (o?.front ? 0.01 : 0), q, c, o }); continue; }
       const t = hopping(c); if (t < 1) { const h = hops.get(c.id), a = at(h), e = at(b), k = pillow(b, c); items.push({ z: b.x + b.y + 0.7, q: { x: a.x + (e.x + k.x * 0.6 - a.x) * t, y: a.y + (e.y - 14 - a.y) * t - Math.sin(t * Math.PI) * 34 }, c, fly: t, left: e.x < a.x }); }
     }
     const n = s.niji; if (n && n.where !== 'in') { const q = at(n); if (seen(q)) items.push({ z: n.where === 'out' ? depth(n, solids) : raft.x + raft.y + 1.4, q: n.where === 'hop' ? { x: q.x, y: q.y - Math.sin(n.t * Math.PI) * 20 } : n.where === 'deck' ? { x: q.x, y: q.y - 5 + Math.sin(time * 1.5) * 1.3 } : q, c: n }); }
@@ -661,13 +667,14 @@ export function createRenderer(canvas, art, castArt, kitArt) {
         cx.globalAlpha = 1; if (!b || b.plan) continue;
         if (b.type === 'fire') { lights.push([q.x, q.y - 10, 1]); for (let i = 0; i < 3; i++) { const t = (time * 0.22 + i / 3) % 1; cx.globalAlpha = Math.sin(t * Math.PI) * 0.16; blob(cx, '#e8e6df', q.x + Math.sin(time + i * 2) * 5 * t, q.y - 78 - t * 44, 5 + t * 10); } cx.globalAlpha = 1; }
         if (b.type === 'startree') { lights.push([q.x, q.y - 86, 0.75, 'star']); for (let i = 0; i < 9; i++) { const t = (time * 0.16 + hash(i, 3, 80)) % 1; cx.globalAlpha = Math.sin(t * Math.PI) * 0.9; twinkle(q.x + (hash(i, 1, 81) - 0.5) * 120, q.y - 120 + hash(i, 2, 82) * 50 + t * 62, 2 + hash(i, 4, 83) * 2.2); } cx.globalAlpha = 1; }
+        if (b.type === 'kotatsu') lights.push([q.x, q.y - 14, 0.5]);
         if (b.type === 'torch') lights.push([q.x + 21, q.y - 55, 0.62]); if (b.type === 'lamp') lights.push([q.x + (b.flip ? -21 : 21), q.y - 40, 0.62]);
         continue;
       }
       if (log) { put(kit('log'), q.x, q.y + 10); continue; }
       if (fall) { const k = Math.min(1, fall.t / 0.7); cx.save(); cx.translate(q.x, q.y); cx.rotate(k * k * 1.5); cx.globalAlpha = fall.t > 0.7 ? Math.max(0, 1 - (fall.t - 0.7) / 0.2) : 1; put(piece(fall.look, bulkOf({ type: 'tree', ...fall })), 0, 0); cx.restore(); continue; }
       if (puff) { cx.globalAlpha = 0.8 * (1 - puff.t / 0.6); for (let i = 0; i < 5; i++) puff.wet ? blob(cx, '#e4f5f1', q.x + Math.cos(i * 1.26 + 0.4) * puff.t * 46, q.y - 12 - Math.sin(puff.t * 5.2) * (16 + i * 3), 3.4 - puff.t * 3) : blob(cx, '#f3efe4', q.x + Math.cos(i * 1.26) * puff.t * 34, q.y - 14 + Math.sin(i * 1.26) * puff.t * 20, 9 - puff.t * 6); cx.globalAlpha = 1; continue; }
-      if (a) { creature(a, q, time); continue; }
+      if (a) { creature(a, q, time); if (a.kind === 'starhen') { lights.push([q.x, q.y - 14, 0.16, 'star']); for (let i = 0; i < 3; i++) { const t = (time * 0.45 + i / 3) % 1; cx.globalAlpha = Math.sin(t * Math.PI) * 0.9; twinkle(q.x + Math.sin(i * 2.3 + Math.floor(time * 0.45 + i / 3) * 1.7) * 17, q.y - 8 - t * 26, 2.4); } cx.globalAlpha = 1; } continue; }
       if (name) {
         const sp = piece(name, size ? Math.round(size * 10) / 10 : 1), up = q.y - pp.y;
         const hides = z > pz && sp.h > 80 && name !== 'waterfall' && Math.abs(q.x - pp.x) < sp.w * 0.42 && up > 0 && up < sp.h * 0.92;
@@ -691,18 +698,20 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const job = c.act?.there && c.act.kind, tool = !c.carry && !/^[hged]/.test(frame) && TOOL[job], side = g.flip ? -1 : 1;
       if (tool === 'axe' || tool === 'pick') { const n = (time * 1.5) % 1; turned(kit(tool, 1), q.x + side * 33, q.y - 31, g.flip, n < 0.6 ? -1 * Math.sin(n / 0.6 * 1.57) : n < 0.72 ? -1 + (n - 0.6) / 0.12 * 1.7 : 0.7 * (1 - (n - 0.72) / 0.28)); }
       else if (tool) turned(kit(tool, 0.8), q.x + side * (child ? 13 : 19), q.y - (child ? 16 * grow : 30), g.flip, tool === 'hammer' ? -0.5 + Math.abs(Math.sin(time * 7)) * 0.9 : Math.sin(time * 5) * 0.12);
-      if (c === p && s.play) toyLine(q, at(s.play.toy), s.play.toy, time);
+      if (c === p && s.play) (s.play.kite ? kiteLine : toyLine)(q, at(s.play.toy), s.play.toy, time);
       if (c.fishing) { if (ROD_TIP[frame]) fishing(q, at(c.fishing), time, biting(c), ROD_TIP[frame]); } else if (job === 'fish') { const w = nearestRiver(c.x, c.y), l = Math.max(0.1, w.d), far = Math.min(l, w.edge + 0.8); fishing(q, at({ x: c.x + (w.x - c.x) / l * far, y: c.y + (w.y - c.y) / l * far }), time, c.act.time < 0.8); }
     }
     // Luz del momento: un solo tinte sobre toda la escena, y encima el resplandor de fogatas, antorchas y faroles.
     const eve = s.minute < 300 ? s.day - 1 : s.day, feast = festivalOn(eve)?.id, moon = eve > 0 && fullMoon(eve) && (s.minute > 1110 || s.minute < 360) ? 0.3 : 0; // de madrugada sigue siendo la noche del día anterior
     const gloom = GLOOM[sky.kind], light = lightAt(s.minute).map((v, i) => Math.round((v + (255 - v) * moon) * (gloom ? 1 - gloom[i] * sky.k : 1))), dark = 1 - light[1] / 255;
+    const flies = owns(s, 'firelamp') && !p.bed; if (flies) lights.push([pp.x, pp.y - 30, 0.8]); // el farolito que lleva consigo
     if (dark > 0.02) {
       cx.globalCompositeOperation = 'multiply'; cx.fillStyle = `rgb(${light})`; cx.fillRect(0, 0, vw, vh);
       cx.globalCompositeOperation = 'lighter'; const glare = Math.min(0.75, dark * 1.1);
       for (const [x, y, k, kind] of lights.sort((a, b) => Math.hypot(a[0] - pp.x, a[1] - pp.y) - Math.hypot(b[0] - pp.x, b[1] - pp.y)).slice(0, 9)) { const l = glow(kind); cx.globalAlpha = glare * (0.9 + Math.sin(time * 7 + x) * 0.05 + Math.sin(time * 17 + y) * 0.04); cx.drawImage(l.c, x - l.ax * k, y - l.ay * k, l.w * k, l.h * k); }
       cx.globalAlpha = 1; cx.globalCompositeOperation = 'source-over';
     }
+    if (flies && dark > 0.12) for (let i = 0; i < 7; i++) { const a = time * (0.5 + i % 3 * 0.13) * (i % 2 ? -1 : 1) + i * 0.9, x = pp.x + Math.cos(a) * (24 + i * 4), y = pp.y - 44 + Math.sin(a * 1.3) * 24, k = 0.55 + Math.sin(time * 3 + i * 2) * 0.45; cx.globalAlpha = k * 0.35; blob(cx, '#d9ff6b', x, y, 4.6, 4.6); cx.globalAlpha = k; blob(cx, '#f6ffc4', x, y, 1.5, 1.5); } cx.globalAlpha = 1;
     if (feast) festival(feast, s, time, ox, oy, dark); if (sky.k > 0.02) falling(sky, time, ox, oy, inside.size > 0);
     // Letreros y globitos: encima de todo y siempre del mismo tamaño.
     cx.setTransform(D, 0, 0, D, 0, 0);

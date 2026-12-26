@@ -1,8 +1,8 @@
 """Recorta construcción, objetos, animales y caminos, y genera src/kit.js (una sola imagen WebP + coordenadas).
 
-Uso: python3 juego/arte/piezas.py construccion.png objetos.png animales.png caminos.png cama.webp hijas_poses.png otoosan_herramientas.png pasto.png recetas.webp balsa.png [vista_previa.png]
+Uso: python3 juego/arte/piezas.py construccion.png objetos.png animales.png caminos.png cama.webp hijas_poses.png otoosan_herramientas.png pasto.png recetas.webp balsa.png viajes_muebles.png viajes_objetos.png [vista_previa.png]
 Necesita Pillow, numpy y scipy. Las hojas son de 4 columnas x 6 filas, con celdas de 432x384; la de la cama, de 4x4 con celdas de 512, y la del pasto es una sola loseta grande.
-La de recetas no tiene celdas parejas: cada dibujo se busca por su recuadro. La de la balsa es de 2x2 con celdas de 1024: proa hacia +x, hacia +y, hacia -y y hacia -x.
+La de recetas no tiene celdas parejas: cada dibujo se busca por su recuadro. La de la balsa es de 2x2 con celdas de 1024: proa hacia +x, hacia +y, hacia -y y hacia -x. Las de los viajes de Niji son de 3x2 y de 4x4.
 Una pieza de la hoja equivale a 2x2 losetas del juego: por eso paredes y cercas se cortan en tramos de una loseta.
 """
 import base64, io, json, math, pathlib, re, sys
@@ -241,6 +241,22 @@ pieces['startree'] = (tree, oak[4] * k, oak[5] * k)
 seed = Image.new('RGBA', (72, 72)); glowing = Image.new('RGBA', (72, 72)); ImageDraw.Draw(glowing).ellipse((8, 8, 64, 64), fill=(170, 150, 255, 120)); seed.alpha_composite(glowing.filter(ImageFilter.GaussianBlur(7))); seed.alpha_composite(star(56, (255, 214, 98, 255), (92, 58, 20, 255), .55), (8, 8)); seed.alpha_composite(star(28, (255, 246, 200, 255), None, .55), (20, 20))
 pieces['starseed'] = (seed, 36, 66)
 
+# ---------- Lo que Niji trae de sus viajes (¡arruina la sorpresa!). Cada dibujo se asigna a la celda donde cae su centro ----------
+def cells(path, cols, rows):
+    a = load(path); lab, _ = ndimage.label(ndimage.binary_dilation(a[..., 3] > 60, iterations=2)); h, w = a.shape[:2]; where = [(int((o[0].start + o[0].stop) / 2 / h * rows), int((o[1].start + o[1].stop) / 2 / w * cols)) for o in ndimage.find_objects(lab)]
+    def one(row, col): b = a.copy(); b[~np.isin(lab, [i + 1 for i, v in enumerate(where) if v == (row, col)]), 3] = 0; return b
+    return one
+far = cells(sys.argv[11], 3, 2)
+for name, row, col, k, ax, ay in [('chime', 0, 0, .152, 221, 588), ('hammock', 0, 1, .1615, 1011, 487), ('scarecrow', 0, 2, .148, 1726, 638), ('musicbox', 1, 0, .1, 302, 1203), ('kotatsu', 1, 1, .1665, 1043, 1052)]: keep(name, far(row, col), k, k, ax, ay)
+thing('parcel0', far(1, 2), 30); far = cells(sys.argv[12], 4, 4)
+for i, (name, size) in enumerate([('raincan', 29), ('starsegg', 27), ('kite', 30), ('firelamp', 29), ('conch', 28), ('shavedice', 28), ('goldhook', 28), ('windboots', 29), ('mooncake', 28), ('homebell', 29), ('starpick', 29), ('snowglobe', 28), ('cocoa', 29), ('catplush', 29), ('jadepaw', 29), ('parcel1', 30)]): thing(name, far(i // 4, i % 4), size)
+keep('kiteFly', only(far(0, 2), [((x - 870) * 2048 / 850, y * 2048 / 850) for x, y in [(1326, 24), (1460, 24), (1516, 120), (1516, 210), (1470, 210), (1436, 158), (1376, 128), (1343, 92), (1326, 76)]]), .13, .13, 1115, 200)
+def tint(name, new, colors): # cambia el color según la luz y lo de lado a lado, sin tocar rojos ni amarillos vivos
+    im, ax, ay = pieces[name]; a = np.asarray(im).astype(np.float32).copy(); r, g, b = a[..., 0], a[..., 1], a[..., 2]; light = np.clip((r * .3 + g * .59 + b * .11) / 215, 0, 1)[..., None]; vivid = np.clip((r - np.minimum(g, b)) / np.maximum(r, 1) * 3.4 - 1.7, 0, 1)[..., None] * (r > 120)[..., None]
+    x = np.mgrid[0:a.shape[0], 0:a.shape[1]][1] / a.shape[1] * (len(colors) - 1); i = np.minimum(x.astype(int), len(colors) - 2); f = (x - i)[..., None]; c = np.array(colors, np.float32); hue = c[i] * (1 - f) + c[i + 1] * f; dyed = np.where(light < .5, hue * light * 2 * .85 + 14, hue * .85 + (255 - hue * .85) * (light * 2 - 1) * .8); a[..., :3] = a[..., :3] * vivid + dyed * (1 - vivid); pieces[new] = (pic(a), ax, ay)
+for f in range(4): tint(f'chicken{f}', f'starhen{f}', [(255, 168, 196), (222, 170, 255), (160, 190, 255), (160, 232, 220)])
+for i, c in [(2, (232, 150, 96)), (3, (214, 112, 140))]: im, ax, ay = pieces['parcel0']; a = np.asarray(im).astype(np.float32).copy(); light = np.clip(a[..., :3].mean(-1) / 200, 0, 1.2)[..., None]; a[..., :3] = np.clip(np.where(light < .75, np.array(c) * light / .75, np.array(c) + (np.array([255, 246, 232]) - np.array(c)) * (light - .75) / .35), 0, 255); pieces[f'parcel{i}'] = (pic(a), ax, ay)
+
 # ---------- Empaquetado por filas ----------
 WIDE, x, y, row, places = 2048, 0, 0, 0, {}
 for name in sorted(pieces, key=lambda n: -pieces[n][0].height):
@@ -252,8 +268,8 @@ for name, at in places.items(): im, ax, ay = pieces[name]; atlas.paste(im, at); 
 buf = io.BytesIO(); atlas.save(buf, 'WEBP', quality=88, alpha_quality=92, method=6)
 (pathlib.Path(__file__).parent.parent / 'src' / 'kit.js').write_text('// Generado por arte/piezas.py. No editar a mano.\n// nombre: [x, y, ancho, alto, apoyo x, apoyo y, escala en pantalla]\n'
     f'export const WALL_TALL = {WALL}, ROOF_TALL = {ROOF};\nexport const KIT = {json.dumps(coords)};\nexport const KIT_URL = \'data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode()}\';\n')
-if len(sys.argv) > 11:
+if len(sys.argv) > 13:
     back = Image.new('RGBA', atlas.size, (108, 143, 62, 255)); back.alpha_composite(atlas); d = ImageDraw.Draw(back)
     for name, (px, py) in places.items(): ax, ay = pieces[name][1:]; d.text((px + 2, py + 2), name, fill='white'); d.line((px + ax - 6, py + ay, px + ax + 6, py + ay), fill='red'); d.line((px + ax, py + ay - 6, px + ax, py + ay + 6), fill='red')
-    back.convert('RGB').save(sys.argv[11])
+    back.convert('RGB').save(sys.argv[13])
 print(f'{len(pieces)} piezas, {atlas.size}, {len(buf.getvalue()) // 1024} KB')

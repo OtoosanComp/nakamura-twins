@@ -1,5 +1,5 @@
 // Reglas del juego: tiempo, necesidades, acciones y autonomía. Sin nada de pantalla.
-import { MINUTES_PER_SECOND, WAKE_UP, RATES, REST_HOUR, OFFLINE_MAX_HOURS, OFFLINE_CAP, PLAYER_SPEED, YIELD, SOLID, GROW_DAYS,
+import { MINUTES_PER_SECOND, WAKE_UP, RATES, REST_HOUR, OFFLINE_MAX_HOURS, OFFLINE_CAP, PLAYER_SPEED, BOOTS, YIELD, SOLID, GROW_DAYS,
   RECIPES, BUILDS, FOOD, ITEM_NAMES, MAX_CHILDREN, TWIN_ODDS, MAX_LOGS, STRETCH, LOG_PACE, REGROW, PATH_SPEED, MUSHROOM_ODDS } from './config.js';
 import { SIGHTS, DOCK, onDock, dockGap, dist, nearestRiver, resourcesNear, radiusOf, setAmount, sizeOf, blowOf, hash, findRoute, walk, walled, follow, core, freeSpot, screenToWorldDir } from './world.js';
 import { newChild, pickNature } from './state.js';
@@ -10,13 +10,15 @@ import { updateDuo, endDuo } from './duo.js';
 import { byLake, enterLake, leaveLake, dryOff, swimPlayer, updateSwim, wantsSwim, swimAct, alone, swimmerNear, spray } from './swim.js';
 import { updateDoors } from './doors.js';
 import { taskAct, tally } from './tasks.js';
+import { morning, keepGoing, windUp, updateTune, owns } from './finds.js';
+import { SEATS } from './bench.js';
 import { updateTrader, updateNiji, shopOpen, outside, portNote, chat } from './trader.js';
 import { updateCalendar, fullMoon } from './calendar.js';
 import { raining, weatherNow } from './weather.js';
 import { speak, updateTalk } from './talk.js';
 import { cue, isChild, traits, natureOf, add, addBond, willHelp, isBedtime, startOrder, closeOrder, updateOrder, satisfy, assignBeds, girth, halfOf, layerOf, pathAt, phaseOf, inCamp, campOf, storeOf, needsLeft, missingFor, workOn, putDown, deliver, supplyNear, fellTree, mateOf, callSister,
   jobFor, haulAct, nextStep, drinkAct, bedAct } from './camp.js';
-import { CHORES, choreFor, endChore, orderAct, bestFood, foodLeft, mealSpot, fills, dine, serve, plotNeeds, tendPlot, growPlots, soak, castLine, reel, updateFishing, beastDay, feed, lead, collect, strike, updateAnimals, maybeFox, foxVisit, checkGoals, honeycomb } from './farm.js';
+import { CHORES, choreFor, endChore, orderAct, bestFood, foodLeft, mealSpot, fills, dine, serve, plotNeeds, tendPlot, growPlots, soak, castLine, reel, updateFishing, beastDay, feed, lead, voiceOfBeast, collect, strike, updateAnimals, maybeFox, foxVisit, checkGoals, honeycomb } from './farm.js';
 
 export const everyone = s => [s.player, ...s.twins, ...s.children];
 export const isCritical = c => c.needs.hunger >= 90 || c.needs.thirst >= 90 || c.needs.energy <= 10;
@@ -26,6 +28,7 @@ export function advanceClock(s, minutes, rng = Math.random) {
   while (s.minute >= 1440) {
     s.minute -= 1440; s.day++; growPlots(s); beastDay(s, rng); for (const c of [...s.twins, ...s.children]) c.today = {};
     for (const b of s.structures) if (b.type === 'startree' && !b.plan) for (const c of [...s.twins, ...s.children]) addBond(c, 2); // el árbol de estrellas las alegra cada mañana
+    morning(s);
     for (const c of s.children) if (!c.grown && s.day - c.born >= GROW_DAYS) { c.grown = true; c.cheer = 1.1; remember(c, 'Ya es joven'); s.news.push(`¡${c.name} creció! Ya es una joven.`); }
     for (const r of s.resources) {
       if (r.amount < 0) continue; // lo que se quitó no vuelve
@@ -60,7 +63,7 @@ export function sleep(s, rng = Math.random) {
   const minutes = s.minute < WAKE_UP ? WAKE_UP - s.minute : 1440 - s.minute + WAKE_UP;
   updateOrder(s);
   if (s.order.kind !== 'bed') { closeOrder(s); s.minute = Math.max(s.minute, 1200); startOrder(s); }
-  updateCalendar(s); s.niji = null; // que la Noche de los faroles cuente aunque te acuestes temprano
+  updateCalendar(s); s.niji = s.tune = null; // que la Noche de los faroles cuente aunque te acuestes temprano
   closeOrder(s);
   for (const c of everyone(s)) { putDown(s, c); c.task = null; } for (const c of s.twins) c.stiff = true;
   s.minute = WAKE_UP - minutes; if (s.minute < 0) s.minute += 1440;
@@ -92,7 +95,7 @@ export function nearbyTargets(s) {
     const [hx, hy] = halfOf(b), d = Math.max(0, Math.abs(b.x - p.x) - hx, Math.abs(b.y - p.y) - hy), side = { x: Math.max(b.x - hx, Math.min(b.x + hx, p.x)), y: Math.max(b.y - hy, Math.min(b.y + hy, p.y)) };
     if (b.type === 'bed' && !item) see(d, 0.8, { kind: 'bed', bed: b }, b);
     if (b.type === 'garden' && plotNeeds(b)) see(d, 0.9, { kind: 'plot', plot: b, want: plotNeeds(b) }, side);
-    if (b.type === 'bench' && hasSeat(s, b)) see(d + 0.3, 1.2, { kind: 'sit', bench: b }, b);
+    if (SEATS[b.type] && hasSeat(s, b)) see(d + 0.3, 1.2, { kind: 'sit', bench: b }, b); if (b.type === 'musicbox' && !s.tune) see(d, 1.1, { kind: 'wind', box: b }, b);
     if (b.type === 'fire') see(d, 1.1, { kind: 'cook', fire: b }, b);
     if (b.type === 'well') see(dist(b, p) - SOLID.well, SHORE, { kind: 'water', well: b }, b);
   }
@@ -127,7 +130,7 @@ export function gather(s, t = nearbyTarget(s), rng = Math.random) {
   if (t.kind === 'up') { p.bed = null; return 'Te levantaste.'; } if (t.kind === 'sit') return sitDown(s, t.bench); if (t.kind === 'stand') { p.seat = null; return ''; }
   if (t.kind === 'swim') return enterLake(s, p); if (t.kind === 'ashore') return leaveLake(s, p); if (t.kind === 'spray') return spray(s, t.c, rng);
   if (t.kind === 'bed') { p.bed = { b: t.bed, time: 0 }; cue(s, 'flop', t.bed, { wait: 0.45 }); return phaseOf(s.minute).id === 'night' ? 'Buenas noches…' : 'Te acostaste a descansar. Muévete para levantarte.'; }
-  if (t.kind === 'cast') return castLine(s, rng);
+  if (t.kind === 'wind') return windUp(s, t.box); if (t.kind === 'cast') return castLine(s, rng);
   if (t.kind === 'reel') return reel(s, rng);
   if (t.kind === 'cook') return 'Elige qué cocinar.'; if (t.kind === 'trade') return 'Elige qué cambiar.'; if (t.kind === 'port') return portNote(s); if (t.kind === 'chat') return chat(s, rng);
   if (t.kind === 'water') { swing('pick'); cue(s, 'water', p); s.inventory.water++; return 'Llenaste un recipiente con agua.'; }
@@ -140,7 +143,7 @@ export function gather(s, t = nearbyTarget(s), rng = Math.random) {
   if (t.kind === 'plot') { swing(t.want === 'sow' ? 'hoe' : 'pick'); return tendPlot(s, t.plot); }
   if (t.kind === 'feed') { swing('pick'); return feed(s, t.animal); }
   if (t.kind === 'lead') return lead(s, t.animal);
-  if (t.kind === 'collect') { swing('pick'); cue(s, t.animal.kind, t.animal); const [k, n] = collect(s, t.animal); s.inventory[k] += n; return `+${n} ${ITEM_NAMES[k]}.`; }
+  if (t.kind === 'collect') { swing('pick'); cue(s, voiceOfBeast(t.animal), t.animal); const [k, n] = collect(s, t.animal); s.inventory[k] += n; return `+${n} ${ITEM_NAMES[k]}.`; }
   if (t.kind === 'hunt') {
     swing('axe'); const h = helper(s, 6), n = strike(s, t.animal, 1 + (h ? traits(h).strength : 0)); s.inventory.meat += n; const with_ = h ? ` ${h.name} te ayudó.` : '';
     return n ? `Conseguiste ${n} de carne. Ásala en la fogata.${with_}` : `¡Se escapó! Acércate despacio, sin correr.${with_}`;
@@ -152,8 +155,8 @@ export function gather(s, t = nearbyTarget(s), rng = Math.random) {
     const n = fellTree(s, t.r); return `¡Cayó! ${n > 1 ? `Hay ${n} troncos` : 'Hay un tronco'} en el suelo.${helped}${honeycomb(s, rng) ? ' 🍯 ¡Y había un panal! +1 miel.' : ''}`;
   }
   if (YIELD[t.kind] === 'stone') { // la roca se rompe al final y suelta todo junto, según su tamaño
-    setAmount(s, t.r, Math.max(0, t.r.amount - blow)); if (t.r.amount) return `Picas ${sizeOf(t.r) >= 4 ? 'una roca grande' : 'la piedra'}.${helped}`;
-    const n = sizeOf(t.r); s.inventory.stone += n; s.puffs.push({ x: t.r.x, y: t.r.y, t: 0 }); return `¡Se rompió! +${n} ${ITEM_NAMES.stone}.${helped}`;
+    const hot = owns(s, 'starpick') ? 1 : 0; setAmount(s, t.r, Math.max(0, t.r.amount - blow * (1 + hot))); if (t.r.amount) return `Picas ${sizeOf(t.r) >= 4 ? 'una roca grande' : 'la piedra'}.${helped}`;
+    const n = sizeOf(t.r) + hot; s.inventory.stone += n; s.puffs.push({ x: t.r.x, y: t.r.y, t: 0 }); return `¡Se rompió! +${n} ${ITEM_NAMES.stone}.${helped}`;
   }
   const key = YIELD[t.kind], n = (key === 'wood' ? 2 : 1) + extra, seed = t.kind === 'grass' && rng() < 0.35, shroom = t.kind === 'log' && rng() < MUSHROOM_ODDS;
   s.inventory[key] += n; setAmount(s, t.r, t.r.amount - 1); if (seed) s.inventory.seeds++; if (shroom) s.inventory.mushroom++;
@@ -203,13 +206,13 @@ export function births(s, mother, rng = Math.random) {
 
 // ---------- Autonomía ----------
 const LABEL = {
-  bench: 'Va a la banca', drink: 'Va a beber', eat: 'Busca bayas', rest: 'Descansando', otoosan: 'Buscando a Otoosan',
+  bench: 'Va a sentarse', dance: 'Bailando', drink: 'Va a beber', eat: 'Busca bayas', rest: 'Descansando', otoosan: 'Buscando a Otoosan',
   sister: 'Buscando a su hermana', explore: 'Explorando', observe: 'Observando el bosque', stretch: 'Se estira', play: 'Jugando',
   meal: 'Va a comer al campamento', sip: 'Va por agua al campamento', sleep: 'Durmiendo', log: 'Va por un tronco', take: 'Va por materiales', pick: 'Recolecta bayas',
   fetch: 'Va por agua', build: 'Construyendo', help: 'Ayuda a cargar', harvest: 'Cosechando', wet: 'Riega el huerto', sow: 'Sembrando', cook: 'Cocinando', fish: 'Pescando', collect: 'Atiende a los animales', chop: 'Talando', mine: 'Picando piedra', hunt: 'De cacería', toy: 'Persigue la pluma', duo: 'Contigo', cuddle: 'Contigo', swim: 'Nadando en el lago',
   stroll: 'Estira las piernas', sit: 'Descansa junto al lago', look: 'Mira el lago', wave: 'Te saluda', aboard: 'En su balsa', home: 'Vuelve a su tienda', // Niji
 };
-export const activity = c => (c.act ? (c.act.kind === 'haul' ? `Lleva ${c.carry?.type === 'log' ? (c.carry.n > 1 ? 'troncos' : 'un tronco') : ITEM_NAMES[c.carry?.type] || 'cosas'}` : c.act.kind === 'log' && c.act.wait ? 'Espera a su hermana' : c.act.kind === 'bench' && c.act.there ? 'Sentada en la banca' : c.act.kind === 'sleep' && !c.act.there ? 'Va a dormir' : c.act.kind === 'swim' && !c.swim ? 'Va a nadar' : c.act.place ? `De paseo: ${c.act.place}` : c.act.kind === 'otoosan' && c.act.there ? 'Con Otoosan' : c.act.kind === 'sister' && c.act.there ? 'Con su hermana' : LABEL[c.act.kind]) : 'Pensando');
+export const activity = c => (c.act ? (c.act.kind === 'haul' ? `Lleva ${c.carry?.type === 'log' ? (c.carry.n > 1 ? 'troncos' : 'un tronco') : ITEM_NAMES[c.carry?.type] || 'cosas'}` : c.act.kite ? 'Persigue el papalote' : c.act.kind === 'log' && c.act.wait ? 'Espera a su hermana' : c.act.kind === 'bench' && c.act.there ? SEATS[c.act.bench.type].on : c.act.kind === 'sleep' && !c.act.there ? 'Va a dormir' : c.act.kind === 'swim' && !c.swim ? 'Va a nadar' : c.act.place ? `De paseo: ${c.act.place}` : c.act.kind === 'otoosan' && c.act.there ? 'Con Otoosan' : c.act.kind === 'sister' && c.act.there ? 'Con su hermana' : LABEL[c.act.kind]) : 'Pensando');
 export function mood(c) {
   const n = c.needs;
   return !willHelp(c) ? 'Molesta contigo' : n.thirst > 75 ? 'Sedienta' : n.hunger > 75 ? 'Hambrienta' : n.energy < 20 ? 'Cansada' : n.social > 75 ? 'Necesita compañía' : n.fun > 75 ? 'Aburrida' : 'Bien';
@@ -300,7 +303,7 @@ function think(s, c, dt, rng) {
   if (a.there && !was && a.bed) cue(s, 'flop', a.bed, { wait: 0.45 }); // cae en la cama
   if (a.there) {
     if (a.kind === 'log' && isChild(c) && !mateOf(s, c)?.act.there) { a.wait = (a.wait || 0) + dt; c.route = null; callSister(s, c); if (a.wait > 12) giveUp(s, c); return; } // un tronco entre dos: espera a su hermana
-    c.route = null; a.time -= dt; a.stuck = 0; if (a.kind === 'bench') add(c, 'energy', RATES.rest * 0.4 * dt);
+    c.route = null; a.time -= dt; a.stuck = 0; if (a.kind === 'bench') add(c, 'energy', RATES.rest * SEATS[a.bench.type].rest * dt); if (a.kind === 'dance') { const b = s.tune?.b; if (!b) { c.act = null; return; } c.face = { x: b.x - c.x, y: b.y - c.y }; }
     if (a.kind === 'stretch' && !a.said) { a.said = true; speak(s, c, 'stretch', { phrase: 0 }); add(c, 'fun', -6); }
     if (a.kind === 'rest') { a.t = (a.t || 0) + dt; add(c, 'energy', RATES.rest * dt); if (c.needs.energy >= 90 && !a.nap) a.time = 0; }
     if (a.kind === 'sleep') add(c, 'energy', RATES.rest * dt);
@@ -370,7 +373,7 @@ export function tick(s, input, dt, rng = Math.random) {
   if (p.bed) { p.bed.time += dt; if (!s.scene) add(p, 'energy', 2 * dt); } // los mimos no son descanso
   if (p.swim) swimPlayer(s, dir, dt);
   else if (dir.m) {
-    const step = PLAYER_SPEED * dir.m * (isCritical(p) ? 0.6 : 1) * LOG_PACE[p.carry?.n || 0] * (pathAt(s, p.x, p.y) ? PATH_SPEED : 1) * dt;
+    const step = PLAYER_SPEED * (owns(s, 'windboots') ? BOOTS : 1) * dir.m * (isCritical(p) ? 0.6 : 1) * LOG_PACE[p.carry?.n || 0] * (pathAt(s, p.x, p.y) ? PATH_SPEED : 1) * dt;
     p.moving = walk(s, p, dir.x, dir.y, step) > step * 0.2; p.face = dir;
   }
   add(p, 'hunger', RATES.hunger * dt); add(p, 'thirst', RATES.thirst * dt);
@@ -378,7 +381,7 @@ export function tick(s, input, dt, rng = Math.random) {
   const shown = s.children.slice(0, s.settings.visibleChildren), family = [...s.twins, ...shown];
   for (const c of family) updateFamily(s, c, dt, rng);
   for (const c of s.children.slice(shown.length)) updateHidden(c, dt);
-  updatePlay(s, dt, rng); updateScene(s, dt, rng); updateDuo(s, dt, dir.m > 0, rng); updateSwim(s, dt, rng); updateAnimals(s, dt, rng, dir.m < 0.6); updateDoors(s, dt); updateTalk(s, dt); updateNiji(s, dt, rng);
+  updatePlay(s, dt, rng); updateScene(s, dt, rng); updateDuo(s, dt, dir.m > 0, rng); updateSwim(s, dt, rng); updateAnimals(s, dt, rng, dir.m < 0.6); updateDoors(s, dt); updateTalk(s, dt); updateNiji(s, dt, rng); updateTune(s, dt); keepGoing(s);
   for (let i = 0; i < family.length; i++) { // espacio personal: que no se encimen
     const a = family[i]; if (s.duo?.who === a || a.swim || seated(a)) continue; // abrazada a Otoosan o en el agua, nadie la empuja
     for (const b of [p, ...family.slice(i + 1)]) {

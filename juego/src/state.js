@@ -1,10 +1,10 @@
 // Partida: creación, validación, guardado con copia de respaldo y migración desde la 0.2.
-import { VERSION, MAP, HOME, SOLID, CARE, NATURES, GROW_DAYS, BUILDS, BEASTS, TRUST, LOG_WOOD, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES, SEASONS, TRADER, TRADES, DISHES } from './config.js';
+import { VERSION, MAP, HOME, SOLID, CARE, NATURES, GROW_DAYS, BUILDS, BEASTS, TRUST, LOG_WOOD, MAX_BUILDS, MAX_FARM, MAX_CHILDREN, MAX_MEMORIES, SEASONS, TRADER, TRADES, DISHES, FINDS, SKIES } from './config.js';
 import { CLASSIC, newWorld, BIG } from './land.js';
 import { useWorld, seedResources, isFree, freeSpot, findRoute, dockGap } from './world.js';
 import { TURNS, settledInventory, needsLeft, snap, tidy, girth, layerOf } from './camp.js';
 import { newBeast, checkGoals } from './farm.js';
-import { YEAR } from './calendar.js';
+import { YEAR, yearOf } from './calendar.js';
 
 export const KEY = 'ftn_save', PAST = 'ftn_save_past', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
 
@@ -15,10 +15,10 @@ export const newState = (now = Date.now(), world = CLASSIC) => ({
   world: useWorld(world), version: VERSION, day: 1, minute: 480, lastSeen: now,
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
   inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0, omelet: 0, pie: 0, stew: 0, bell: 0, ribbon: 0, toyfish: 0,
-    carrot: 0, potato: 0, tomato: 0, corn: 0, pumpkin: 0, wheat: 0, mushroom: 0, honey: 0, skewer: 0, fishsoup: 0, salad: 0, bread: 0, squash: 0, yogurt: 0, tea: 0, jam: 0, cheese: 0, honeymilk: 0, yarn: 0, bouquet: 0, starseed: 0, necklace: 0 },
-  known: [], trader: { next: TRADER.first, offers: null, met: false, visits: 0 }, niji: null, diary: { told: 0, lit: 0, sky: 0 }, // recetas aprendidas; la mercader: qué día llega, qué trae y si ya platicaron; ella, solo del momento; y lo ya anunciado
+    carrot: 0, potato: 0, tomato: 0, corn: 0, pumpkin: 0, wheat: 0, mushroom: 0, honey: 0, skewer: 0, fishsoup: 0, salad: 0, bread: 0, squash: 0, yogurt: 0, tea: 0, jam: 0, cheese: 0, honeymilk: 0, yarn: 0, bouquet: 0, starseed: 0, necklace: 0, ...Object.fromEntries(Object.keys(FINDS).map(k => [k, 0])) },
+  known: [], finds: [], globe: null, trader: { next: TRADER.first, offers: null, met: false, visits: 0, prized: -1 }, niji: null, diary: { told: 0, lit: 0, sky: 0 }, // recetas aprendidas; objetos de viaje ya abiertos y el clima que se pidió hoy; la mercader: qué día llega, qué trae, si ya platicaron y en qué año vendió su tesoro; ella, solo del momento; y lo ya anunciado
   structures: [], items: [], animals: [], order: null, children: [], familyEventLog: [], goals: [], done: {},
-  news: [], falls: [], puffs: [], fx: [], cues: [], play: null, scene: null, duo: null, doors: new Map(), voice: { t: 0, busy: 0, quiet: 0, wait: 8, said: {} }, // avisos, árboles cayendo, corazones, sonidos, juego y mimos: solo del momento, no se guardan
+  tune: null, news: [], falls: [], puffs: [], fx: [], cues: [], play: null, scene: null, duo: null, doors: new Map(), voice: { t: 0, busy: 0, quiet: 0, wait: 8, said: {} }, // avisos, árboles cayendo, corazones, sonidos, juego y mimos: solo del momento, no se guardan
   twins: [
     { id: 'tsuki', name: 'Tsuki', x: HOME.x + 2, y: HOME.y - 2, hair: 'lavender', needs: { hunger: 18, thirst: 20, energy: 82, social: 44, fun: 55 }, personality: { independence: 0.95, social: 0.38, creativity: 0.92, affection: 0.62 }, bond: 70, today: {}, memories: [] },
     { id: 'yami', name: 'Yami', x: HOME.x - 2, y: HOME.y + 1, hair: 'copper', needs: { hunger: 15, thirst: 18, energy: 88, social: 28, fun: 38 }, personality: { independence: 0.78, social: 0.92, creativity: 0.95, affection: 0.95 }, bond: 70, today: {}, memories: [] },
@@ -93,16 +93,19 @@ export function normalize(raw, now = Date.now()) {
   list(raw.animals).filter(a => Object.hasOwn(BEASTS, a.kind) && a.kind !== 'fox' && Number.isFinite(a.x) && Number.isFinite(a.y)).slice(0, 60).forEach((a, i) => {
     const at = (o, k, def) => num(isObj(o) ? o[k] : def, def, 1, MAP - 1), b = newBeast(i + 1, a.kind, at(a, 'x', HOME.x), at(a, 'y', HOME.y)), farm = !!BEASTS[a.kind].farm;
     b.home = { x: at(a.home, 'x', b.x), y: at(a.home, 'y', b.y) }; b.trust = farm ? Math.floor(num(a.trust, 0, 0, TRUST)) : 0;
-    b.tame = farm && a.tame === true && s.animals.filter(o => o.tame).length < MAX_FARM; b.follow = b.tame && a.follow === true; b.days = Math.floor(num(a.days, 0, 0, 9)); b.ready = b.tame && a.ready === true; s.animals.push(b);
+    b.tame = farm && a.tame === true && (a.kind === 'starhen' || s.animals.filter(o => o.tame && o.kind !== 'starhen').length < MAX_FARM); b.follow = b.tame && a.follow === true; b.days = Math.floor(num(a.days, 0, 0, 9)); b.ready = b.tame && a.ready === true; s.animals.push(b);
   });
-  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame', 'attention', 'toy', 'cozy', 'swim', 'pat', 'trade', 'task', 'brush', 'niji', 'treasure', 'starseed', 'necklace', 'spring', 'summer', 'autumn']) if (raw.done[k] === true) s.done[k] = true;
+  if (isObj(raw.done)) for (const k of ['cook', 'harvest', 'fish', 'tame', 'attention', 'toy', 'cozy', 'swim', 'pat', 'trade', 'task', 'brush', 'niji', 'treasure', 'starseed', 'necklace', 'starhen', 'spring', 'summer', 'autumn']) if (raw.done[k] === true) s.done[k] = true;
   if (isObj(raw.order) && ['morning', 'afternoon', 'night'].includes(raw.order.phase) && Array.isArray(raw.order.left)) {
     s.order = { phase: raw.order.phase, kind: { morning: 'water', afternoon: 'food', night: 'bed' }[raw.order.phase], left: raw.order.left.filter(id => [...s.twins, ...s.children].some(c => c.id === id)) };
   }
   if (Array.isArray(raw.known)) s.known = Object.keys(DISHES).filter(k => DISHES[k].secret && raw.known.includes(k));
   const niji = isObj(raw.trader) && Number.isInteger(raw.trader.visits) ? raw.trader : null; // en partidas de antes de la 0.15 había un mercader distinto: Niji llega al día siguiente
-  s.trader.next = niji ? Math.floor(num(niji.next, s.day + 1, 1, s.day + YEAR)) : s.day + (s.minute < TRADER.comes ? 0 : 1); if (niji) { s.trader.visits = Math.max(0, niji.visits); s.trader.met = niji.met === true; }
-  if (Array.isArray(niji?.offers)) s.trader.offers = list(niji.offers).filter(o => Object.hasOwn(TRADES, o.id)).slice(0, 20).map(o => ({ id: o.id, left: Math.floor(num(o.left, 0, 0, TRADES[o.id].times)) }));
+  s.trader.next = niji ? Math.floor(num(niji.next, s.day + 1, 1, s.day + YEAR)) : s.day + (s.minute < TRADER.comes ? 0 : 1); if (niji) { s.trader.visits = Math.max(0, niji.visits); s.trader.met = niji.met === true; s.trader.prized = Math.floor(num(niji.prized, s.done.treasure ? yearOf(s.day) : -1, -1, yearOf(s.day))); }
+  while (s.trader.next - TRADER.every >= s.day) s.trader.next -= TRADER.every; // hasta la 0.16 venía una vez al año: ahora, la próxima semana
+  if (Array.isArray(raw.finds)) s.finds = Object.keys(FINDS).filter(k => raw.finds.includes(k));
+  if (isObj(raw.globe) && raw.globe.day === s.day && Object.hasOwn(SKIES, raw.globe.kind)) s.globe = { day: s.day, kind: raw.globe.kind, from: Math.floor(num(raw.globe.from, 0, 0, 1439)) };
+  if (Array.isArray(niji?.offers) && Array.isArray(raw.finds)) s.trader.offers = list(niji.offers).filter(o => Object.hasOwn(TRADES, o.id)).slice(0, 24).map(o => ({ id: o.id, left: Math.floor(num(o.left, 0, 0, TRADES[o.id].times)) }));
   if (!niji) { // el puerto es nuevo: lo que ya estaba construido justo ahí vuelve a la mochila como materiales
     const over = s.structures.filter(b => layerOf(b.type) !== 'ground' && dockGap(b.x, b.y) < girth(b) + 0.7);
     if (over.length) { s.structures = s.structures.filter(b => !over.includes(b)); for (const b of over) refund(s.inventory, b); s.news.push(`⚓ En el lago hay un puerto nuevo. Quitamos ${over.length === 1 ? 'una construcción que estorbaba' : `${over.length} construcciones que estorbaban`} y sus materiales están en tu mochila.`); }
@@ -128,7 +131,7 @@ export function serialize(s, now = Date.now()) {
   const animals = s.animals.filter(a => a.kind !== 'fox').map(({ kind, x, y, home, trust, tame, follow, days, ready }) => ({ kind, x: cm(x), y: cm(y), ...(trust || tame ? { trust, tame, follow, days, ready, home: { x: cm(home.x), y: cm(home.y) } } : {}) }));
   return JSON.stringify({
     version: VERSION, world: s.world, day: s.day, minute: s.minute, lastSeen: now, player: person(s.player), twins: s.twins.map(person),
-    children: s.children.map(person), inventory: settledInventory(s), structures: s.structures, items: s.items, animals, goals: s.goals, done: s.done, known: s.known, trader: (({ next, offers, met, visits }) => ({ next, offers, met, visits }))(s.trader), diary: s.diary, order: s.order, familyEventLog: s.familyEventLog.slice(-50),
+    children: s.children.map(person), inventory: settledInventory(s), structures: s.structures, items: s.items, animals, goals: s.goals, done: s.done, known: s.known, finds: s.finds, ...(s.globe ? { globe: s.globe } : {}), trader: (({ next, offers, met, visits, prized }) => ({ next, offers, met, visits, prized }))(s.trader), diary: s.diary, order: s.order, familyEventLog: s.familyEventLog.slice(-50),
     amounts: Object.fromEntries(s.resources.filter(r => r.amount !== r.max).map(r => [r.id, r.amount])), settings: s.settings,
   });
 }
@@ -165,7 +168,7 @@ export function moveAway(s, world, now = Date.now()) {
   const raw = JSON.parse(serialize(s, now)), bag = raw.inventory; bag.wood += s.items.filter(i => i.type === 'log').length * LOG_WOOD;
   for (const b of s.structures) refund(bag, b);
   if (s.minute >= 480) raw.day++; raw.minute = 480; for (const c of [...raw.twins, ...raw.children]) delete c.today; // llegan por la mañana
-  if (raw.trader.next <= raw.day) raw.trader = { ...raw.trader, next: raw.trader.next + YEAR, offers: null, met: false }; raw.world = useWorld(world); const around = (o, i, n, far) => Object.assign(o, { x: HOME.x + Math.cos(i / n * 6.283) * far, y: HOME.y + Math.sin(i / n * 6.283) * far });
+  while (raw.trader.next <= raw.day) raw.trader = { ...raw.trader, next: raw.trader.next + TRADER.every, offers: null }; raw.world = useWorld(world); const around = (o, i, n, far) => Object.assign(o, { x: HOME.x + Math.cos(i / n * 6.283) * far, y: HOME.y + Math.sin(i / n * 6.283) * far });
   Object.assign(raw.player, HOME); raw.twins.forEach((c, i) => around(c, i + 0.4, 2, 2)); raw.children.forEach((c, i, l) => around(c, i, l.length, 3));
   raw.animals = raw.animals.filter(a => a.tame).map((a, i, l) => { around(a, i, l.length, 5); return { ...a, home: { x: a.x, y: a.y } }; });
   const m = normalize({ ...raw, structures: [], items: [], amounts: {}, order: null }, now); for (const a of m.animals) { Object.assign(a, freeSpot(m, a.x, a.y, 0.45) || HOME); a.home = { x: a.x, y: a.y }; } return m;

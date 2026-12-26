@@ -1,5 +1,5 @@
 // Comida y granja: qué comer, huerto, cocina, pesca y animales. Sin nada de pantalla.
-import { FOOD, DISHES, ITEM_NAMES, ONE, SEASONS, SEASON_VEG, SEASON_CROP, HONEY_ODDS, SEED_COST, HARVEST, BITE, BEASTS, TRUST, MAX_FARM, MAP, SOLID, BODY } from './config.js';
+import { FOOD, DISHES, ITEM_NAMES, ONE, SEASONS, SEASON_VEG, SEASON_CROP, HONEY_ODDS, SEED_COST, HARVEST, BITE, SCARE, WATERING, FINDS, BEASTS, TRUST, MAX_FARM, MAP, SOLID, BODY } from './config.js';
 import { DOCK, onDock, dist, waterAt, nearestRiver, isFree, freeSpot, walk, follow, findRoute, setAmount, sizeOf } from './world.js';
 import { seasonOf, isFeast } from './calendar.js';
 import { raining, skyOf } from './weather.js';
@@ -39,13 +39,16 @@ export function cook(s, id) {
 export const plotNeeds = b => (!b.crop ? 'sow' : b.crop.g >= 2 ? 'harvest' : b.crop.wet ? null : 'wet');
 // Qué toca sembrar: de lo que da la estación, lo que menos tengas. En invierno, solo verduras.
 export function cropNow(s) { const have = k => s.inventory[k] + s.structures.reduce((n, b) => n + (b.crop?.k === k ? SEASON_CROP : 0), 0); return [...seasonOf(s.day).crops].sort((a, b) => have(a) - have(b))[0]; }
-export const yieldOf = (s, crop) => { const x = isFeast(s, 'harvest') ? 2 : 1; return crop.k ? { veg: SEASON_VEG * x, [crop.k]: SEASON_CROP * x } : { veg: HARVEST * x }; };
+export const yieldOf = (s, crop, b) => { const x = isFeast(s, 'harvest') ? 2 : 1, more = b && readyBuilds(s, 'scarecrow').some(o => dist(o, b) < SCARE.reach) ? SCARE.veg : 0; return crop.k ? { veg: SEASON_VEG * x + more, [crop.k]: SEASON_CROP * x } : { veg: HARVEST * x + more }; };
 export function tendPlot(s, b) {
   const want = plotNeeds(b), inv = s.inventory;
   if (want === 'sow') { if (inv.seeds < SEED_COST) return `Necesitas ${SEED_COST} semillas. A veces salen al cortar hierba.`; inv.seeds -= SEED_COST; const k = cropNow(s); b.crop = { g: 0, wet: false, ...(k ? { k } : {}) }; cue(s, 'pick', b); return `Sembraste ${k ? `verduras y ${ITEM_NAMES[k]}` : 'verduras de invierno'}. Riégalo cada día para que crezca.`; }
+  if (want === 'wet' && inv.raincan > 0) { // no gasta agua y alcanza a los de al lado
+    const all = s.structures.filter(o => o.crop && !o.plan && plotNeeds(o) === 'wet' && dist(o, b) < WATERING); for (const o of all) { o.crop.wet = true; s.puffs.push({ x: o.x, y: o.y, t: 0, wet: true }); } cue(s, 'water', b); return all.length > 1 ? `La regadera hizo llover sobre ${all.length} huertos.` : 'La regadera hizo llover sobre el huerto.';
+  }
   if (want === 'wet') { if (inv.water < 1) return 'Necesitas agua para regar.'; inv.water--; b.crop.wet = true; cue(s, 'water', b); return 'Regaste el huerto.'; }
   if (want === 'harvest') {
-    const got = yieldOf(s, b.crop), of = SEASONS.find(v => v.crops.includes(b.crop.k)); if (of) s.done[of.id] = true; delete b.crop; for (const k in got) inv[k] += got[k]; inv.seeds += SEED_COST; s.done.harvest = true; cue(s, 'pick', b);
+    const got = yieldOf(s, b.crop, b), of = SEASONS.find(v => v.crops.includes(b.crop.k)); if (of) s.done[of.id] = true; delete b.crop; for (const k in got) inv[k] += got[k]; inv.seeds += SEED_COST; s.done.harvest = true; cue(s, 'pick', b);
     return `¡Cosecha! +${Object.entries(got).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(', +')} y ${SEED_COST} semillas.`;
   }
   return b.crop ? 'Ya está regado. Mañana habrá crecido.' : '';
@@ -62,22 +65,23 @@ export function honeycomb(s, rng) { if (rng() >= HONEY_ODDS) return false; s.inv
 export function castLine(s, rng = Math.random) {
   const p = s.player, w = nearestRiver(p.x, p.y), d = Math.max(0.1, w.d), out = Math.min(d, Math.max(0, w.edge) + Math.min(1.1, w.w));
   const spot = onDock(p.x, p.y) && w.edge < -0.6 ? { x: p.x + (DOCK.dx ? 0 : 1.7), y: p.y + (DOCK.dx ? 1.7 : 0) } : { x: p.x + (w.x - p.x) / d * out, y: p.y + (w.y - p.y) / d * out }; // desde el muelle, hacia el frente
-  cue(s, 'cast', p); p.fishing = { t: 0, bite: (2 + rng() * 4) * (raining(s) ? 0.55 : 1), ...spot }; p.face = { x: spot.x - p.x, y: spot.y - p.y };
+  cue(s, 'cast', p); p.fishing = { t: 0, bite: (2 + rng() * 4) * (raining(s) ? 0.55 : 1) * (s.inventory.goldhook ? 0.5 : 1), ...spot }; p.face = { x: spot.x - p.x, y: spot.y - p.y };
   return 'Lanzaste el anzuelo. Toca en cuanto pique.';
 }
 export const biting = p => !!p.fishing && p.fishing.t >= p.fishing.bite;
 export function reel(s, rng = Math.random) {
   const p = s.player, bite = biting(p); p.fishing = null; if (!bite) return 'Recogiste la caña.';
-  const n = (rng() < 0.25 ? 2 : 1) * (isFeast(s, 'fireflies') ? 2 : 1); s.inventory.fish += n; s.done.fish = true; cue(s, 'catch', p); return n > 2 ? `¡${n} peces de una vez!` : n > 1 ? '¡Dos peces de una vez!' : '¡Pescaste uno!';
+  const n = (rng() < 0.25 ? 2 : 1) * (isFeast(s, 'fireflies') ? 2 : 1) + (s.inventory.goldhook ? 1 : 0); s.inventory.fish += n; s.done.fish = true; cue(s, 'catch', p); return n > 2 ? `¡${n} peces de una vez!` : n > 1 ? '¡Dos peces de una vez!' : '¡Pescaste uno!';
 }
 export function updateFishing(s, dt) {
   const f = s.player.fishing; if (!f) return;
-  f.t += dt; if (f.t > f.bite + BITE) { s.player.fishing = null; s.news.push('Se escapó. Toca en cuanto pique.'); }
+  f.t += dt; if (f.t > f.bite + BITE + (s.inventory.goldhook ? 1 : 0)) { s.player.fishing = null; s.news.push('Se escapó. Toca en cuanto pique.'); }
 }
 
 // ---------- Animales ----------
 const kindOf = a => BEASTS[a.kind];
-export const tameCount = s => s.animals.filter(a => a.tame).length;
+export const tameCount = s => s.animals.filter(a => a.tame && a.kind !== 'starhen').length; // la estelar no ocupa lugar
+export const voiceOfBeast = a => kindOf(a).voice || a.kind;
 export const newBeast = (id, kind, x, y) => ({ id, kind, x, y, beast: true, home: { x, y }, trust: 0, tame: false, follow: false, days: 0, ready: false });
 
 // Mantiene poblado el bosque. Los de granja aparecen cerca, para poder hacerlos amigos; el jabalí, lejos.
@@ -110,11 +114,11 @@ export function feed(s, a) {
   a.tame = a.follow = true; s.done.tame = true; return `¡${the} ${n} ya confía en ti! Te sigue: llévala a casa y toca «Quedarse».`.replace('llévala', the === 'La' ? 'llévala' : 'llévalo');
 }
 export function lead(s, a) { // seguir o quedarse
-  a.follow = !a.follow; a.route = null; cue(s, a.kind, a); if (!a.follow) { a.home = { x: a.x, y: a.y }; a.go = null; a.wait = 2; }
+  a.follow = !a.follow; a.route = null; cue(s, voiceOfBeast(a), a); if (!a.follow) { a.home = { x: a.x, y: a.y }; a.go = null; a.wait = 2; }
   return a.follow ? 'Te sigue. Toca «Quedarse» donde quieras que viva.' : 'Vivirá por aquí.';
 }
 export function collect(s, a) { // devuelve [qué, cuánto]
-  a.ready = false; a.days = 0; const k = kindOf(a).gives, n = k === 'seeds' ? 2 : 1; return [k, n];
+  a.ready = false; a.days = 0; const k = kindOf(a).gives, n = kindOf(a).yields || (k === 'seeds' ? 2 : 1); return [k, n];
 }
 // Un golpe de caza. Devuelve la carne si lo atrapó o 0 si se escapó herido.
 export function strike(s, a, force = 1) {
@@ -159,7 +163,7 @@ function trail(s, a, to, step, room) {
 
 // ---------- El zorro: de noche busca comida, pero le teme a la luz ----------
 const LOOT = ['egg', 'fish', 'meat', 'grill', 'roast', 'berries'];
-const guarded = s => { const c = campOf(s); return readyBuilds(s, 'torch', 'lamp', 'fire', 'startree').some(b => dist(b, c) < 5.5); };
+const guarded = s => { const c = campOf(s); return readyBuilds(s, 'torch', 'lamp', 'fire', 'startree', 'scarecrow').some(b => dist(b, c) < 5.5); };
 const lootLeft = s => LOOT.reduce((n, k) => n + s.inventory[k], 0);
 function steal(s) {
   let n = 0, what = ''; for (const k of LOOT) while (n < 3 && s.inventory[k] > 0) { s.inventory[k]--; n++; what ||= ITEM_NAMES[k]; }
@@ -188,17 +192,17 @@ export function choreFor(s, c, rng, only) {
   const plots = readyBuilds(s, 'garden').filter(b => dist(b, camp) < 30 && !busy(s, c, o => o.act?.plot === b)), doing = (kind, item) => !only && busy(s, c, o => o.act?.kind === kind || (item && o.carry?.type === item));
   const plot = (kind, time) => { const b = near(plots.filter(b => plotNeeds(b) === kind), c); return b && { kind, plot: b, x: b.x, y: b.y, reach: girth(b) + 0.75, time }; }, shore = (kind, time) => { const w = nearestRiver(c.x, c.y); return { kind, x: w.x, y: w.y, reach: w.w + 0.7, time }; };
   const jobs = {
-    harvest: () => plot('harvest', 2.5), wet: () => inv.water > 0 && plot('wet', 1.5), sow: () => inv.seeds >= SEED_COST && plot('sow', 1.5),
+    harvest: () => plot('harvest', 2.5), wet: () => (inv.water > 0 || inv.raincan > 0) && plot('wet', 1.5), sow: () => inv.seeds >= SEED_COST && plot('sow', 1.5),
     cook: () => {
       const fire = !small && near(readyBuilds(s, 'fire'), c); if (!fire || doing('cook') || (!only && cooked(s) >= mouths * 2)) return null;
       const dish = menu(s).find(id => canCook(s, id) && !DISHES[id].own && (only || !(DISHES[id].cost.water && inv.water <= mouths))); return dish && { kind: 'cook', dish, x: fire.x, y: fire.y, reach: SOLID.fire + 0.9, time: 4 };
     },
-    collect: () => { const pet = near(s.animals.filter(a => a.tame && a.ready && !a.follow && dist(a, camp) < 30 && (!small || a.kind === 'chicken' || likes.includes('collect')) && !busy(s, c, o => o.act?.animal === a)), c); return pet && { kind: 'collect', animal: pet, follow: pet, reach: 1.2, time: 1.2 }; },
+    collect: () => { const pet = near(s.animals.filter(a => a.tame && a.ready && !a.follow && dist(a, camp) < 30 && (!small || voiceOfBeast(a) === 'chicken' || likes.includes('collect')) && !busy(s, c, o => o.act?.animal === a)), c); return pet && { kind: 'collect', animal: pet, follow: pet, reach: 1.2, time: 1.2 }; },
     pick: () => {
       if ((!only && pantry(s) >= mouths * 50) || doing('pick', 'berries')) return null;
       const bush = near(s.resources.filter(r => r.type === 'berry' && r.amount > 0 && r.id !== c.avoid && dist(r, camp) < reach && !busy(s, c, o => o.act?.id === r.id)), c); return bush && { kind: 'pick', id: bush.id, x: bush.x, y: bush.y, reach: 1.2, time: 1.5 };
     },
-    fetch: () => !small && (only || inv.water < mouths + plots.filter(b => plotNeeds(b) === 'wet').length * 2) && !doing('fetch', 'water') && shore('fetch', 1.5),
+    fetch: () => !small && (only || inv.water < mouths + (inv.raincan ? 0 : plots.filter(b => plotNeeds(b) === 'wet').length * 2)) && !doing('fetch', 'water') && shore('fetch', 1.5),
     fish: () => !small && inv.rod > 0 && (only || inv.fish + inv.grill < mouths) && !doing('fish', 'fish') && shore('fish', 9),
     hunt: () => { if (child || (!only && (inv.meat + inv.roast >= 2 || rng() >= 0.3)) || doing('hunt', 'meat')) return null; const prey = near(s.animals.filter(a => (only ? ['rabbit', 'deer', 'boar'].includes(a.kind) : a.kind === 'rabbit') && dist(a, camp) < (only ? 45 : 26) && !busy(s, c, o => o.act?.animal === a)), c); return prey && { kind: 'hunt', animal: prey, follow: prey, reach: 0.9, time: 0.05 }; },
   };
@@ -210,7 +214,7 @@ export function choreFor(s, c, rng, only) {
 export function endChore(s, c, a, rng) {
   if (a.plot) {
     if (!s.structures.includes(a.plot) || plotNeeds(a.plot) !== a.kind) return;
-    if (a.kind === 'harvest') { const n = yieldOf(s, a.plot.crop).veg; tendPlot(s, a.plot); s.inventory.veg -= n; c.carry = { type: 'veg', n }; } // lo de temporada va directo al almacén
+    if (a.kind === 'harvest') { const n = yieldOf(s, a.plot.crop, a.plot).veg; tendPlot(s, a.plot); s.inventory.veg -= n; c.carry = { type: 'veg', n }; } // lo de temporada va directo al almacén
     else tendPlot(s, a.plot);
   } else if (a.kind === 'cook') { if (canCook(s, a.dish)) { cook(s, a.dish); addBond(c, 1); } }
   else if (a.kind === 'pick') { cue(s, 'pick', c); const r = s.resources.find(o => o.id === a.id), n = Math.min(3, r?.amount || 0); if (n) { r.amount -= n; c.carry = { type: 'berries', n }; } }
@@ -258,6 +262,8 @@ export const GOALS = [
   ['trade', 'Haz un trueque con Niji, la mercader del río', s => s.done.trade],
   ['niji', 'Platica con Niji mientras pasea por el lago', s => s.done.niji],
   ['treasure', 'Consigue el objeto secreto de Niji', s => s.done.treasure],
+  ['parcel', 'Abre un paquete de los viajes de Niji', s => s.finds.length > 0],
+  ['travels', 'Junta 10 objetos de los viajes de Niji', s => s.finds.length >= 10, s => `${s.finds.length} de 10 (hay ${Object.keys(FINDS).length})`],
   ['seasons', 'Cosecha algo de primavera, de verano y de otoño', s => CROPPED.every(v => s.done[v.id]), s => `llevas: ${CROPPED.filter(v => s.done[v.id]).map(v => v.name.toLowerCase()).join(', ') || 'ninguna'}`],
   ['task', 'Pídele un encargo a alguien de la familia', s => s.done.task],
   ['brush', 'Cepíllale el cabello a Tsuki o a Yami', s => s.done.brush],

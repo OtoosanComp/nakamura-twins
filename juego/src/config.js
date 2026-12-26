@@ -1,6 +1,6 @@
 // Valores de equilibrio y rendimiento. Todo lo ajustable vive aquí.
 export const VERSION = 4;       // del guardado
-export const GAME = '0.16.1';     // del juego
+export const GAME = '0.17';     // del juego
 export let MAP = 96;             // tamaño del mapa en losetas. Cada partida tiene el suyo: lo cambia useWorld, en world.js
 export const CLEARING = 8;       // radio del claro inicial
 export let HOME = { x: 48, y: 48 }; // el claro donde empieza la familia
@@ -56,9 +56,9 @@ export const SIZES = { sapling: [1], dead: [2], tree: [2, 2, 2, 3, 3, 3, 4, 4, 5
 export const LOG_PACE = [1, 0.85, 0.7, 0.55]; // qué tan rápido camina Otoosan con 0, 1, 2 y 3 troncos. A Tsuki y Yami no les pesan
 export const YIELD = { tree: 'wood', log: 'wood', stone: 'stone', boulder: 'stone', berry: 'berries', grass: 'fiber' };
 export const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, bed: 0.95, cot: 0.45, well: 0.6, chest: 0.42, giant: 1.1, waterfall: 2,
-  wall: 0.1, window: 0.1, fence: 0.1, table: 0.42, bench: 0.25, clothesline: 0.1, logpile: 0.45, plankpile: 0.45, torch: 0.12, lamp: 0.15, garden: 0.92, startree: 0.45 };
+  wall: 0.1, window: 0.1, fence: 0.1, table: 0.42, bench: 0.25, clothesline: 0.1, logpile: 0.45, plankpile: 0.45, torch: 0.12, lamp: 0.15, garden: 0.92, startree: 0.45, chime: 0.18, hammock: 0.16, scarecrow: 0.16, musicbox: 0.3, kotatsu: 0.8 };
 // Obstáculos alargados: media longitud de su eje. La entrada y la puerta dejan pasar a las personas; la puerta de cerca detiene a los animales.
-export const SPAN = { wall: 0.5, window: 0.5, door: 0.5, fence: 0.5, gate: 0.5, table: 0.5, bench: 0.55, clothesline: 0.85, logpile: 0.35, plankpile: 0.35 };
+export const SPAN = { wall: 0.5, window: 0.5, door: 0.5, fence: 0.5, gate: 0.5, table: 0.5, bench: 0.55, hammock: 1.2, clothesline: 0.85, logpile: 0.35, plankpile: 0.35 };
 export const BODY = 0.25;        // radio de un personaje
 export const FORD_HALF = 0.75;   // medio ancho de los pasos de piedras
 
@@ -85,6 +85,11 @@ export const BUILDS = {
   clothesline: { name: 'Tendedero', cost: { wood: 2, rope: 1 }, work: 2, size: [1, 2], about: 'Ropa limpia: más cariño' },
   garden: { name: 'Huerto', cost: { wood: 4 }, work: 3, size: [2, 2], out: true, about: 'Siembra, riega y cosecha' },
   startree: { name: 'Árbol de estrellas', cost: { starseed: 1 }, work: 3, size: [2, 2], out: true, rare: 'starseed', about: 'Brilla de noche y alegra a todas' }, // rare: solo aparece si tienes con qué
+  chime: { name: 'Campana de viento', cost: { chime: 1 }, work: 1, size: [1, 1], rare: 'chime', about: 'Alegra a todas cada mañana' },
+  hammock: { name: 'Hamaca', cost: { hammock: 1 }, work: 1, size: [1, 3], out: true, rare: 'hammock', about: 'Caben dos y se descansa más' },
+  scarecrow: { name: 'Gato de paja', cost: { scarecrow: 1 }, work: 1, size: [1, 1], out: true, rare: 'scarecrow', about: 'Espantapájaros: va junto al huerto' },
+  musicbox: { name: 'Cajita de música', cost: { musicbox: 1 }, work: 1, size: [1, 1], rare: 'musicbox', about: 'Dale cuerda y bailan' },
+  kotatsu: { name: 'Kotatsu', cost: { kotatsu: 1 }, work: 2, size: [2, 2], rare: 'kotatsu', about: 'Mesa calientita para dos' },
   fence: { name: 'Cerca', cost: { wood: 1 }, work: 0, size: [0, 1], edge: true },
   gate: { name: 'Puerta de cerca', cost: { wood: 2 }, work: 1, size: [0, 1], edge: true },
   way_dirt: { name: 'Camino de tierra', cost: { fiber: 1 }, work: 0, size: [1, 1], ground: true, path: true, about: 'Se camina más rápido' },
@@ -144,8 +149,10 @@ export const RECIPES = {
 export const ITEM_NAMES = { wood: 'madera', stone: 'piedra', fiber: 'fibra', berries: 'bayas', water: 'agua', fish: 'pescado crudo', rope: 'cuerda', rod: 'caña', seeds: 'semillas', veg: 'verduras', egg: 'huevos', milk: 'leche', wool: 'lana', scarf: 'bufandas', meat: 'carne cruda',
   grill: 'pescado asado', roast: 'carne asada', soup: 'sopa', omelet: 'omelette', pie: 'pay de bayas', stew: 'estofado', bell: 'cascabeles', ribbon: 'listones', toyfish: 'peces de juguete',
   carrot: 'zanahorias', potato: 'papas', tomato: 'tomates', corn: 'maíz', pumpkin: 'calabazas', wheat: 'trigo', mushroom: 'hongos', honey: 'miel', skewer: 'brochetas', fishsoup: 'sopa de pescado', salad: 'ensalada', bread: 'pan', squash: 'calabaza asada', yogurt: 'yogur', tea: 'té de hierbas', jam: 'mermelada', cheese: 'queso', honeymilk: 'leche con miel',
-  yarn: 'bolas de estambre', bouquet: 'ramos de flores', starseed: 'semillas de estrella', necklace: 'lágrimas de luna' };
-export const ONE = { berries: 'baya', seeds: 'semilla', veg: 'verdura', egg: 'huevo', scarf: 'bufanda', bell: 'cascabel', ribbon: 'listón', toyfish: 'pez de juguete', carrot: 'zanahoria', potato: 'papa', tomato: 'tomate', pumpkin: 'calabaza', mushroom: 'hongo', skewer: 'brocheta', yarn: 'bola de estambre', bouquet: 'ramo de flores', starseed: 'semilla de estrella', necklace: 'lágrima de luna' }; // cómo se dice cuando es uno solo
+  yarn: 'bolas de estambre', bouquet: 'ramos de flores', starseed: 'semillas de estrella', necklace: 'lágrimas de luna',
+  chime: 'campanas de viento', raincan: 'regaderas de lluvia', starsegg: 'huevos de colores', kite: 'papalotes carpa', firelamp: 'farolitos de luciérnagas', conch: 'caracolas', shavedice: 'raspados de frutas', hammock: 'hamacas', goldhook: 'anzuelos dorados', windboots: 'botas aladas',
+  scarecrow: 'gatos de paja', mooncake: 'pastelitos de luna', musicbox: 'cajitas de música', homebell: 'campanas del regreso', starpick: 'picos de meteorito', kotatsu: 'kotatsus', snowglobe: 'esferas de nieve', cocoa: 'chocolates calientes', catplush: 'peluches arcoíris', jadepaw: 'amuletos de huella' };
+export const ONE = { berries: 'baya', seeds: 'semilla', veg: 'verdura', egg: 'huevo', scarf: 'bufanda', bell: 'cascabel', ribbon: 'listón', toyfish: 'pez de juguete', carrot: 'zanahoria', potato: 'papa', tomato: 'tomate', pumpkin: 'calabaza', mushroom: 'hongo', skewer: 'brocheta', yarn: 'bola de estambre', bouquet: 'ramo de flores', starseed: 'semilla de estrella', necklace: 'lágrima de luna', chime: 'campana de viento', raincan: 'regadera de lluvia', starsegg: 'huevo de colores', kite: 'papalote carpa', firelamp: 'farolito de luciérnagas', conch: 'caracola', shavedice: 'raspado de frutas', hammock: 'hamaca', goldhook: 'anzuelo dorado', windboots: 'par de botas aladas', scarecrow: 'gato de paja', mooncake: 'pastelito de luna', musicbox: 'cajita de música', homebell: 'campana del regreso', starpick: 'pico de meteorito', kotatsu: 'kotatsu', snowglobe: 'esfera de nieve', cocoa: 'chocolate caliente', catplush: 'peluche arcoíris', jadepaw: 'amuleto de huella' }; // cómo se dice cuando es uno solo
 
 // Comida: cuánta hambre y sed quita, y cuánto cariño da. Lo crudo se cocina en la fogata. Una baya es un bocado; el pescado y la carne, una comida entera.
 export const FOOD = {
@@ -169,11 +176,13 @@ export const GIFTS = {
   scarf: { name: 'Bufanda', bond: 15, fun: 20, text: 'se puso la bufanda y no se la quiere quitar.' }, bell: { name: 'Cascabel', bond: 10, fun: 25, text: 'hace sonar su cascabel por todos lados.' },
   ribbon: { name: 'Listón', bond: 12, fun: 15, text: 'se amarró el listón en el cabello.' }, toyfish: { name: 'Pez de juguete', bond: 8, fun: 45, text: 'no suelta su pez de juguete.' },
   yarn: { name: 'Bola de estambre', bond: 7, fun: 40, text: 'persigue la bola de estambre por todos lados.' }, bouquet: { name: 'Ramo de flores', bond: 6, fun: 10, text: 'huele las flores y sonríe.' },
+  shavedice: { name: 'Raspado de frutas', bond: 6, fun: 40, eat: { thirst: 70, hunger: 10 }, text: 'se come el raspado a cucharadas y le duele tantito la cabeza.' }, mooncake: { name: 'Pastelito de luna', bond: 12, fun: 15, eat: { hunger: 55 }, text: 'parte el pastelito y te da la mitad con la yema.' },
+  cocoa: { name: 'Chocolate caliente', bond: 8, fun: 15, eat: { energy: 55, thirst: 15 }, text: 'se queda con bigotes de chocolate.' }, catplush: { name: 'Peluche arcoíris', bond: 16, fun: 50, text: 'le puso nombre a su peluche y ya no lo suelta.' }, // eat: además se come, y esto es lo que quita o da
   necklace: { name: 'Lágrima de luna', bond: 20, fun: 20, twins: true, text: 'se pone su collar. Brilla de noche, igual que el de su hermana.' },
 };
-// Niji, la mercader: sube por el río en su balsa-tienda una vez al año. first: el día que llega en una partida nueva. days: cuántos se queda. comes: a qué hora entra por el río. leaves: a qué hora se va el último día.
+// Niji, la mercader: sube por el río en su balsa-tienda una vez por semana. first: el día que llega en una partida nueva. every: cada cuántos días vuelve. days: cuántos se queda. comes: a qué hora entra por el río. leaves: a qué hora se va el último día.
 // shop: a qué horas atiende; out: a qué horas baja a estirar las piernas junto al lago. Fuera de eso, duerme en la balsa. Se cambia una cosa por otra; no hay dinero.
-export const TRADER = { name: 'Niji', first: 5, days: 3, comes: 480, leaves: 1110, shop: [[540, 780], [960, 1110]], out: [[470, 540], [780, 960], [1110, 1230]], sail: 1.28, swaps: 7 }; // sail: cuadros por minuto del juego
+export const TRADER = { name: 'Niji', first: 5, every: SEASON_DAYS, days: 3, comes: 480, leaves: 1110, shop: [[540, 780], [960, 1110]], out: [[470, 540], [780, 960], [1110, 1230]], sail: 1.28, swaps: 5, recipes: 2, gifts: 2, parcels: 4, again: 2 }; // sail: cuadros por minuto del juego. Lo demás: cuántas cosas de cada tipo trae. again: cosas de sus viajes que ya conoces
 // give: lo que pide. get: lo que da, o learn: la receta que enseña. times: cuántas veces por visita.
 export const TRADES = {
   seeds: { give: { wood: 6 }, get: { seeds: 8 }, times: 5 }, seeds2: { give: { berries: 6 }, get: { seeds: 8 }, times: 5 }, stone: { give: { wood: 8 }, get: { stone: 8 }, times: 6 }, wood: { give: { stone: 6 }, get: { wood: 10 }, times: 6 },
@@ -185,7 +194,36 @@ export const TRADES = {
   jam: { give: { berries: 16 }, learn: 'jam', times: 1, kind: 'recipe' }, cheese: { give: { milk: 4 }, learn: 'cheese', times: 1, kind: 'recipe' }, honeymilk: { give: { wool: 3 }, learn: 'honeymilk', times: 1, kind: 'recipe' },
   starseed: { give: { stone: 30, wood: 30, rope: 4 }, get: { starseed: 1 }, times: 1, kind: 'treasure' }, necklace: { give: { stone: 40, scarf: 2, honey: 3 }, get: { necklace: 2 }, times: 1, kind: 'treasure' },
 };
-// Los tesoros, uno por visita: solo los vende a quien platicó con ella mientras paseaba.
+// ¡ARRUINA LA SORPRESA! Lo que Niji trae de sus viajes, envuelto. Nada de esto se puede fabricar: solo se cambia con ella.
+// season: en qué estación es más fácil que lo traiga. how: 'build' se coloca, 'keep' funciona con solo tenerlo, 'use' se usa desde la Mochila, 'treat' se come o se regala, 'gift' se regala. mine: también servirá en la mina.
+// give: lo que pide. n: cuántos da. again: lo puede volver a traer. riddle: lo que dice del paquete cerrado. text: qué hace, al abrirlo.
+export const FINDS = {
+  chime: { season: 'spring', how: 'build', name: 'Campana de viento', give: { stone: 10, rope: 2 }, riddle: '«Canta cuando nadie la toca.»', text: 'Suena bajito con el viento. Cada mañana, todas despiertan más contentas.' },
+  raincan: { season: 'spring', how: 'keep', name: 'Regadera de lluvia', give: { stone: 14, veg: 6 }, riddle: '«Adentro siempre está lloviendo.»', text: 'Riega sin gastar agua, y de una vez todos los huertos que estén cerca.' },
+  starsegg: { season: 'spring', how: 'keep', name: 'Huevo de colores', give: { berries: 14, seeds: 8 }, riddle: '«Guárdalo calientito esta noche. Y no lo sacudas.»', text: 'Está tibio y de repente se mueve. Déjalo en la mochila hasta mañana…' },
+  kite: { season: 'spring', how: 'use', name: 'Papalote carpa', give: { fiber: 14, rope: 2 }, riddle: '«Un pez que nada en el cielo. Tus gatas lo van a querer atrapar.»', text: 'Vuélalo y jugarán todas las que anden cerca, no solo unas cuantas.' },
+  firelamp: { season: 'spring', how: 'keep', name: 'Farolito de luciérnagas', give: { wood: 20, stone: 8 }, mine: true, riddle: '«Lo abrí de noche y ya no era de noche.»', text: 'De noche ilumina todo a tu alrededor. Las luciérnagas te siguen porque quieren.' },
+  conch: { season: 'summer', how: 'use', name: 'Caracola', give: { fish: 4 }, riddle: '«Tiene la voz del mar, y se oye lejísimos.»', text: 'Sóplala y toda la familia viene corriendo a donde estés.' },
+  shavedice: { season: 'summer', how: 'treat', name: 'Raspado de frutas', give: { berries: 12, water: 4 }, n: 3, again: true, riddle: '«¡Apúrate, que se derrite!»', text: 'Quita casi toda la sed y las pone de muy buen humor. Vienen tres.' },
+  hammock: { season: 'summer', how: 'build', name: 'Hamaca', give: { fiber: 16, rope: 3 }, again: true, riddle: '«Quien la prueba ya no se quiere levantar.»', text: 'Caben dos. Se descansa mucho más rápido que en la banca.' },
+  goldhook: { season: 'summer', how: 'keep', name: 'Anzuelo dorado', give: { fish: 5, stone: 8 }, riddle: '«Los peces se pelean por él.»', text: 'Pican al doble de rápido, tienes más tiempo para jalar y siempre sale un pez de más.' },
+  windboots: { season: 'summer', how: 'keep', name: 'Botas aladas', give: { meat: 3, fiber: 12 }, mine: true, riddle: '«Con esto nadie te alcanza. Bueno, ellas sí.»', text: 'Caminas bastante más rápido. Hasta te da el aire en la cara.' },
+  scarecrow: { season: 'autumn', how: 'build', name: 'Gato de paja', give: { veg: 12, fiber: 8 }, riddle: '«Un gato que no come, no duerme y cuida tu comida.»', text: 'Un espantapájaros con orejitas. Los huertos que estén cerca dan más verduras. Y el zorro le tiene pavor.' },
+  mooncake: { season: 'autumn', how: 'treat', name: 'Pastelito de luna', give: { egg: 3, veg: 6 }, n: 4, again: true, riddle: '«La luna, pero de comer.»', text: 'Llena bastante y se comparte con quien más quieres. Vienen cuatro.' },
+  musicbox: { season: 'autumn', how: 'build', name: 'Cajita de música', give: { wood: 24, stone: 6 }, riddle: '«Dale vueltas y nadie se queda sentado.»', text: 'Dale cuerda y todas las que estén cerca se ponen a bailar.' },
+  homebell: { season: 'autumn', how: 'use', name: 'Campana del regreso', give: { stone: 18, rope: 3 }, mine: true, riddle: '«La tocas una vez y ya estás en casa.»', text: 'Te lleva de vuelta al campamento, junto con quien ande a tu lado.' },
+  starpick: { season: 'autumn', how: 'keep', name: 'Pico de meteorito', give: { stone: 24, wood: 12 }, mine: true, riddle: '«Cayó del cielo y todavía está tibio.»', text: 'Rompe las rocas con la mitad de los golpes y les saca una piedra más.' },
+  kotatsu: { season: 'winter', how: 'build', name: 'Kotatsu', give: { wood: 22, fiber: 14 }, again: true, riddle: '«En mi pueblo, quien mete ahí los pies no sale en todo el invierno.»', text: 'Una mesa con cobija y calorcito por dentro. Siéntate y alguien se mete contigo. En invierno une todavía más.' },
+  snowglobe: { season: 'winter', how: 'use', name: 'Esfera de nieve', give: { stone: 14, water: 8 }, riddle: '«Agítala y luego mira para arriba.»', text: 'Una vez al día eliges el clima: sol, lluvia o nieve por unas horas.' },
+  cocoa: { season: 'winter', how: 'treat', name: 'Chocolate caliente', give: { berries: 12, seeds: 6 }, n: 4, again: true, riddle: '«Es como un abrazo, pero por dentro.»', text: 'Devuelve muchísima energía. Vienen cuatro tazas.' },
+  catplush: { season: 'winter', how: 'gift', name: 'Peluche arcoíris', give: { fiber: 18, berries: 8 }, again: true, riddle: '«Siete colores, cuatro patas y cero ganas de moverse.»', text: 'Un regalo que nadie va a querer soltar.' },
+  jadepaw: { season: 'winter', how: 'keep', name: 'Amuleto de huella', give: { stone: 26, fish: 3 }, mine: true, riddle: '«Quien lo lleva no se cae de cansancio.»', text: 'Tu energía ya nunca se acaba del todo: siempre te queda para volver a casa.' },
+};
+for (const [id, f] of Object.entries(FINDS)) TRADES[id] = { give: f.give, get: { [id]: f.n || 1 }, times: f.again ? 2 : 1, kind: 'find' };
+export const RARE = Object.values(BUILDS).filter(b => b.rare).map(b => b.rare); // materiales que solo sirven para su propia construcción
+export const JADE_ENERGY = 22, BOOTS = 1.22, SCARE = { reach: 6, veg: 2 }, WATERING = 5; // energía que siempre queda, cuánto más rápido, alcance y verduras de más, y cuadros que alcanza la regadera
+export const SKIES = { sun: { icon: '☀️', name: 'Sol', text: 'Se despeja el cielo.' }, rain: { icon: '🌧️', name: 'Lluvia', text: 'Riega el huerto y los peces pican más rápido.' }, snow: { icon: '❄️', name: 'Nieve', text: 'Aunque sea verano.' } }, SKY_HOURS = 6;
+// Los tesoros, uno por año: solo los vende a quien platicó con ella mientras paseaba.
 export const TREASURES = {
   starseed: { name: 'Semilla de estrella', text: 'De ella crece un árbol que brilla de noche.', tale: '«Una vez cayó una estrella en el río y la guardé. Si la siembras, crece un árbol que brilla de noche. No se la enseño a cualquiera…»' },
   necklace: { name: 'Lágrimas de luna', text: 'Dos collares iguales, para dos hermanas.', tale: '«Son dos collares gemelos, hechos con lágrimas de luna. Quien los lleva nunca olvida cuánto la quieren. Supe que aquí viven dos hermanas…»' },
@@ -223,6 +261,7 @@ export const BEASTS = {
   rabbit: { name: 'Conejo', wild: 4, walk: 1.3, sight: 4, flee: 5.4, hits: 1, meat: 1 },
   deer: { name: 'Venado', wild: 2, walk: 1.1, sight: 5.5, flee: 6, hits: 2, meat: 3 },
   boar: { name: 'Jabalí', wild: 1, walk: 1, sight: 2.8, flee: 5.6, hits: 3, meat: 5, charge: true },
+  starhen: { name: 'Gallina estelar', farm: true, wild: 0, walk: 0.9, gives: 'egg', yields: 2, every: 1, take: 'Recoger huevos', voice: 'chicken' }, // yields: cuántos da. voice: cómo suena
   fox: { name: 'Zorro', wild: 0, walk: 2.4, sight: 3.2, flee: 6.5 },
 };
 export const TRUST = 3;          // veces que hay que darle de comer para que se quede contigo

@@ -5,6 +5,7 @@ import { VOICES } from './voces.js';
 import { SONGS } from './musica.js';
 import { LANDMARKS, digest, nearestRiver, waterAt, fordAt, onTrail, dist, tileKey, onDock } from './world.js';
 import { readyBuilds } from './camp.js';
+import { voiceOfBeast } from './farm.js';
 import { lightAt } from './render.js';
 import { seasonOf } from './calendar.js';
 import { weatherNow } from './weather.js';
@@ -12,9 +13,14 @@ import { weatherNow } from './weather.js';
 export const VOLUMES = [['apagado', 0], ['bajo', 0.3], ['medio', 0.6], ['alto', 1]];
 // Qué tan fuerte va cada sonido; las grabaciones están todas parejas.
 const LEVEL = { chop: 0.8, fall: 0.95, mine: 0.75, pick: 0.45, water: 0.6, hammer: 0.5, place: 0.55, built: 0.6, remove: 0.6, stepGrass: 0.15, stepWood: 0.32, stepDirt: 0.24, stepStone: 0.28, stepSand: 0.24, swim: 0.35, splash: 0.6, flop: 0.6, eat: 0.5, drink: 0.7, cook: 0.55, cast: 0.45, bite: 0.9, catch: 0.8,
-  nya: 0.55, giggle: 0.45, hearts: 0.4, arrive: 0.8, open: 0.3, tap: 0.3, no: 0.4, goal: 0.7, chicken: 0.4, cow: 0.5, sheep: 0.45, pig: 0.5, rooster: 0.4, doorOpen: 0.4, doorShut: 0.45 };
-const TUNED = new Set(['built', 'goal', 'arrive', 'hearts', 'no', 'tap', 'open', 'rooster']); // con melodía o timbre fijo: siempre en el mismo tono; los demás varían un poco para no cansar
+  nya: 0.55, giggle: 0.45, hearts: 0.4, arrive: 0.8, open: 0.3, tap: 0.3, no: 0.4, goal: 0.7, chicken: 0.4, cow: 0.5, sheep: 0.45, pig: 0.5, rooster: 0.4, doorOpen: 0.4, doorShut: 0.45, tinkle: 0.35, conch: 0.7, musicbox: 0.5, homebell: 0.55 };
+const TUNED = new Set(['built', 'goal', 'arrive', 'hearts', 'no', 'tap', 'open', 'rooster', 'tinkle', 'conch', 'musicbox', 'homebell']); // con melodía o timbre fijo: siempre en el mismo tono; los demás varían un poco para no cansar
 const REACH = 12, CROWD = 14; // cuadros a los que se oye algo, y cuántos sonidos caben a la vez
+// Sonidos que no son grabaciones: se hacen con cuentas. bell: [nota, cuándo, cuánto resuena, qué tan fuerte]. La cajita toca «Sakura», una canción tradicional.
+const C5 = 523.25, up = n => C5 * 2 ** (n / 12), SAKURA = [[9, 1], [9, 1], [11, 2], [9, 1], [9, 1], [11, 2], [9, 1], [11, 1], [12, 1], [11, 1], [9, 1], [11, 0.5], [9, 0.5], [5, 2], [4, 1], [0, 1], [4, 1], [5, 1], [4, 1], [4, 0.5], [0, 0.5], [-1, 2], [9, 1], [9, 1], [11, 2], [9, 1], [9, 1], [11, 2], [4, 1], [5, 1], [11, 0.5], [9, 0.5], [5, 1], [4, 3]];
+const tune = () => { let t = 0; return SAKURA.map(([n, long], i) => { const v = [up(n + 12), t, 1.5, i % 4 ? 0.5 : 0.62]; t += long * 0.36; return v; }); };
+const MADE = { tinkle: [[up(12), 0, 1.6, 0.4], [up(19), 0.22, 1.5, 0.32], [up(16), 0.4, 1.7, 0.36], [up(24), 0.75, 1.4, 0.24]], homebell: [[up(4), 0, 2.6, 0.7], [up(11), 0.02, 2.2, 0.3], [up(4), 0.75, 2.4, 0.5]], get musicbox() { return tune(); } };
+export const SYNTH = [...Object.keys(MADE), 'conch'];
 const near01 = (d, reach) => Math.max(0, 1 - d / reach) ** 1.5;
 
 const GROUND = { floor: 'stepWood', way_planks: 'stepWood', way_stone: 'stepStone', way_dirt: 'stepDirt', way_sand: 'stepSand' };
@@ -43,7 +49,7 @@ export const songAt = minute => Object.keys(SONGS).find(k => { const { from, to 
 
 // h: { state(), heard?(nombre) }
 export function createSound(h) {
-  let ctx = null, dead = false, fx, bed, door, tune, mouth, voices = 0, latest = -1, soon = 0, call = 9, foot = 0;
+  let ctx = null, dead = false, fx, bed, door, tune, mouth, voices = 0, latest = -1, soon = 0, call = 9, breeze = 4, foot = 0;
   const buffers = {}, loops = {}, last = {}, turnOf = {};
   const level = k => VOLUMES[h.state().settings[k]][1], wanted = () => level('sfx') + level('amb') + level('mus') + level('voz') > 0;
   const spoken = new Map(); let song = null, rest = 0, loading = '', until = 0; // frases ya listas, la canción que suena, desde cuándo puede empezar otra y hasta cuándo habla alguien
@@ -61,9 +67,20 @@ export function createSound(h) {
       for (let d = 0; d < 260; d++) { const at = Math.floor(Math.random() * (long - 900)), f = (1400 + Math.random() * 2600) * 6.283 / rate, v = 0.02 + Math.random() * 0.06; for (let i = 0; i < 900; i++) out[at + i] += Math.sin(i * f) * v * Math.exp(-i / 130); }
     } return b;
   }
+  function ring(notes) { // campanitas: cada nota con sus armónicos, que se apagan antes
+    const rate = 22050, end = Math.max(...notes.map(n => n[1] + n[2])), b = ctx.createBuffer(1, Math.ceil(end * rate), rate), out = b.getChannelData(0);
+    for (const [f, at, long, v] of notes) for (const [k, m, d] of [[1, 1, 1], [2.76, 0.3, 0.35], [5.4, 0.12, 0.16]]) { const w = f * k * 6.2832 / rate, n = Math.floor(long * d * rate), from = Math.floor(at * rate), fall = 5 / n; if (f * k > 10000) continue; for (let i = 0; i < n; i++) out[from + i] += Math.sin(i * w) * v * m * 0.6 * Math.exp(-i * fall) * Math.min(1, i / 40); }
+    return b;
+  }
+  function horn() { // la caracola: un soplido grave que sube un poco y se apaga
+    const rate = 22050, n = Math.floor(rate * 1.9), b = ctx.createBuffer(1, n, rate), out = b.getChannelData(0); let a = 0, air = 0;
+    for (let i = 0; i < n; i++) { const t = i / rate, f = 196 + 26 * Math.min(1, t * 3.4) + Math.sin(t * 31) * 1.6; a += f * 6.2832 / rate; air += (Math.random() * 2 - 1 - air) * 0.12; out[i] = (Math.sin(a) + 0.5 * Math.sin(a * 2) + 0.28 * Math.sin(a * 3) + 0.12 * Math.sin(a * 4) + air * 0.4) * 0.34 * Math.min(1, t * 7) * Math.min(1, (1.9 - t) * 2.4); }
+    return b;
+  }
   function decode(data) { const raw = atob(data), out = new Uint8Array(raw.length); for (let i = 0; i < out.length; i++) out[i] = raw.charCodeAt(i); return ctx.decodeAudioData(out.buffer); }
   async function decodeAll() { // de uno en uno: no estorba al juego
     for (const [name, takes] of Object.entries(SOUNDS)) { const ok = []; for (const t of takes) try { ok.push(await decode(t)); } catch { /* esa toma no suena */ } if (ok.length) buffers[name] = ok; }
+    for (const name of Object.keys(MADE)) { buffers[name] = [ring(MADE[name])]; await new Promise(ok => setTimeout(ok, 30)); } buffers.conch = [horn()];
     for (const [name, l] of Object.entries(LOOPS)) try { buffers[name] = await decode(l.data); } catch { /* sin ese ambiente */ }
   }
   function unlock() { // los navegadores solo dejan sonar después de un toque
@@ -73,7 +90,7 @@ export function createSound(h) {
   const pause = () => { if (ctx?.state === 'running') ctx.suspend().catch(() => {}); };
 
   function play(name, at, k = 1, wait = 0) { // wait: segundos que tarda en sonar
-    if (ctx?.state !== 'running' || !level('sfx') || !SOUNDS[name] || !buffers[name]) return;
+    if (ctx?.state !== 'running' || !level('sfx') || !(SOUNDS[name] || SYNTH.includes(name)) || !buffers[name]) return;
     const now = ctx.currentTime; if (now - (last[name] ?? -1) < 0.06 || (name === 'tap' && now - latest < 0.04)) return; // sin repetirse encima; el toque calla si el botón ya sonó
     let v = LEVEL[name] * k, pan = 0;
     if (at) { const p = h.state().player, dx = at.x - p.x, dy = at.y - p.y; v *= near01(Math.hypot(dx, dy), REACH); pan = Math.max(-0.6, Math.min(0.6, (dx - dy) / 14)); }
@@ -115,8 +132,9 @@ export function createSound(h) {
     for (const c of cues) if (c.name === 'voice') say(c); else play(c.name, c.x === undefined ? null : c, 1, c.wait);
     if (steps !== foot) { foot = steps; if (p.moving && !resting) play(p.swim ? 'swim' : groundSound(s, p.x, p.y)); }
     if ((call -= resting ? 0 : dt) < 0) { // de vez en cuando se oye a un animal cercano; de noche duermen
-      call = 7 + Math.random() * 11; const some = s.animals.filter(a => SOUNDS[a.kind] && dist(a, p) < 9), a = some[Math.floor(Math.random() * some.length)]; if (a && lightAt(s.minute)[1] > 180) play(a.kind, a, 0.7);
+      call = 7 + Math.random() * 11; const some = s.animals.filter(a => SOUNDS[voiceOfBeast(a)] && dist(a, p) < 9), a = some[Math.floor(Math.random() * some.length)]; if (a && lightAt(s.minute)[1] > 180) play(voiceOfBeast(a), a, 0.7);
     }
+    if ((breeze -= resting ? 0 : dt) < 0) { breeze = 9 + Math.random() * 12; const b = readyBuilds(s, 'chime').find(b => dist(b, p) < 8); if (b) play('tinkle', b, 0.8); } // la campana de viento
     if ((soon -= dt) > 0) return; soon = 0.25;
     const now = ctx.currentTime, inside = underRoof(s, p.x, p.y), v = ambience(s); for (const name in v) keep(name, v[name]);
     fx.gain.setTargetAtTime(level('sfx'), now, 0.05); mouth.gain.setTargetAtTime(level('voz'), now, 0.05); music(now, s.minute); tune.gain.setTargetAtTime(level('mus') * 0.55 * (now < until ? 0.55 : s.scene ? 0.7 : 1), now, 0.25); // la música baja cuando alguien habla

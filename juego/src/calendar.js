@@ -23,7 +23,7 @@ export function eventsOn(s, day) {
   const out = [], f = festivalOn(day), n = s.trader.next, kids = s.children.filter(c => birthday(c, day)); if (dayOf(day) === 1) out.push({ id: 'season', icon: seasonOf(day).icon, name: `Empieza ${seasonOf(day).name.toLowerCase()}`, text: seasonOf(day).text });
   if (f) out.push(f); if (yearDay(day) === TWINS_BIRTHDAY) out.push({ id: 'birthday', icon: '🎂', name: 'Cumpleaños de Tsuki y Yami', text: 'Todo el cariño que les des hoy vale el doble. Un regalo, también.' });
   for (const c of kids) out.push({ id: 'birthday', icon: '🎂', name: `Cumpleaños de ${c.name}`, text: 'Todo el cariño que le des hoy vale el doble. Un regalo, también.' });
-  if (day >= n && (day - n) % YEAR < TRADER.days) out.push({ id: 'niji', icon: '⛵', name: ['Llega Niji, la mercader', 'Niji está en el puerto', 'Último día de Niji'][(day - n) % YEAR], text: 'Su balsa se queda en el puerto del lago. Viene una sola vez al año.' });
+  if (day >= n && (day - n) % TRADER.every < TRADER.days) out.push({ id: 'niji', icon: '⛵', name: ['Llega Niji, la mercader', 'Niji está en el puerto', 'Último día de Niji'][(day - n) % TRADER.every], text: 'Su balsa se queda en el puerto del lago. Viene cada semana y siempre trae paquetes de sus viajes.' });
   if (fullMoon(day)) out.push({ id: 'moon', icon: '🌕', name: 'Luna llena', text: 'La noche es clara y las nekomimis no se cansan en todo el día.' }); return out;
 }
 // Se revisa cada segundo y medio: anuncia el día por la mañana y enciende los faroles de invierno.

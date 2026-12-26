@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { newState, normalize, serialize } from '../src/state.js';
 import { tick, familyEvent } from '../src/sim.js';
 import { skyOf } from '../src/weather.js';
-import { ambience, groundSound, underRoof, songAt, MEOW, VOLUMES } from '../src/sound.js';
+import { ambience, groundSound, underRoof, songAt, MEOW, VOLUMES, SYNTH } from '../src/sound.js';
 import { SOUNDS, LOOPS } from '../src/sonidos.js';
 import { VOICES } from '../src/voces.js';
 import { SONGS } from '../src/musica.js';
@@ -17,7 +17,7 @@ test('cada aviso del juego tiene su sonido y ninguno sobra', () => {
   const used = new Set([...code.matchAll(/(?:cue\(s, |sound\.play\(|h\.sound\?\.\(|say\([^\n]*?, )(?:child \? )?'(\w+)'(?: : '(\w+)')?/g)].flatMap(m => [m[1], m[2]]).filter(Boolean)); for (const m of code.matchAll(/'(mine|chop|pick|step[A-Z][a-z]+|place|remove)'/g)) used.add(m[1]);
   used.delete('voice'); for (const n of Object.values(MEOW)) used.add(n); // las voces van aparte; con ellas apagadas vuelven los maullidos de antes
   for (const kind of ['chicken', 'sheep', 'cow', 'pig']) { assert.ok(BEASTS[kind].farm); used.add(kind); }
-  assert.deepEqual([...used].filter(n => !SOUNDS[n]), [], 'avisos sin sonido'); assert.deepEqual(Object.keys(SOUNDS).filter(n => !used.has(n)), [], 'sonidos que nadie usa');
+  assert.deepEqual(SYNTH.filter(n => !used.has(n)), []); assert.deepEqual([...used].filter(n => !SOUNDS[n] && !SYNTH.includes(n)), [], 'avisos sin sonido'); assert.deepEqual(Object.keys(SOUNDS).filter(n => !used.has(n)), [], 'sonidos que nadie usa');
   for (const takes of Object.values(SOUNDS)) for (const t of takes) assert.equal(Buffer.from(t, 'base64').subarray(0, 4).toString(), 'OggS');
   for (const l of Object.values(LOOPS)) assert.ok(l.from > 0 && l.to > l.from + 3 && Buffer.from(l.data, 'base64').subarray(0, 4).toString() === 'OggS');
 });
