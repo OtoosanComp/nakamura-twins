@@ -53,7 +53,7 @@ function swimTwin(s, c, dt, rng) {
   }
   if ((v.float -= dt) > 0) { c.moving = false; return; } const d = dist(v.to, c); if (d > 0.1) paddle(c, (v.to.x - c.x) / d, (v.to.y - c.y) / d, Math.min(d, NEKO[c.id].walk * 0.8 * dt)); else c.moving = false;
 }
-function endSwim(s, c) { c.act = null; c.route = null; }
+function endSwim(s, c) { c.act = null; c.route = null; c.stiff = true; } // en la orilla se cambia y se estira
 export function updateSwim(s, dt, rng) {
   for (const c of s.twins) {
     if (c.swim) { const v = c.swim; swimTwin(s, c, dt, rng); if (!v.done && v.near > 5) { v.done = s.done.swim = true; attend(s, c, 'swim'); remember(c, 'Nadó en el lago con Otoosan'); } }

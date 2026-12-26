@@ -1,5 +1,5 @@
 // Niji, la mercader del río: una vez al año sube en su balsa hasta el puerto del lago, atiende, sale a estirar las piernas y se va río abajo. No hay dinero. Sin nada de pantalla.
-import { TRADER, TRADES, TREASURES, DISHES, ITEM_NAMES, ONE } from './config.js';
+import { STRETCH, TRADER, TRADES, TREASURES, DISHES, ITEM_NAMES, ONE } from './config.js';
 import { DOCK, RAFT, raftRoute, onRoute, dist, waterAt, isFree, findRoute, follow } from './world.js';
 import { cue } from './camp.js';
 import { YEAR, dateText } from './calendar.js';
@@ -69,7 +69,7 @@ export function updateNiji(s, dt, rng = Math.random) {
   const a = n.act; if (n.talk > 0) { n.talk -= dt; n.face = { x: p.x - n.x, y: p.y - n.y }; return; }
   if (!a) return ashore(s, n, rng);
   if (a.kind === 'stroll') { n.trip += dt; follow(s, n, n.route, 1.7 * dt); if (dist(n, a) < 0.5 || n.trip > 14) { n.moving = false; n.act = rng() < 0.6 ? { kind: 'sit', there: true, time: 9 + rng() * 9 } : { kind: 'look', there: true, time: 4 + rng() * 4 }; } return; }
-  if (a.kind === 'look' && close) { n.act = { kind: 'wave', there: true, time: 2.4 }; return; } if ((a.time -= dt) <= 0) n.act = null;
+  if (a.kind === 'look' && close) { n.act = { kind: 'wave', there: true, time: 2.4 }; return; } if ((a.time -= dt) <= 0) n.act = a.kind === 'sit' ? { kind: 'stretch', there: true, time: STRETCH } : null; // después de sentarse un rato, bosteza y se estira
 }
 export function updateTrader(s, rng = Math.random) { // se revisa cada segundo y medio
   const t = s.trader, v = visitOf(s); while (s.day > t.next + LAST || (s.day === t.next + LAST && !v && s.minute >= TRADER.leaves)) { const seen = !!t.offers; t.next += YEAR; t.offers = null; t.met = false; t.step = ''; if (seen) s.news.push(`⛵ Niji se fue río abajo. Vuelve el próximo año: ${dateText(t.next)}.`); }

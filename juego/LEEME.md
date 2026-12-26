@@ -21,7 +21,7 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
 node juego/construir.mjs                              # genera index.html
 node --test juego/pruebas/*.test.js                   # reglas: unos 10 segundos
 node juego/pruebas/navegador.cjs [capturas] [nombre]  # pantalla: necesita Playwright
-ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.16 16   # el APK, después de construir.mjs
+ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.16.1 17   # el APK, después de construir.mjs
 ```
 
 ## Decisiones aprobadas
@@ -69,7 +69,8 @@ ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.16
 - Banca (`bench.js`): dos lugares. Otoosan descansa, alguien de la familia se sienta a su lado y sube el cariño. También se sientan solas.
 - Reloj: la manecilla marca el momento del día, y la carátula, la estación y el día de la semana. El primer año es el 0. Al tocarlo se abre el calendario.
 - Botón junto al objeto (`floatMark` en `main.js`): hace lo mismo que el botón grande. Se apaga en Ajustes.
-- De las hojas de poses de gato solo se usan las tranquilas: sentadas, hechas bolita y el saludo de Niji. Las sugerentes y la hoja en traje de baño no se usan.
+- Se estiran como gatas (`STRETCH`, acto `stretch`): Tsuki y Yami al despertar, al salir del lago y a ratos, siempre con su ropa de bosque; si traen traje de baño, primero se cambian. Niji bosteza y se estira sentada junto al lago. Las hijas no.
+- De las hojas de poses de gato se usan las sentadas, las dormidas, el estiramiento de rodillas y el saludo de Niji. Las sugerentes y la hoja en traje de baño no se usan.
 - Para después, por aprobar: la mina, con una mazmorra de diez niveles (hoja recibida y guardada), enemigos y armas. No convencieron: las flores y sentarse junto a la fogata.
 - Comida (`FOOD`): cada cosa llena distinto. Bayas 10, verduras 18, leche 30, sopa 45, pescado asado 65, carne asada 85. Con poca hambre se elige lo sencillo, y en la comida del día, lo más rico.
 - Caminos construidos: la orilla de pasto es la de los senderos (pieza `fringe`), con piedras sueltas y tierra donde topan con uno.

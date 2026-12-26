@@ -15,6 +15,7 @@ export const SAY = {
   hi: [['nya', 'nyaa'], ['papa', 'nya'], 'hi', 'hi'], thirst: [['water'], ['water'], 'thirst', 'thirst'], hunger: [['food'], ['hungry', 'food'], 'hunger', 'hunger'], sleepy: [['yawn'], ['yawn'], 'sleepy', 'sleepy'],
   thanks: [['nyaa', 'giggle'], ['yay', 'giggle'], 'thanks', 'thanks'], fish: [['nya', 'food'], ['yay', 'food'], 'fish', 'fish'], hug: [['purr', 'nyaa', 'loveNya'], ['papa', 'giggle', 'nya'], 'hug', 'hug'], kiss: [['loveNya', 'nyaa', 'purr'], null, 'love'],
   pat: [['purr', 'nyaa'], ['giggle', 'nya', 'papa']], dance: [['giggle', 'nya'], ['yay', 'giggle'], 'dance', 'again'], play: [['nyaAsk', 'nya'], ['yay', 'nya'], 'play', 'play'], got: [['nya', 'giggle'], ['yay', 'giggle'], 'got', 'got'], built: [['nya'], ['yay'], 'built', 'built'], brush: [['purr', 'nyaa'], null, 'brush'], ok: [['nya', 'giggle'], ['yay', 'papa'], 'ok', 'ok'],
+  stretch: [['nyaa', 'yawn', 'purr'], null],
   angry: [['hmpf'], ['hmpf'], 'angry', 'angry'], night: [['yawn', 'nyaa'], ['yawn'], 'night', 'night'], alone: [['nyaAsk', 'nya'], ['papa', 'nyaAsk'], 'alone', 'alone'], born: [['nyaa'], ['yay'], 'born', 'born'], smell: [['food'], ['food'], 'smell', 'smell'],
   nya: [['nya', 'nyaa', 'giggle'], ['giggle', 'nya', 'yay']], cozy: [['purr', 'nyaa', 'giggle', 'loveNya'], null], mama: [null, ['mama']], hen: [null, ['nyaAsk'], null, 'hen'],
 };

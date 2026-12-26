@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newState, normalize, serialize } from '../src/state.js';
-import { tick, gather, familyEvent, nearbyTargets, activity } from '../src/sim.js';
+import { tick, sleep, gather, familyEvent, nearbyTargets, activity } from '../src/sim.js';
 import { SIZES, HOME, PLAYER_SPEED, LOG_PACE, WEATHER } from '../src/config.js';
 import { sizeOf, dist, isFree } from '../src/world.js';
 import { skyOf, weatherNow, raining, forecast } from '../src/weather.js';
@@ -52,6 +52,17 @@ test('la banca: te sientas, descansas, alguien se acomoda a tu lado y te levanta
     let came = 0; const bond = t.bond; for (let i = 0; i < 25 * 20; i++) { s.minute = 600; t.needs.thirst = t.needs.hunger = 0; tick(s, STILL, 0.05, r); if (companion(s)) came++; } assert.ok(came > 100, 'llega a sentarse'); assert.ok(p.needs.energy > 41 && t.bond > bond); assert.match(activity(t), /banca/); assert.equal(hasSeat(s, b), false);
     assert.ok(dist(seatOf(b, 0), seatOf(b, 1)) > 1); for (let i = 0; i < 10; i++) tick(s, { x: 0, y: 1 }, 0.05, r); assert.equal(p.seat, null); assert.ok(isFree(s, p.x, p.y, 0.2)); assert.ok(!JSON.parse(serialize(s)).player.seat, 'no se guarda sentado');
   }
+});
+
+test('se estiran como gatas al despertar, al salir del lago y a ratos; las hijas no', () => {
+  const s = clear(), r = rng(6), [t] = s.twins; kids(s, 2); t.act = { kind: 'rest', x: t.x, y: t.y, reach: 9, time: 9, nap: true, there: true }; let long = 0, seen = new Set();
+  const run = n => { long = 0; for (let i = 0; i < n * 20; i++) { happy(s); s.minute = 600; tick(s, STILL, 0.05, r); if (t.act?.kind === 'stretch') { long += 0.05; assert.match(activity(t), /estira/); assert.ok(!t.suit && !t.moving); } for (const c of s.children) seen.add(c.act?.kind); } return long; };
+  assert.ok(run(14) > 3 && long < 8, `después de la siesta: ${long}`); assert.ok(!seen.has('stretch')); sleep(s, r); s.order = null; assert.ok(run(5) > 3, 'al amanecer'); let times = 0; for (let i = 0; i < 6; i++) if (run(60) > 3) times++; assert.ok(times >= 1, 'también a ratos');
+  t.act = { kind: 'stretch', x: t.x, y: t.y, reach: 9, time: 3, there: true }; t.suit = 9; t.swim = null; tick(s, STILL, 0.05, r); assert.equal(t.suit, 0, 'se estira con su ropa de siempre');
+});
+
+test('Niji también se estira: bosteza después de sentarse un rato junto al lago', () => {
+  const s = clear(), r = rng(9); s.day = s.trader.next = 5; s.minute = 800; s.twins = []; const seen = new Set(); let after = '', was = ''; for (let i = 0; i < 200 * 20 && !after; i++) { s.day = 6; s.minute = 800; tick(s, STILL, 0.05, r); const k = s.niji?.act?.kind; if (k === 'stretch') after = was; if (k) seen.add(was = k); } assert.equal(after, 'sit', [...seen].join());
 });
 
 test('si quitan la banca o se llena, no pasa nada raro', () => {

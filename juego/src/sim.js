@@ -1,6 +1,6 @@
 // Reglas del juego: tiempo, necesidades, acciones y autonomía. Sin nada de pantalla.
 import { MINUTES_PER_SECOND, WAKE_UP, RATES, REST_HOUR, OFFLINE_MAX_HOURS, OFFLINE_CAP, PLAYER_SPEED, YIELD, SOLID, GROW_DAYS,
-  RECIPES, BUILDS, FOOD, ITEM_NAMES, MAX_CHILDREN, TWIN_ODDS, MAX_LOGS, LOG_PACE, REGROW, PATH_SPEED, MUSHROOM_ODDS } from './config.js';
+  RECIPES, BUILDS, FOOD, ITEM_NAMES, MAX_CHILDREN, TWIN_ODDS, MAX_LOGS, STRETCH, LOG_PACE, REGROW, PATH_SPEED, MUSHROOM_ODDS } from './config.js';
 import { SIGHTS, DOCK, onDock, dockGap, dist, nearestRiver, resourcesNear, radiusOf, setAmount, sizeOf, blowOf, hash, findRoute, walk, walled, follow, core, freeSpot, screenToWorldDir } from './world.js';
 import { newChild, pickNature } from './state.js';
 import { randomName } from './names.js';
@@ -62,7 +62,7 @@ export function sleep(s, rng = Math.random) {
   if (s.order.kind !== 'bed') { closeOrder(s); s.minute = Math.max(s.minute, 1200); startOrder(s); }
   updateCalendar(s); s.niji = null; // que la Noche de los faroles cuente aunque te acuestes temprano
   closeOrder(s);
-  for (const c of everyone(s)) { putDown(s, c); c.task = null; }
+  for (const c of everyone(s)) { putDown(s, c); c.task = null; } for (const c of s.twins) c.stiff = true;
   s.minute = WAKE_UP - minutes; if (s.minute < 0) s.minute += 1440;
   advanceClock(s, minutes, rng);
   restHours(s, minutes / 60, 100, 100);
@@ -204,7 +204,7 @@ export function births(s, mother, rng = Math.random) {
 // ---------- Autonomía ----------
 const LABEL = {
   bench: 'Va a la banca', drink: 'Va a beber', eat: 'Busca bayas', rest: 'Descansando', otoosan: 'Buscando a Otoosan',
-  sister: 'Buscando a su hermana', explore: 'Explorando', observe: 'Observando el bosque', play: 'Jugando',
+  sister: 'Buscando a su hermana', explore: 'Explorando', observe: 'Observando el bosque', stretch: 'Se estira', play: 'Jugando',
   meal: 'Va a comer al campamento', sip: 'Va por agua al campamento', sleep: 'Durmiendo', log: 'Va por un tronco', take: 'Va por materiales', pick: 'Recolecta bayas',
   fetch: 'Va por agua', build: 'Construyendo', help: 'Ayuda a cargar', harvest: 'Cosechando', wet: 'Riega el huerto', sow: 'Sembrando', cook: 'Cocinando', fish: 'Pescando', collect: 'Atiende a los animales', chop: 'Talando', mine: 'Picando piedra', hunt: 'De cacería', toy: 'Persigue la pluma', duo: 'Contigo', cuddle: 'Contigo', swim: 'Nadando en el lago',
   stroll: 'Estira las piernas', sit: 'Descansa junto al lago', look: 'Mira el lago', wave: 'Te saluda', aboard: 'En su balsa', home: 'Vuelve a su tienda', // Niji
@@ -227,8 +227,10 @@ function urgentAct(s, c, level) {
   return null;
 }
 
+// Tsuki y Yami se estiran como gatas: al despertar, al salir del lago y a ratos.
+const stretch = c => ({ kind: 'stretch', x: c.x, y: c.y, reach: 9, time: STRETCH });
 function decide(s, c, rng) {
-  const urgent = urgentAct(s, c, 60); if (urgent) return urgent;
+  const urgent = urgentAct(s, c, 60); if (urgent) return urgent; if (c.stiff) { c.stiff = false; if (!s.scene && !c.bed && !c.carry && !isBedtime(s)) return stretch(c); }
   if (s.scene) return goAway(s, c, rng); // mientras hay mimos, las demás andan por su lado
   if (isBedtime(s)) { c.task = null; return bedAct(s, c, rng); }
   const wish = orderAct(s, c, drinkAct); if (wish) return wish; const task = taskAct(s, c, rng); if (task) return task;
@@ -239,12 +241,12 @@ function decide(s, c, rng) {
     ['otoosan', 0.15 + p.social * n.social / 50 + (child ? 0.5 : 0)],
     ['sister', child ? 0 : 0.1 + p.social * n.social / 90],
     [child ? 'play' : 'explore', 0.2 + p.creativity * n.fun / 90],
-    ['observe', p.independence * 0.5], ['bench', s.player.seat ? 0.9 : n.energy < 85 ? 0.3 : 0.12],
+    ['observe', p.independence * 0.5], ['stretch', child ? 0 : byLake(c, 4.5) ? 0.5 : 0.12], ['bench', s.player.seat ? 0.9 : n.energy < 85 ? 0.3 : 0.12],
     ['rest', n.energy < 50 ? 0.7 : like?.nap || 0.1], // de día también echan una siesta: son gatas
   ];
   let k = rng() * options.reduce((a, o) => a + o[1], 0), kind = options[0][0];
   for (const o of options) { kind = o[0]; if ((k -= o[1]) <= 0) break; }
-  const time = 6 + rng() * 8; if (kind === 'bench') { const a = benchAct(s, c, rng); if (a) return a; kind = 'observe'; }
+  if (kind === 'stretch') return stretch(c); const time = 6 + rng() * 8; if (kind === 'bench') { const a = benchAct(s, c, rng); if (a) return a; kind = 'observe'; }
   if (kind === 'otoosan') return { kind, follow: 'player', reach: 1.6 + rng() * 0.8, time: time + 6 };
   if (kind === 'sister') return { kind, follow: 'sister', reach: 1.2, time };
   if (kind === 'rest') return { kind, x: c.x, y: c.y, reach: 9, time: n.energy < 50 ? 999 : 12, nap: n.energy >= 50 };
@@ -282,7 +284,8 @@ const asleep = c => c.act?.kind === 'sleep' && c.act.there;
 // Se ejecuta unas 3 veces por segundo por personaje, no en cada cuadro.
 function think(s, c, dt, rng) {
   c.dry = Math.max(0, (c.dry || 0) - dt); c.locked = Math.max(0, (c.locked || 0) - dt);
-  const kind = c.act?.kind, stop = () => { c.act = null; c.route = null; }, late = isBedtime(s) && !s.scene;
+  const kind = c.act?.kind; if (!isChild(c) && ((kind === 'sleep' || (kind === 'rest' && c.act.t > 6)) && c.act.there)) c.stiff = true; // al despertar se va a estirar
+  const stop = () => { c.act = null; c.route = null; }, late = isBedtime(s) && !s.scene;
   if (kind && !['cuddle', 'drink', 'eat', 'meal', 'sip'].includes(kind)) { const u = urgentAct(s, c, kind === 'rest' || kind === 'sleep' || c.carry ? 85 : 60); if (u) { putDown(s, c); c.act = u; c.route = null; } }
   if (kind === 'sleep' && c.act.kind === 'sleep' && ((!isBedtime(s) && !s.scene) || (c.act.bed ? !s.structures.includes(c.act.bed) : !c.locked && assignBeds(s).has(c.id)))) stop();
   else if (late && c.act && !c.carry && !['sleep', 'drink', 'eat'].includes(c.act.kind)) stop();
@@ -298,7 +301,8 @@ function think(s, c, dt, rng) {
   if (a.there) {
     if (a.kind === 'log' && isChild(c) && !mateOf(s, c)?.act.there) { a.wait = (a.wait || 0) + dt; c.route = null; callSister(s, c); if (a.wait > 12) giveUp(s, c); return; } // un tronco entre dos: espera a su hermana
     c.route = null; a.time -= dt; a.stuck = 0; if (a.kind === 'bench') add(c, 'energy', RATES.rest * 0.4 * dt);
-    if (a.kind === 'rest') { add(c, 'energy', RATES.rest * dt); if (c.needs.energy >= 90 && !a.nap) a.time = 0; }
+    if (a.kind === 'stretch' && !a.said) { a.said = true; speak(s, c, 'stretch', { phrase: 0 }); add(c, 'fun', -6); }
+    if (a.kind === 'rest') { a.t = (a.t || 0) + dt; add(c, 'energy', RATES.rest * dt); if (c.needs.energy >= 90 && !a.nap) a.time = 0; }
     if (a.kind === 'sleep') add(c, 'energy', RATES.rest * dt);
     if (a.kind === 'build') { cue(s, 'hammer', c); workOn(s, a.target, dt * 0.5 * traits(c).strength); if (!a.target.plan && !BUILDS[a.target.type].edge) speak(s, c, 'built', { phrase: 0.5 }); add(c, 'fun', -dt); }
     if ((a.kind === 'chop' || a.kind === 'mine') && (a.beat = !a.beat)) cue(s, a.kind, c);

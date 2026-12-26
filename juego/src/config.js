@@ -1,6 +1,6 @@
 // Valores de equilibrio y rendimiento. Todo lo ajustable vive aquí.
 export const VERSION = 4;       // del guardado
-export const GAME = '0.16';     // del juego
+export const GAME = '0.16.1';     // del juego
 export let MAP = 96;             // tamaño del mapa en losetas. Cada partida tiene el suyo: lo cambia useWorld, en world.js
 export const CLEARING = 8;       // radio del claro inicial
 export let HOME = { x: 48, y: 48 }; // el claro donde empieza la familia
@@ -97,6 +97,7 @@ export const PATH_SPEED = 1.2;   // cuánto más rápido se anda sobre un camino
 export const CAMP_REACH = 6;     // cuadros alrededor de cada construcción donde no vuelven a crecer árboles ni quedan tocones
 export const REGROW = 0.25;      // probabilidad diaria de que rebrote un árbol talado lejos del campamento
 export const LOG_WOOD = 2;       // madera que da cada tronco
+export const STRETCH = 3.6;      // segundos que tarda una gata en estirarse
 export const MAX_LOGS = 3;       // troncos que carga Otoosan
 export const HELP_BOND = 35;     // con menos cariño que esto, dejan de ayudar
 // Cariño que da cada atención la 1.ª, 2.ª y 3.ª vez del día; después siguen contentas, pero ya no sube. daily: cuenta para tener el día completo.

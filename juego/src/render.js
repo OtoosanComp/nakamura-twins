@@ -1,6 +1,6 @@
 // Dibujo en Canvas. Todo se pinta una vez en lienzos ocultos y luego solo se copia: menos trabajo, menos calor.
 // El bosque sale de atlas.js, los personajes de cast.js y las construcciones, objetos y animales de kit.js; los tres se generan con los programas de arte/.
-import { MAP, HOME, HW, HH, CLEARING, ITEM_NAMES, BUILDS, BEASTS, TRADER } from './config.js';
+import { MAP, HOME, HW, HH, CLEARING, ITEM_NAMES, BUILDS, BEASTS, TRADER, STRETCH } from './config.js';
 import { ATLAS } from './atlas.js';
 import { CAST, CAST_DENSITY } from './cast.js';
 import { KIT, WALL_TALL } from './kit.js';
@@ -348,7 +348,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   function person(look, frame, size = 1) {
     const shut = SHUT[frame], [sx, sy, w, h, ax, ay] = CAST[`${look}_${shut || frame}`], k = CAST_SCALE * size, pad = 8;
     return sprite(`c${look}${frame}${size === 1 ? '' : 'j'}`, w * k + pad * 2, h * k + pad * 2, ax * k + pad, ay * k + pad, g => {
-      const tall = CAST[`${look}_f0`][3] * k, flat = /^[ztqnv]/.test(frame) ? 1.6 : 1; blob(g, '#0004', 0, -1, tall * 0.21 * flat, tall * 0.085); // acostada o sentada, la sombra es más ancha
+      const tall = CAST[`${look}_f0`][3] * k, flat = /^[ztqnvxy]/.test(frame) ? 1.6 : 1; blob(g, '#0004', 0, -1, tall * 0.21 * flat, tall * 0.085); // acostada o sentada, la sombra es más ancha
       g.drawImage(castArt, sx, sy, w, h, -ax * k, -ay * k, w * k, h * k);
       if (shut && EYES[look]) { // el mismo cuadro con los ojos cerrados y las mejillas rojas
         const [x, y, skin, lash] = EYES[look]; g.scale(k, k); g.fillStyle = skin; g.beginPath(); g.roundRect(x, y, 17, 18, 5); g.fill(); g.strokeStyle = lash; g.lineWidth = 2.6; g.beginPath(); g.moveTo(x + 1, y + 10); g.quadraticCurveTo(x + 8, y + 16, x + 16, y + 10); g.stroke(); blob(g, '#f0757a66', x + 5, y + 22, 6, 3.4);
@@ -371,11 +371,14 @@ export function createRenderer(canvas, art, castArt, kitArt) {
   function poseOf(c, child, time) {
     let g = gait.get(c.id); if (!g) { g = { x: c.x, y: c.y, time, step: 0, view: 'f', flip: false, seed: gait.size * 1.7 }; gait.set(c.id, g); }
     const d = Math.hypot(c.x - g.x, c.y - g.y), dt = Math.max(0, time - g.time); g.x = c.x; g.y = c.y; g.time = time;
-    const job = c.act?.there ? c.act.kind : null, turn = (frames, speed) => frames + Math.floor(time * speed + g.seed) % 2;
+    const job = c.act?.there ? c.act.kind : null, turn = (frames, speed) => frames + Math.floor(time * speed + g.seed) % 2; g.long = 0;
     const cat = c.id === 'tsuki' || c.id === 'yami', on = seatedAt(c); if (on) { g.view = 'f'; g.flip = !!on.b.flip; return [g, (time + g.seed) % 4.3 < 0.13 ? 'tz' : 't0']; }
     if (cat && (job === 'rest' || (job === 'sleep' && !c.act.bed))) { g.view = 'f'; g.flip = g.seed % 3.4 > 1.7; return [g, 'q' + [0, 1, 2, 3, 2, 1][Math.floor(time * 0.8 + g.seed) % 6]]; } // hechas bolita, moviendo la cola
     if (cat && job === 'observe' && !c.carry && !c.suit) { g.view = 'f'; g.flip = g.seed % 3.4 > 1.7; return [g, 'n0']; }
     if (job === 'sleep') { g.view = 'f'; g.flip = g.seed % 3.4 > 1.7; return [g, 'z0']; } if (job === 'rest') { g.view = 'f'; g.flip = false; return [g, (time + g.seed) % 7 < 5.6 ? 'tz' : 't0']; }
+    if (job === 'stretch') { // manos al suelo, se alarga con los ojos cerrados y se endereza; Niji lo hace sentada, con un bostezo
+      if (g.act !== c.act) { g.act = c.act; g.since = time; } const n = (time - g.since) / STRETCH, k = g.long = Math.max(0, Math.min(1, Math.min(n - 0.18, 0.86 - n) * 7)); g.view = 'f'; g.flip = cat && g.seed % 3.4 > 1.7; return [g, cat ? (n < 0.18 ? 'x0' : n > 0.86 ? 'n0' : k > 0.9 ? 'x2' : 'x1') : k > 0.4 ? 'y0' : 'v1'];
+    }
     if (job === 'sit') { g.view = 'f'; g.flip = false; return [g, (time + g.seed) % 9 < 2.4 ? turn('v', 2.2) : turn('t', 0.35)]; } if (job === 'wave') { g.view = 'f'; g.flip = false; return [g, turn('w', 2.4)]; } // Niji
     const f = c.face || { x: 1, y: 1 }, dx = (f.x - f.y) * HW, dy = (f.x + f.y) * HH, side = Math.abs(dx), up = Math.abs(dy) * (g.view === 's' ? 0.85 : 1.25); // margen: en diagonal no cambia de vista a cada rato
     const blink = (time + g.seed) % 4.3 < 0.13;
@@ -675,7 +678,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
       const [g, pose] = poseOf(o ? { id: c.id, x: o.x, y: o.y, face: o.face, moving: o.moving, carry: o.arms } : c, child, time), [look, frame] = dressed(c, child, o?.frame || pose);
       if (c !== p) touchable.push({ c, x: q.x, y: q.y, w: child ? 20 : 26, h: high });
       if (c.swim) { swimming(c, q, g, look, frame, time); continue; } const sp = person(look, frame, grow); if (c.leap > 0) q.y -= Math.sin(c.leap / 0.45 * Math.PI) * 15; // salto al atrapar la pluma
-      const breath = c.moving || c.swing ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
+      const breath = g.long ? 1 + g.long * (c.id === 'niji' ? 0.07 : -0.05) + Math.sin(time * 9) * 0.006 * g.long : c.moving || c.swing ? 1 : 1 + Math.sin(time * 2.2 + g.seed) * 0.008; // respira cuando está quieta
       if (c.id === chosen) { cx.strokeStyle = '#d9c8ff'; cx.lineWidth = 2.5; cx.beginPath(); cx.ellipse(q.x, q.y, child ? 17 : 24, child ? 8 : 11, 0, 0, 7); cx.stroke(); }
       const [hx, hy] = HAND[child ? 'child' : c === p ? 'otoosan' : 'twin'], hand = c.carry && { x: q.x + (frame[0] === 'c' ? (g.flip ? -hx : hx) * grow : 0), y: q.y - hy * grow + 2 };
       if (hand && c.helper) { const h = at(c.helper); hand.x = (q.x + h.x) / 2; hand.y = (q.y + h.y) / 2 - 30; } // cargan entre dos
@@ -719,7 +722,7 @@ export function createRenderer(canvas, art, castArt, kitArt) {
     for (const c of people) if (inBed(c) && bedOf(c) !== s.scene?.bed && hopping(c) === 1) { const b = bedOf(c), q = at(b); if (seen(q)) { const h = pillow(b, c); doze(q.x + h.x + 6, q.y + h.y - 18, (time * 0.4 + h.x / 57 + 1) % 1); } }
     // Nombres: siempre los adultos; de las hijas, solo la más cercana, para no llenar la pantalla de texto.
     const near = people.filter(c => isChild(c) && far(c) < 3).sort((a, b) => far(a) - far(b))[0];
-    const posed = c => (c.act?.there && c.act.kind) || (c === p && (c.idle > 14 || c.seat) ? 'rest' : ''), top = c => (c.swim && !c.swim.go ? 54 : posed(c) === 'sleep' || (posed(c) === 'rest' && !isChild(c) && c !== p) ? 50 : (isChild(c) ? 62 : 92) * (c.grown ? GROWN : 1) - (['rest', 'bench', 'observe'].includes(posed(c)) ? (isChild(c) ? 3 : posed(c) === 'observe' ? 9 : 14) : 0)), named = c => !isChild(c) || c === near;
+    const posed = c => (c.act?.there && c.act.kind) || (c === p && (c.idle > 14 || c.seat) ? 'rest' : ''), top = c => (c.swim && !c.swim.go ? 54 : posed(c) === 'sleep' || (posed(c) === 'rest' && !isChild(c) && c !== p) ? 50 : (isChild(c) ? 62 : 92) * (c.grown ? GROWN : 1) - (['rest', 'bench', 'observe', 'stretch'].includes(posed(c)) ? (isChild(c) ? 3 : posed(c) === 'observe' ? 9 : 14) : 0)), named = c => !isChild(c) || c === near;
     for (const { q, c } of items) if (c) {
       if ((c.act?.kind === 'rest' || c.act?.kind === 'sleep') && c.act.there) for (let i = 0; i < 2; i++) doze(q.x + 20, q.y - top(c) + 20, (time * 0.45 + (gait.get(c.id)?.seed || 0) + i / 2) % 1);
       if (s.order?.left.includes(c.id) && !(c.act?.kind === 'sleep' && c.act.there)) tag(bubble(WISH[s.order.kind]), q.x, q.y - top(c) - (named(c) ? 12 : -4) / Z + bob(q)); // el globito, arriba del nombre

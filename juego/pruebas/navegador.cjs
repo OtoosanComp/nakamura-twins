@@ -96,6 +96,7 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
       await S(p, () => { FTN.state.animals.push({ id: 1, kind: 'chicken', x: 46, y: 51, beast: true, home: { x: 46, y: 51 }, trust: 0, tame: false, follow: false, days: 0, ready: false, wait: 99 }); }); await go(46.8, 51.4);
       for (let i = 0; i < 3; i++) await does(/Alimentar/); assert.equal(await S(p, () => FTN.state.animals[0].tame), true); await p.waitForTimeout(500); await does(/Quedarse/); assert.equal(await S(p, () => FTN.state.animals[0].follow), false);
       await S(p, () => { FTN.state.animals[0].ready = true; }); await p.waitForTimeout(500); await shot(p, 'gallina'); await does(/huevo/i); assert.equal(await inv('egg'), 1);
+      await p.waitForFunction(() => FTN.state.goals.includes('pet'), null, { timeout: 5000 }).catch(() => {}); // las metas se revisan cada tanto, no al instante
       assert.deepEqual(await S(p, () => ['farm', 'fire', 'pond', 'pet'].filter(g => !FTN.state.goals.includes(g))), [], 'cumple las metas'); assert.deepEqual(p.errors, []);
     },
     async 'atender a la familia sin menús, ponerle nombre y dormir en la cama'(open) {

@@ -8,7 +8,7 @@ Cuadros por personaje: f = frente, b = espalda, s = perfil mirando a la derecha.
   f0 b0 s0 quieta · f1 f2 b1 b2 s1 s2 pasos · s3 paso intermedio de s2 · fz ojos cerrados
 c0-c3 cargando · g0 g1 agachada · t0 tz sentada · z0 dormida en el suelo
 Adultos: h0 h1 martillo · w0 w1 saludo. Otoosan: a0-a3 hacha · p0-p2 pico · k0-k2 azada · r0-r3 caña
-Tsuki y Yami: n0 sentada como gata · q0-q3 acurrucada. Niji: v0 v1 saluda con la pata
+Tsuki y Yami: n0 sentada como gata · q0-q3 acurrucada. x0-x2 se estira. Niji: v0 v1 saluda con la pata · y0 bosteza
 Hijas: j0 j1 salto · d0 d1 beber · e0 e1 comer. Los nombres que terminan en W son los adultos en traje de baño.
 El cuerpo sale siempre del mismo cuadro y solo cambian las piernas: así la ropa y la cola no parpadean al caminar.
 """
@@ -172,13 +172,22 @@ pose = lambda row, col: sheet[rows4[row]:rows4[row + 1], cols4[col]:cols4[col + 
 f, b, s = [place(pose(0, c), False) for c in range(4)], [place(pose(1, c), False) for c in range(4)], [place(pose(2, c), True) for c in range(4)]
 cast['niji'] = dict(f0=f[1], f1=f[0], f2=f[2], b0=b[1], b1=b[0], b2=b[2], s0=s[1], s1=s[0], s2=s[2], s3=s[3], w0=place(pose(3, 0), False), w1=place(pose(3, 1), False), t0=place(pose(3, 2), False), t1=place(pose(3, 3), False))
 
-# Como gatas, 4x4 celdas: de cada hoja solo se usan las sentadas y las dormidas.
+# Como gatas, 4x4 celdas: sentadas, dormidas y el estiramiento, con su ropa de siempre.
 def cats(path, k):
     im = Image.open(path).convert('RGBA'); im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS); a = np.array(im).astype(np.float32); a[..., 3] = np.clip((a[..., 3] - 60) / 150, 0, 1) * 255; n = a.shape[0] / 4
     return lambda row, col: a[round(row * n):round((row + 1) * n), round(col * n):round((col + 1) * n)].copy()
 pose = cats(sys.argv[9], .72)
 for name, r in [('tsuki', 0), ('yami', 2)]: cast[name].update(n0=place(pose(r, 3), False), **{f'q{i}': at(pose(r + 1, i), 190, max(np.nonzero(pose(r + 1, i)[..., 3] > 128)[0]) + 1) for i in range(4)})
-pose = cats(sys.argv[10], .9); cast['niji'].update(v0=place(pose(0, 3), False), v1=place(pose(0, 0), False))
+def graft(body, other, box, guess, reach=22):
+    """Le pone a una figura la cara de otra. box: el recuadro de la cara en `other`; guess: cuánto hay que moverla, más o menos. Lo afina comparando el pelo de alrededor."""
+    x0, y0, x1, y1 = box; part = other[y0:y1, x0:x1, :3]; yy, xx = np.mgrid[-1:1:(y1 - y0) * 1j, -1:1:(x1 - x0) * 1j]; oval = np.clip((1 - np.hypot(xx, yy)) * 5, 0, 1)[..., None]; ring = oval[..., 0] < .4
+    spot = lambda dx, dy: body[y0 + dy:y1 + dy, x0 + dx:x1 + dx, :3]
+    err, dx, dy = min((float(np.abs(spot(guess[0] + a, guess[1] + b) - part)[ring].mean()), guess[0] + a, guess[1] + b) for a in range(-reach, reach + 1) for b in range(-reach, reach + 1))
+    out = body.copy(); out[y0 + dy:y1 + dy, x0 + dx:x1 + dx, :3] = spot(dx, dy) * (1 - oval) + part * oval; print('cara:', round(err), dx, dy); return out
+low = lambda a: np.nonzero((a[..., 3] > 128).sum(1) > 3)[0].max() + 1
+for name, r in [('tsuki', 0), ('yami', 2)]:  # x0 manos al suelo, x1 se estira hacia adelante, x2 igual con los ojos cerrados
+    long = pose(r, 1); cast[name].update(x0=at(pose(r, 0), 177, low(pose(r, 0))), x1=at(long, 192, low(long)), x2=at(graft(long, pose(r, 2), (204, 246, 298, 306), (4, -44), 0), 192, low(long)))
+pose = cats(sys.argv[10], .9); cast['niji'].update(v0=place(pose(0, 3), False), v1=place(pose(0, 0), False), y0=place(graft(pose(0, 0), pose(1, 2), (138, 118, 210, 176), (13, -28)), False))  # y0: bosteza
 
 # Tamaño en pantalla de cada quien (píxeles de pantalla por píxel de la hoja) y cuánto más grande se guarda, para que se vea nítido con la cámara cercana.
 DENSITY = 2.6
