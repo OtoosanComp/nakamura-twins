@@ -1,7 +1,7 @@
 // Encargos: lo que Otoosan le pide a alguien de la familia. Dan unas vueltas, avisan al terminar y a veces dicen que no. Sin nada de pantalla.
 import { TASKS, TASK_FUN, ITEM_NAMES, LOG_WOOD } from './config.js';
-import { dist, resourcesNear, radiusOf } from './world.js';
-import { isChild, isSmall, traits, add, willHelp, isBedtime, shownFamily, workers, near, jobFor, putDown, cue } from './camp.js';
+import { dist, resourcesNear, radiusOf, sizeOf } from './world.js';
+import { isChild, isSmall, traits, add, willHelp, isBedtime, shownFamily, workers, near, jobFor, canLift, putDown, cue } from './camp.js';
 import { choreFor, plotNeeds } from './farm.js';
 import { speak } from './talk.js';
 
@@ -16,10 +16,10 @@ function stepOf(s, c, t, rng) {
   if (t.kind === 'carry') return jobFor(s, c);
   if (t.kind === 'rest') return c.needs.energy < 88 ? { kind: 'rest', x: c.x, y: c.y, reach: 9, time: 999 } : null;
   if (t.kind === 'chop') { // primero trae los troncos que ya están en el suelo; luego, otro árbol
-    const log = near(s.items.filter(o => !taken.has(o) && dist(o, t.at) < AROUND + 3), c); if (log) return { kind: 'log', item: log, x: log.x, y: log.y, reach: 0.8, time: 0.6, free: true };
-    return t.left > 0 ? dig('chop', ['tree'], r => r.amount * 2.4 / traits(c).strength) : null;
+    const log = near(s.items.filter(o => !taken.has(o) && dist(o, t.at) < AROUND + 3), c); if (log && canLift(s, c)) return { kind: 'log', item: log, x: log.x, y: log.y, reach: 0.8, time: 0.6, free: true };
+    return t.left > 0 ? dig('chop', ['tree'], r => (1 + sizeOf(r) * 1.3) / Math.max(1, traits(c).strength)) : null;
   }
-  if (t.kind === 'mine') return dig('mine', ['stone', 'boulder'], () => 4);
+  if (t.kind === 'mine') return dig('mine', ['stone', 'boulder'], r => (1.4 + sizeOf(r) * 1.1) / Math.max(1, traits(c).strength));
   if (t.kind === 'garden') return choreFor(s, c, rng, 'harvest') || choreFor(s, c, rng, 'wet') || (s.structures.some(b => b.type === 'garden' && !b.plan && plotNeeds(b) === 'wet') && free(choreFor(s, c, rng, 'fetch'))) || choreFor(s, c, rng, 'sow');
   return choreFor(s, c, rng, t.kind);
 }

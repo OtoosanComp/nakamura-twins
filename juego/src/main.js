@@ -9,13 +9,17 @@ import { startDuo, duoWhyNot } from './duo.js';
 import { speak } from './talk.js';
 import { tasksFor, taskWhyNot, giveTask, dropTask } from './tasks.js';
 import { trade, canTrade, tradeText, some, chat, outside, portNote, shopOpen } from './trader.js';
-import { YEAR, yearOf, seasonOf, dateText, eventsOn } from './calendar.js';
+import { YEAR, WEEK, yearOf, yearDay, dayOf, dialAngle, seasonOf, dateText, eventsOn } from './calendar.js';
+import { forecast, skyIcon, skyOf, weatherNow } from './weather.js';
+import { companion } from './bench.js';
 import { NAME_KEYS, NAME_MAX, typeKey, cleanName, randomName } from './names.js';
 import { ATLAS_URL } from './atlas.js';
 import { CAST_URL } from './cast.js';
 import { KIT_URL } from './kit.js';
-import { DOCK, raftRoute, navOf, dist } from './world.js';
-import { isChild, natureOf, phaseOf, shownFamily } from './camp.js';
+import { SEASON_URL } from './seasons.js';
+import { CLOCK, CLOCK_FACE, CLOCK_HAND } from './clockart.js';
+import { DOCK, raftRoute, navOf, dist, nearestRiver } from './world.js';
+import { isChild, natureOf, phaseOf, shownFamily, campOf, storeOf } from './camp.js';
 import { GOALS, foodLeft, bestFood, fills, canCook, knows, cook, biting, stockAnimals } from './farm.js';
 import { createRenderer, ZOOM } from './render.js';
 import { createBuilder } from './builder.js';
@@ -37,6 +41,7 @@ let turned = false, upright = false; // upright: si la app ya puso el teléfono 
 function layout() {
   if (phone && upright !== (s.settings.view === 'tall')) phone.girar(upright = !upright); const w = window.innerWidth, h = window.innerHeight; turned = !phone && s.settings.view === 'wide' && h > w && matchMedia('(pointer: coarse)').matches;
   const [W, H] = turned ? [h, w] : [w, h], g = $('game'); g.classList.toggle('turn', turned); g.style.width = W + 'px'; g.style.height = H + 'px';
+  field = [W, H]; g.style.setProperty('--dial', (H < 390 ? 104 : H <= 480 ? 122 : W <= 480 ? 114 : 138) + 'px'); // ancho del reloj
   if (phone) phoneEdges().forEach((v, i) => g.style.setProperty(['--el', '--et', '--er', '--eb'][i], v + 'px'));
   if (ready) { view.resize(s.settings.quality, W, H); if (builder.on) builder.redraw(); else view.draw(s, 0, time, chosen); }
 }
@@ -76,7 +81,7 @@ const USES = { wood: 'Para construir', stone: 'Para construir', fiber: 'Para con
   skewer: 'Carne y maíz', fishsoup: 'A las nekomimis les encanta', salad: 'Fresca y ligera', bread: 'Llena bien', squash: 'Dulce y calientita', yogurt: 'Con bayas', tea: 'Quita mucho la sed', jam: 'Dulce de bayas', cheese: 'Llena bien', honeymilk: 'Lo más rico antes de dormir', yarn: 'Regálasela a alguien', bouquet: 'Regálaselo a alguien', starseed: 'Siémbrala con Construir → Patio', necklace: 'Una para Tsuki y otra para Yami' };
 const pics = {}, pic = name => (pics[name] ||= /^[a-z]/i.test(name) ? `<img src="${view.icon(name)}" alt="">` : name), item = k => pic(ICONS[k]);
 const TARGET = { tree: ['axe', 'Talar'], log: ['axe', 'Leña'], stone: ['pick', 'Piedra'], boulder: ['pick', 'Picar'], berry: ['basket', 'Bayas'], grass: ['grass2', 'Fibra'], water: ['bucket', 'Agua'],
-  pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'],
+  pickup: ['log', 'Cargar'], putdown: ['log', 'Dejar'], store: ['chest', 'Guardar'], give: ['log', 'Entregar'], supply: ['blueprint', 'Entregar'], hammer: ['hammer', 'Martillar'], missing: ['blueprint', 'Falta…'], bed: ['bed', 'Acostarse'], up: ['bed', 'Levantarse'], sit: ['bench', 'Sentarse'], stand: ['bench', 'Levantarse'],
   cast: ['rodIcon', 'Pescar'], cook: ['soup', 'Cocinar'], trade: ['raftE', 'Cambiar'], chat: ['💬', 'Platicar'], port: ['⚓', 'Puerto'], feed: ['basket', 'Alimentar'], hunt: ['axe', 'Cazar'], care: ['heart', 'Abrazar'], cozy: ['heart', 'Mimos'], tug: ['rodIcon', 'Mover'], swim: ['🏊', 'Nadar'], ashore: ['🏖️', 'Salir'], spray: ['drop', 'Salpicar'], endplay: ['✋', 'Terminar'] };
 function show(t) { // dibujo y texto del botón para cada cosa que se puede hacer
   if (!t) return ['✋', 'Recoger'];
@@ -87,7 +92,7 @@ function show(t) { // dibujo y texto del botón para cada cosa que se puede hace
 // Lo que hacen los dos botones de acción. El segundo ofrece otra cosa cercana, mimos junto a la cama grande o un abrazo a quien tengas al lado.
 function targets() {
   const near = nearbyTargets(s), [first, second] = near, bed = near.find(t => t.kind === 'bed'); if (s.play || first?.kind === 'reel') return near;
-  if (s.player.swim) return near; if (s.player.bed) return [first, s.player.bed.b.type === 'bed' && !s.scene && { kind: 'cozy', bed: s.player.bed.b }]; if (bed) return first === bed ? [bed, { kind: 'cozy', bed: bed.bed }] : [first, bed];
+  if (s.player.swim) return near; if (s.player.seat) { const c = companion(s); return [first, c && { kind: 'care', c }]; } if (s.player.bed) return [first, s.player.bed.b.type === 'bed' && !s.scene && { kind: 'cozy', bed: s.player.bed.b }]; if (bed) return first === bed ? [bed, { kind: 'cozy', bed: bed.bed }] : [first, bed];
   const swim = near.find(t => t.kind === 'swim'); if (swim && first !== swim) return [first, swim]; // en el lago siempre se ofrece nadar
   if (second) return [first, second];
   const c = household().filter(c => dist(c, s.player) < 2 && !(c.act?.kind === 'sleep' && c.act.there)).sort((a, b) => dist(a, s.player) - dist(b, s.player))[0]; return [first, c && { kind: 'care', c }];
@@ -105,10 +110,14 @@ function bar(icon, name, v) { // llena = bien, vacía = urgente
 }
 const bars = c => bar(pic('meat'), 'Comida', 100 - c.needs.hunger) + bar(pic('drop'), 'Agua', 100 - c.needs.thirst) + bar('⚡', 'Energía', c.needs.energy);
 function hud(force) {
-  if (!ready || builder.on) return; if (force) for (const k in last) delete last[k]; cozyHud(); if (s.scene) return;
+  if (!ready || builder.on) return; if (force) markAt = 0; if (force) for (const k in last) delete last[k]; cozyHud(); if (s.scene) return;
   const h = Math.floor(s.minute / 60), m = Math.floor(s.minute % 60 / 10) * 10;
   const left = s.order ? shownFamily(s).filter(c => s.order.left.includes(c.id)).length : 0, [wish, wishName] = WISHES[s.order?.kind || 'water'];
-  put('clock', `<span><i>${seasonOf(s.day).emoji}</i> <b>${dateText(s.day)}</b> <time>${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</time></span><span class="wish ${left ? '' : 'done'}" role="img" aria-label="${wishName}: ${left ? `faltan ${left}` : 'listo'}">${phaseOf(s.minute).name} · ${pic(wish)} ${left || '✓'}</span>`);
+  const now = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`, sky = weatherNow(s), air = sky.k > 0.1 ? (sky.kind === 'rain' ? '🌧️' : '❄️') : '';
+  put('plate', `Año ${yearOf(s.day)} · Día ${yearDay(s.day)}`); put('wish', `<time>${now}</time>${air}<span class="${left ? '' : 'done'}" role="img" aria-label="${wishName}: ${left ? `faltan ${left}` : 'listo'}">${pic(wish)} ${left || '✓'}</span>`);
+  const about = `${dateText(s.day)}, ${now}, ${phaseOf(s.minute).name}. Abrir el calendario, el mapa y las metas`; if (last.about !== about) { // la carátula: manecilla, día de la semana y estación
+    last.about = about; $('clock').setAttribute('aria-label', about); $('hand').style.transform = `rotate(${Math.round(dialAngle(s.minute)) - 90}deg)`; $('today').style.left = `${7.4 + (dayOf(s.day) - 1) * 12.38}%`; $('wedge').setAttribute('transform', `rotate(${SEASONS.indexOf(seasonOf(s.day)) * 45} 480 634)`);
+  }
   put('needs', [s.player, ...s.twins].map(c => `<b>${c.name}</b>${bars(c)}`).join(''));
   put('inventory', ['wood', 'stone', 'fiber', 'water', 'seeds'].map(k => `<span role="img" aria-label="${ITEM_NAMES[k]} ${s.inventory[k]}">${item(k)} ${s.inventory[k]}</span>`).join('') + `<span role="img" aria-label="comida ${foodLeft(s)}">${pic('roast')} ${foodLeft(s)}</span>`);
   const [first, second] = targets(), [icon, name] = show(first);
@@ -121,6 +130,20 @@ function hud(force) {
   card();
   const p = s.player.needs;
   put('hint', s.player.fishing ? (biting(s.player) ? '¡Pica! Toca «¡Jala!»' : 'Espera a que pique…') : !isCritical(s.player) ? '' : p.thirst >= 90 ? 'Tienes mucha sed: caminas más lento. Bebe en el río.' : p.hunger >= 90 ? 'Tienes mucha hambre: caminas más lento. Come algo.' : 'Estás sin fuerzas: caminas más lento. Duerme un poco.');
+}
+
+// ---------- Botón junto al objeto ----------
+// Lo mismo que hace el botón grande, pero flotando sobre la cosa: así se ve qué vas a tocar.
+const RISE = { tree: 58, pickup: 30, care: 104, chat: 104, reel: 118, ashore: 60, spray: 60, trade: 96, bed: 74, cozy: 74, cook: 84, lead: 58, collect: 58, feed: 58, hunt: 58, water: 26, cast: 26, swim: 26 }; // qué tan arriba queda
+let mark = null, markAt = 0, field = [0, 0]; // field: el tamaño de la pantalla de juego
+function placeOf(t) {
+  const p = s.player, on = t.r || t.item || t.plot || t.animal || t.plan || t.bench || t.bed || t.fire || t.well || t.c; if (on) return on; if (t.kind === 'chat') return s.niji; if (t.kind === 'trade' || t.kind === 'port') return DOCK.head; if (t.kind === 'store') return storeOf(s, p, 'wood');
+  if (['water', 'cast', 'swim'].includes(t.kind)) { const w = nearestRiver(p.x, p.y), d = w.d || 1, k = Math.min(1, (Math.max(0, w.edge) + 0.9) / d); return { x: p.x + (w.x - p.x) * k, y: p.y + (w.y - p.y) * k }; } return ['tug', 'endplay', 'up', 'stand', 'putdown'].includes(t.kind) ? null : p; // esos ya están en el botón grande
+}
+function floatMark() { // cada cuadro sigue a su objeto; qué ofrece se revisa unas ocho veces por segundo
+  if (time > markAt) { markAt = time + 0.12; const t = s.settings.near && !s.scene && !s.duo && !s.play && !chosen ? targets()[0] : null; mark = t && placeOf(t) ? t : null; const el = $('mark'); el.hidden = !mark; if (mark) { const [icon, name] = show(mark); put('mark', `${pic(icon)}<b>${name}</b>`); el.classList.toggle('hot', mark.kind === 'reel' && biting(s.player)); } }
+  if (!mark) return; const o = placeOf(mark); if (!o) return; const q = view.screen(o.x, o.y), [W, H] = field, wide = W > H, x = Math.max(66, Math.min(W - 66, q.x)); let y = q.y - (RISE[mark.kind] ?? 46) * s.settings.zoom;
+  y = Math.max(wide ? 62 : 176, Math.min(H - (wide ? (x > W - 330 || x < 170 ? 190 : 46) : 196), y)); if (wide && x > W - 210) y = Math.max(y, 216); const at = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-50%)`; if (last.at !== at) $('mark').style.transform = last.at = at;
 }
 
 // ---------- Tarjeta de familia: atenderlas sin pausar el juego ----------
@@ -191,6 +214,7 @@ function arrive() { // tras la escena, pasa la noche y llega la niña
 // ---------- Botones y menús ----------
 const say = fn => () => { toast(fn()); hud(true); };
 $('action').onclick = say(() => act(targets()[0]));
+$('mark').onclick = say(() => act(mark && targets()[0])); // lo que haya en este momento
 $('action2').onclick = say(() => { const t = targets()[1]; return t ? act(t) : ''; });
 $('eat').onclick = say(() => eat(s, s.player));
 $('drink').onclick = say(() => drink(s, s.player));
@@ -256,20 +280,20 @@ let clockTab = 'days';
 function clockTabs(extra = []) { $('tabs').replaceChildren(...[['days', '📅 Calendario'], ['map', '🗺️ Mapa y metas']].map(([id, label]) => button({ label, on: id === clockTab, stay: true, fn: () => { clockTab = id; clockMenu(); } })), ...extra); }
 function clockMenu(year = yearOf(s.day)) { if (clockTab === 'days') yearView(year); else mapView(); }
 function yearView(year) { // el año entero de un vistazo: una franja por estación; al tocar un día se cuenta qué hay
-  const from = (year - 1) * YEAR, now = yearOf(s.day), when = d => (d === s.day ? 'Hoy' : d === s.day + 1 ? 'Mañana' : d > s.day ? `En ${d - s.day} días` : 'Ya pasó'), of = d => eventsOn(s, d);
-  const tell = d => { const all = of(d); $('mp').textContent = `${when(d)}, ${dateText(d)}: ${all.length ? all.map(e => `${e.name}. ${e.text}`).join(' ') : 'un día tranquilo.'}`; for (const b of $('mb').querySelectorAll('.day')) b.classList.toggle('on', +b.dataset.day === d); };
-  modal(`Año ${year} · ${year === now ? `día ${s.day}` : 'lo que viene'}`, '', [], true); $('mb').className = 'cal';
+  const from = year * YEAR, now = yearOf(s.day), when = d => (d === s.day ? 'Hoy' : d === s.day + 1 ? 'Mañana' : d > s.day ? `En ${d - s.day} días` : 'Ya pasó'), of = d => eventsOn(s, d), soonish = d => d === s.day || d === s.day + 1; // el clima se sabe con un día de anticipación
+  const tell = d => { const all = of(d); $('mp').textContent = `${when(d)}, ${dateText(d)}: ${all.length ? all.map(e => `${e.name}. ${e.text}`).join(' ') : 'un día tranquilo.'}${soonish(d) ? ` Clima: ${forecast(d)}` : ''}`; for (const b of $('mb').querySelectorAll('.day')) b.classList.toggle('on', +b.dataset.day === d); };
+  modal(`Año ${year} · ${year === now ? `día ${yearDay(s.day)}` : 'lo que viene'}`, '', [], true); $('mb').className = 'cal';
   $('mb').append(...SEASONS.map((z, i) => {
     const row = document.createElement('div'), head = document.createElement('div'); row.className = `season ${z.id}`; head.innerHTML = `<b>${z.emoji} ${z.name}</b><span>${(z.crops.length ? z.crops : ['veg']).map(pic).join('')}</span>`; row.append(head);
     for (let n = 1; n <= SEASON_DAYS; n++) {
       const d = from + i * SEASON_DAYS + n, marks = of(d).filter(e => e.id !== 'season'), b = button({ label: '', stay: true, fn: () => tell(d) }); b.className = `day${d === s.day ? ' today' : d < s.day ? ' past' : ''}${marks.length ? ' special' : ''}`; b.dataset.day = d;
-      b.innerHTML = `<small>${n}</small><i>${marks.slice(0, 2).map(e => pic(e.icon)).join('')}</i>`; b.setAttribute('aria-label', `${dateText(d)}${marks.length ? `: ${marks.map(e => e.name).join(', ')}` : ''}`); row.append(b);
+      b.innerHTML = `<small>${WEEK[n - 1]} ${n}</small>${soonish(d) && skyOf(d).kind !== 'sun' ? `<em>${skyIcon(d)}</em>` : ''}<i>${marks.slice(0, 2).map(e => pic(e.icon)).join('')}</i>`; b.setAttribute('aria-label', `${dateText(d)}${marks.length ? `: ${marks.map(e => e.name).join(', ')}` : ''}`); row.append(b);
     }
     return row;
   }));
   clockTabs([button({ label: year === now ? `Año ${now + 1} ›` : `‹ Año ${now}`, stay: true, fn: () => clockMenu(year === now ? now + 1 : now) })]);
   if (year !== now) { $('mp').textContent = 'Toca un día para ver qué hay.'; return; }
-  let next = s.day + 1; while (!of(next).some(e => e.id !== 'season')) next++; const today = of(s.day), soon = of(next).filter(e => e.id !== 'season').map(e => e.name).join(' y '); tell(s.day); if (!today.length) $('mp').textContent = `Hoy es un día tranquilo. ${when(next)}: ${soon}.`;
+  let next = s.day + 1; while (!of(next).some(e => e.id !== 'season')) next++; const today = of(s.day), soon = of(next).filter(e => e.id !== 'season').map(e => e.name).join(' y '); tell(s.day); if (!today.length) $('mp').textContent = `Hoy es un día tranquilo. ${when(next)}: ${soon}. Clima de hoy: ${forecast(s.day)}`;
 }
 function mapView() {
   modal('Mapa y metas', '', [], true); const c = document.createElement('canvas'), list = document.createElement('ul'); c.id = 'map'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Mapa del bosque');
@@ -288,7 +312,7 @@ function settings() {
     pick('fps', 30, '30 FPS (fresco)'), pick('fps', 60, '60 FPS (fluido)'),
     pick('quality', 1, 'Calidad baja'), pick('quality', 1.5, 'Calidad media'), pick('quality', 2, 'Calidad alta'),
     pick('visibleChildren', 3, 'Mostrar 3 hijas'), pick('visibleChildren', 5, 'Mostrar 5 hijas'), pick('visibleChildren', 7, 'Mostrar 7 hijas'),
-    pick('meter', !o.meter, o.meter ? 'Ocultar medidor' : 'Mostrar medidor'),
+    pick('near', !o.near, o.near ? '👆 Botón junto a las cosas: sí' : '👆 Botón junto a las cosas: no'), pick('meter', !o.meter, o.meter ? 'Ocultar medidor' : 'Mostrar medidor'),
     ...(document.fullscreenEnabled && !phone ? [{ label: document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa', fn: wholeScreen }] : []),
   ]);
 }
@@ -376,7 +400,8 @@ function loop(now) {
   const t0 = performance.now(), dt = Math.min(0.1, gap / 1000), still = paused(); sound.frame(dt, view.steps(s.player.id), still || builder.on);
   if (still) return;
   if (builder.on) { builder.late(); builder.step(dt); return; } // mientras construyes, el mundo espera
-  time += dt; tick(s, input(), dt); view.draw(s, dt, time, chosen);
+  if (seasonOf(s.day).id !== wearing) wear(seasonOf(s.day).id);
+  time += dt; tick(s, input(), dt); view.draw(s, dt, time, chosen); floatMark();
   if (s.scene?.step === 'fade') return arrive(); if (fallsAsleep(s)) return dream(); if (s.scene || sceneKey) cozyHud();
   if (s.news.length) { toast(s.news.slice(-3).join(' '), 3200); s.news.length = 0; hudAt = 0; }
   if (biting(s.player) !== bit) { bit = !bit; hudAt = 0; if (bit) { navigator.vibrate?.(80); sound.play('bite'); } }
@@ -397,11 +422,18 @@ addEventListener('pagehide', () => { s.lastSeen = Date.now(); persist(); });
 addEventListener('pageshow', start);
 addEventListener('resize', layout);
 
+// El paisaje de cada estación es una lámina aparte: solo se abre la que toca.
+let wearing = '';
+async function wear(id) {
+  wearing = id; const img = Object.assign(new Image(), { src: SEASON_URL[id] }); try { await img.decode(); } catch { if (!img.naturalWidth) return; }
+  const sheet = await createImageBitmap(img).catch(() => img); if (wearing === id) view.dress(id, sheet); if (builder?.on) builder.redraw();
+}
 async function boot() {
-  layout(); const art = [ATLAS_URL, CAST_URL, KIT_URL].map(src => Object.assign(new Image(), { src }));
+  wearing = seasonOf(s.day).id; $('dial').style.backgroundImage = `url(${CLOCK_FACE})`; Object.assign($('hand').style, { backgroundImage: `url(${CLOCK_HAND})`, width: CLOCK.hand[0] + '%', height: CLOCK.hand[1] + '%', left: CLOCK.hub[0] - CLOCK.hand[0] / 2 + '%', top: CLOCK.hub[1] - CLOCK.hand[1] * CLOCK.foot / 100 + '%', transformOrigin: `50% ${CLOCK.foot}%` });
+  layout(); const art = [ATLAS_URL, CAST_URL, KIT_URL, SEASON_URL[wearing]].map(src => Object.assign(new Image(), { src }));
   try { await Promise.all(art.map(i => i.decode())); } catch { if (art.some(i => !i.naturalWidth)) { $('hint').textContent = 'No se pudieron cargar las imágenes. Vuelve a abrir el juego.'; return; } }
   const sheets = await Promise.all(art.map(i => createImageBitmap(i))).catch(() => art); // ya descomprimidas: si no, el navegador repite ese trabajo a media partida y da tirones
-  view = createRenderer($('world'), ...sheets);
+  view = createRenderer($('world'), ...sheets.slice(0, 3)); view.dress(wearing, sheets[3]);
   builder = createBuilder({
     state: () => s, view, pic, time: () => time, stick: input, size: () => ({ width: $('game').offsetWidth, height: $('game').offsetHeight }),
     frame: () => { const g = $('game'), side = id => $(id).offsetWidth + 8; return g.offsetWidth > g.offsetHeight ? { left: side('bcats'), right: side('bitems'), top: 0, bottom: 0 } : { left: 0, right: 0, top: 60, bottom: g.offsetHeight - $('bdo').offsetTop }; }, // lo que tapan los botones
@@ -418,5 +450,5 @@ async function boot() {
 boot();
 // El botón Atrás del teléfono: cierra lo que esté abierto. false: no había nada que cerrar.
 function back() { if (dreaming || $('modal').classList.contains('fixed')) return true; if ($('modal').classList.contains('show')) { close(); return true; } if (builder?.on) { builder.close(); return true; } if (chosen) { chosen = null; hud(true); return true; } return false; }
-window.FTN = { back, layout, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), port: () => ({ dock: DOCK, long: raftRoute()?.long }), zoomTo, get builder() { return builder; }, sound, // para pruebas
+window.FTN = { back, layout, skyOf, seasonOf, get view() { return view; }, get state() { return s; }, set state(v) { s = v; }, tick: (i, dt) => tick(s, i, dt), normalize, serialize, near: () => nearbyTargets(s), port: () => ({ dock: DOCK, long: raftRoute()?.long }), zoomTo, get builder() { return builder; }, sound, // para pruebas
   screen: (x, y) => { const q = builder.on ? builder.screen(x, y) : view.screen(x, y); return turned ? { x: window.innerWidth - q.y, y: q.x } : q; }, get turned() { return turned; } };

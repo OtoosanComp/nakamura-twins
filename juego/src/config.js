@@ -1,6 +1,6 @@
 // Valores de equilibrio y rendimiento. Todo lo ajustable vive aquí.
 export const VERSION = 4;       // del guardado
-export const GAME = '0.15';     // del juego
+export const GAME = '0.16';     // del juego
 export let MAP = 96;             // tamaño del mapa en losetas. Cada partida tiene el suyo: lo cambia useWorld, en world.js
 export const CLEARING = 8;       // radio del claro inicial
 export let HOME = { x: 48, y: 48 }; // el claro donde empieza la familia
@@ -51,6 +51,9 @@ export const NEKO = {
 };
 
 export const AMOUNT = { tree: 3, log: 2, stone: 2, boulder: 5, berry: 3, grass: 3 };
+// Tamaño de cada cosa: lo que da al terminar. 1 = chica, 5 = enorme. Sale de su lugar en el mapa, así que siempre es el mismo.
+export const SIZES = { sapling: [1], dead: [2], tree: [2, 2, 2, 3, 3, 3, 4, 4, 5, 5], stone: [1, 1, 2, 2, 3], boulder: [4, 5] };
+export const LOG_PACE = [1, 0.85, 0.7, 0.55]; // qué tan rápido camina Otoosan con 0, 1, 2 y 3 troncos. A Tsuki y Yami no les pesan
 export const YIELD = { tree: 'wood', log: 'wood', stone: 'stone', boulder: 'stone', berry: 'berries', grass: 'fiber' };
 export const SOLID = { tree: 0.35, log: 0.45, stone: 0.42, boulder: 0.9, berry: 0.42, fire: 0.5, shelter: 1, bed: 0.95, cot: 0.45, well: 0.6, chest: 0.42, giant: 1.1, waterfall: 2,
   wall: 0.1, window: 0.1, fence: 0.1, table: 0.42, bench: 0.25, clothesline: 0.1, logpile: 0.45, plankpile: 0.45, torch: 0.12, lamp: 0.15, garden: 0.92, startree: 0.45 };
@@ -70,7 +73,7 @@ export const BUILDS = {
   bed: { name: 'Cama grande', cost: { wood: 6, fiber: 4 }, work: 5, size: [2, 2], floor: true, about: 'Para los adultos' },
   cot: { name: 'Camita', cost: { wood: 2, fiber: 2 }, work: 3, size: [1, 1], floor: true, about: 'Para una hija' },
   table: { name: 'Mesa', cost: { wood: 4 }, work: 2, size: [1, 2], about: 'Comer aquí las alegra' },
-  bench: { name: 'Banca', cost: { wood: 3 }, work: 2, size: [1, 2], about: 'Para sentarse' },
+  bench: { name: 'Banca', cost: { wood: 3 }, work: 2, size: [1, 2], about: 'Siéntate a descansar' },
   fire: { name: 'Fogata con olla', cost: { wood: 4, stone: 2 }, work: 2, size: [1, 1], out: true, about: 'Da luz y sirve para cocinar' },
   chest: { name: 'Almacén', cost: { wood: 4 }, work: 3, size: [1, 1], about: 'Aquí llevan todo' },
   well: { name: 'Pozo', cost: { stone: 8, wood: 2 }, work: 6, size: [1, 1], out: true, about: 'Agua en el campamento' },
@@ -202,6 +205,8 @@ export const TASKS = {
   follow: { name: 'Acompáñame', note: 'Va contigo hasta que le digas', who: 0, times: Infinity },
   rest: { name: 'Descansar', note: 'Recupera energía', who: 0, times: 1 },
 };
+// Clima de cada estación: qué tan seguido llueve o nieva.
+export const WEATHER = { spring: { kind: 'rain', odds: 0.34 }, summer: { kind: 'rain', odds: 0.2 }, autumn: { kind: 'rain', odds: 0.34 }, winter: { kind: 'snow', odds: 0.5 } };
 export const TASK_FUN = 14; // cuánto aburre cada encargo: por eso, después de varios, prefieren jugar un rato
 export const SEED_COST = 2, HARVEST = 6; // semillas por huerto y verduras que da en invierno
 export const SEASON_VEG = 4, SEASON_CROP = 3; // en las demás estaciones: verduras y, aparte, lo de la temporada

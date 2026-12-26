@@ -1,6 +1,6 @@
 """Arma los personajes a partir de sus hojas y genera src/cast.js (una sola imagen WebP + coordenadas).
 
-Uso: python3 juego/arte/personajes.py gemelas.png hijas.png otoosan.png gemelas_poses.png hijas_poses.png otoosan_herramientas.png bano.png mercader.png [vista_previa.png]
+Uso: python3 juego/arte/personajes.py gemelas.png hijas.png otoosan.png gemelas_poses.png hijas_poses.png otoosan_herramientas.png bano.png mercader.png gatas.png mercader_gata.png [vista_previa.png]
 Necesita Pillow, numpy y scipy. Las hojas de gemelas e hijas son de 4 columnas x 6 filas:
 frente, espalda y perfil de la lavanda, y lo mismo de la cobriza. Las demás se explican más abajo.
 
@@ -8,6 +8,7 @@ Cuadros por personaje: f = frente, b = espalda, s = perfil mirando a la derecha.
   f0 b0 s0 quieta · f1 f2 b1 b2 s1 s2 pasos · s3 paso intermedio de s2 · fz ojos cerrados
 c0-c3 cargando · g0 g1 agachada · t0 tz sentada · z0 dormida en el suelo
 Adultos: h0 h1 martillo · w0 w1 saludo. Otoosan: a0-a3 hacha · p0-p2 pico · k0-k2 azada · r0-r3 caña
+Tsuki y Yami: n0 sentada como gata · q0-q3 acurrucada. Niji: v0 v1 saluda con la pata
 Hijas: j0 j1 salto · d0 d1 beber · e0 e1 comer. Los nombres que terminan en W son los adultos en traje de baño.
 El cuerpo sale siempre del mismo cuadro y solo cambian las piernas: así la ropa y la cola no parpadean al caminar.
 """
@@ -171,6 +172,14 @@ pose = lambda row, col: sheet[rows4[row]:rows4[row + 1], cols4[col]:cols4[col + 
 f, b, s = [place(pose(0, c), False) for c in range(4)], [place(pose(1, c), False) for c in range(4)], [place(pose(2, c), True) for c in range(4)]
 cast['niji'] = dict(f0=f[1], f1=f[0], f2=f[2], b0=b[1], b1=b[0], b2=b[2], s0=s[1], s1=s[0], s2=s[2], s3=s[3], w0=place(pose(3, 0), False), w1=place(pose(3, 1), False), t0=place(pose(3, 2), False), t1=place(pose(3, 3), False))
 
+# Como gatas, 4x4 celdas: de cada hoja solo se usan las sentadas y las dormidas.
+def cats(path, k):
+    im = Image.open(path).convert('RGBA'); im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS); a = np.array(im).astype(np.float32); a[..., 3] = np.clip((a[..., 3] - 60) / 150, 0, 1) * 255; n = a.shape[0] / 4
+    return lambda row, col: a[round(row * n):round((row + 1) * n), round(col * n):round((col + 1) * n)].copy()
+pose = cats(sys.argv[9], .72)
+for name, r in [('tsuki', 0), ('yami', 2)]: cast[name].update(n0=place(pose(r, 3), False), **{f'q{i}': at(pose(r + 1, i), 190, max(np.nonzero(pose(r + 1, i)[..., 3] > 128)[0]) + 1) for i in range(4)})
+pose = cats(sys.argv[10], .9); cast['niji'].update(v0=place(pose(0, 3), False), v1=place(pose(0, 0), False))
+
 # Tamaño en pantalla de cada quien (píxeles de pantalla por píxel de la hoja) y cuánto más grande se guarda, para que se vea nítido con la cámara cercana.
 DENSITY = 2.6
 SCALE = {'tsuki': .25, 'yami': .25, 'otoosan': .276, 'lavender': .18, 'copper': .18, 'tsukiW': .25, 'yamiW': .25, 'otoosanW': .276, 'niji': .296}
@@ -194,9 +203,9 @@ for name, twin in same.items(): coords[name] = coords[twin]
 buf = io.BytesIO(); atlas.save(buf, 'WEBP', quality=90, alpha_quality=95, method=6)
 (pathlib.Path(__file__).parent.parent / 'src' / 'cast.js').write_text('// Generado por arte/personajes.py. No editar a mano.\n// personaje_cuadro: [x, y, ancho, alto, pies x, pies y]\n'
     f'export const CAST_DENSITY = {DENSITY};\nexport const CAST = {json.dumps(coords)};\nexport const CAST_URL = \'data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode()}\';\n')
-if len(sys.argv) > 9:
+if len(sys.argv) > 11:
     sheet_ = Image.new('RGBA', (max(map(len, cast.values())) * 230, len(cast) * 205), (110, 144, 62, 255))
     for j, who in enumerate(cast):
         for i, n in enumerate(cast[who]): sheet_.alpha_composite(Image.fromarray(cast[who][n].astype(np.uint8)).crop((AX - 230, 0, AX + 230, H)).resize((230, H // 2), Image.LANCZOS), (i * 230, j * 205))
-    sheet_.convert('RGB').save(sys.argv[9])
+    sheet_.convert('RGB').save(sys.argv[11])
 print(f'{len(pieces)} cuadros, {atlas.size}, {len(buf.getvalue()) // 1024} KB')

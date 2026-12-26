@@ -1,6 +1,6 @@
 // El campamento: momentos del día, pedidos de la familia, planos, troncos, almacén y tareas. Sin nada de pantalla.
-import { PHASES, BUILDS, SOLID, HOME, NEKO, NATURES, HELP_BOND, MOON_BOND, LOG_WOOD, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, YIELD, MAP } from './config.js';
-import { LANDMARKS, dockGap, dist, waterAt, nearestRiver, resourcesNear, alongX, isFree, freeSpot, unstamp, setAmount, digest, rebuilt, onTrail } from './world.js';
+import { PHASES, BUILDS, SOLID, HOME, NEKO, NATURES, HELP_BOND, MOON_BOND, LOG_WOOD, MAX_LOGS, CAMP_REACH, MAX_BUILDS, ITEM_NAMES, YIELD, MAP } from './config.js';
+import { LANDMARKS, dockGap, dist, waterAt, nearestRiver, resourcesNear, alongX, isFree, freeSpot, unstamp, setAmount, sizeOf, digest, rebuilt, onTrail } from './world.js';
 
 export const isChild = c => c.id.startsWith('child'); // una hija, niña o joven
 export const isSmall = c => isChild(c) && !c.grown;  // todavía niña
@@ -108,7 +108,7 @@ const isPlant = r => r.type === 'berry' || r.type === 'grass';
 export function fellAt(s, r) {
   if (r.amount < 0) return;
   if (r.type === 'tree') { if (r.amount) { setAmount(s, r, 0); fellTree(s, r); } return; }
-  s.inventory[YIELD[r.type]] += r.amount * (r.type === 'log' ? LOG_WOOD : 1); setAmount(s, r, isPlant(r) ? -1 : 0);
+  s.inventory[YIELD[r.type]] += YIELD[r.type] === 'stone' ? (r.amount > 0 ? sizeOf(r) : 0) : r.amount * (r.type === 'log' ? LOG_WOOD : 1); setAmount(s, r, isPlant(r) ? -1 : 0);
 }
 // Lo que se despeja al construir algo: lo que quede debajo o frente a una entrada, y los arbustos y la hierba de un cuadro alrededor, para que nada se encime.
 export function* inTheWay(s, b) {
@@ -198,9 +198,9 @@ export function supplyNear(s, first) {
 export const missingFor = (s, b) => needsLeft(b.plan).map(([k, n]) => `${n} ${ITEM_NAMES[k]}`).join(' + ');
 
 export function fellTree(s, tree) {
-  const n = { sapling: 1, dead: 2 }[tree.look] || 3, side = tree.x + tree.y > s.player.x + s.player.y ? 1 : -1;
+  const n = sizeOf(tree), side = tree.x + tree.y > s.player.x + s.player.y ? 1 : -1;
   for (let i = 0; i < n; i++) dropLog(s, tree.x + (i + 0.6) * 0.6, tree.y - (i + 0.6) * 0.6 + 0.2 * side);
-  s.falls.push({ x: tree.x, y: tree.y, look: tree.look, t: 0 }); cue(s, 'fall', tree);
+  s.falls.push({ x: tree.x, y: tree.y, look: tree.look, n, t: 0 }); cue(s, 'fall', tree);
   return n;
 }
 // Para guardar: lo que alguien lleva en brazos cuenta como guardado en el almacén.
@@ -226,17 +226,26 @@ export function haulAct(s, c) { // con las manos llenas: al plano que lo necesit
   return { kind: 'haul', ...storeOf(s, c, key), time: 0.4 };
 }
 export function jobFor(s, c) {
-  const child = isSmall(c), camp = campOf(s), reach = child ? 14 : 45, plans = plansOf(s), strong = strengthOf(c);
+  const child = isSmall(c), girl = isChild(c), camp = campOf(s), reach = child ? 14 : 45, plans = plansOf(s), strong = strengthOf(c);
   const ready = near(plans.filter(b => !needsLeft(b.plan).length), c);
   if (ready && !child) return { kind: 'build', target: ready, x: ready.x, y: ready.y, reach: girth(ready) + 0.8, time: 60 };
-  if (child) { const busy = s.children.find(o => o !== c && isSmall(o) && o.carry?.type === 'log' && !s.children.some(h => h.act?.follow === o) && dist(o, c) < 9); if (busy) return { kind: 'help', follow: busy, reach: 1.15, time: 60 }; }
+  if (girl) { const busy = shownFamily(s).find(o => o !== c && isChild(o) && lifting(o) && !mateOf(s, o) && dist(o, c) < 14); if (busy) return helpWith(busy); }
   const taken = new Set(workers(s).map(o => o.act?.item)), log = near(s.items.filter(o => !taken.has(o) && dist(o, camp) < reach), c);
-  if (log) return { kind: 'log', item: log, x: log.x, y: log.y, reach: 0.8, time: 0.6 };
+  if (log && canLift(s, c)) return { kind: 'log', item: log, x: log.x, y: log.y, reach: 0.8, time: 0.6 };
   for (const key of ['wood', 'stone', 'fiber', 'rope', 'starseed']) {
     const left = plans.reduce((n, b) => n + (b.plan.need[key] || 0), 0) - onTheWay(s, key), n = Math.min(left, s.inventory[key], 1 + strong * 2);
     if (n > 0) return { kind: 'take', key, n, toPlan: planFor(s, c, key), ...camp, time: 0.5 };
   }
   return null;
+}
+// Las hijas cargan los troncos entre dos: una lo toma cuando ya llegó la otra. Tsuki y Yami pueden solas, y hasta con tres.
+const lifting = c => c.act?.kind === 'log' || c.carry?.type === 'log';
+export const mateOf = (s, c) => s.children.find(h => h.act?.kind === 'help' && h.act.follow === c) || null;
+const helpWith = o => ({ kind: 'help', follow: o, reach: 1.15, time: 90 }), IDLE = ['play', 'observe', 'otoosan', 'rest', 'bench'];
+const freeSister = (s, c) => near(shownFamily(s).filter(o => isChild(o) && o !== c && !o.carry && !o.task && !(o.dry > 0) && willHelp(o) && o.needs.energy > 25 && (!o.act || IDLE.includes(o.act.kind)) && dist(o, c) < 16), c);
+export const canLift = (s, c) => !isChild(c) || !!mateOf(s, c) || !!freeSister(s, c);
+export function callSister(s, c) { // le pide ayuda a la hermana que tenga libre más cerca
+  if (!isChild(c) || c.act?.kind !== 'log' || mateOf(s, c)) return; const o = freeSister(s, c); if (o) { o.act = helpWith(c); o.route = null; }
 }
 // Termina un paso de una tarea y devuelve el siguiente, si lo hay.
 export function nextStep(s, c) {
@@ -245,7 +254,7 @@ export function nextStep(s, c) {
   if (a.kind === 'log') {
     const pick = o => { const i = s.items.indexOf(o); if (i < 0) return 0; s.items.splice(i, 1); return 1; };
     let n = pick(a.item); if (!n) return null;
-    if (strengthOf(c) >= 2) { const taken = new Set(workers(s).map(o => o.act?.item)), more = near(s.items.filter(o => !taken.has(o) && dist(o, c) < 2.5), c); if (more) n += pick(more); }
+    if (!isChild(c)) for (const taken = new Set(workers(s).filter(o => o !== c).map(o => o.act?.item)); n < MAX_LOGS;) { const more = near(s.items.filter(o => !taken.has(o) && dist(o, c) < 3), c); if (!more) break; n += pick(more); }
     c.carry = { type: 'log', n };
   } else if (a.kind === 'take') {
     const n = Math.min(a.n, s.inventory[a.key]); if (!n) return null;

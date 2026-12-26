@@ -6,6 +6,8 @@ import { SONGS } from './musica.js';
 import { LANDMARKS, digest, nearestRiver, waterAt, fordAt, onTrail, dist, tileKey, onDock } from './world.js';
 import { readyBuilds } from './camp.js';
 import { lightAt } from './render.js';
+import { seasonOf } from './calendar.js';
+import { weatherNow } from './weather.js';
 
 export const VOLUMES = [['apagado', 0], ['bajo', 0.3], ['medio', 0.6], ['alto', 1]];
 // Qué tan fuerte va cada sonido; las grabaciones están todas parejas.
@@ -19,7 +21,7 @@ const GROUND = { floor: 'stepWood', way_planks: 'stepWood', way_stone: 'stepSton
 export function groundSound(s, x, y) { // según lo que se pisa: lo construido, las piedras de un vado, el sendero, la orilla del agua o pasto
   const d = digest(s); d.steps ||= new Map(s.structures.filter(b => !b.plan && GROUND[b.type]).map(b => [tileKey(b.x, b.y), GROUND[b.type]]));
   const made = d.steps.get(tileKey(x, y)); if (made) return made; if (onDock(x, y)) return 'stepWood'; const { edge } = waterAt(x, y);
-  return edge < 0.2 ? (fordAt(x, y) ? 'stepStone' : 'stepSand') : onTrail(x, y) ? 'stepDirt' : edge < 0.55 ? 'stepSand' : 'stepGrass';
+  return edge < 0.2 ? (fordAt(x, y) ? 'stepStone' : 'stepSand') : onTrail(x, y) ? 'stepDirt' : edge < 0.55 || seasonOf(s.day).id === 'winter' ? 'stepSand' : 'stepGrass'; // la nieve cruje
 }
 export function underRoof(s, x, y) {
   const d = digest(s); d.roofed ||= new Set(s.structures.filter(b => !b.plan && b.type === 'roof').flatMap(b => [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([i, j]) => tileKey(b.x + i, b.y + j))));
@@ -27,9 +29,9 @@ export function underRoof(s, x, y) {
 }
 // Volumen de cada sonido continuo según la hora y dónde está Otoosan.
 export function ambience(s) {
-  const p = s.player, night = Math.min(1, (255 - lightAt(s.minute)[1]) / 151), fires = readyBuilds(s, 'fire'), fall = LANDMARKS.find(l => l.type === 'waterfall'), v = s.scene;
+  const p = s.player, night = Math.min(1, (255 - lightAt(s.minute)[1]) / 151), fires = readyBuilds(s, 'fire'), fall = LANDMARKS.find(l => l.type === 'waterfall'), v = s.scene, sky = weatherNow(s), wet = sky.kind === 'rain' ? sky.k : 0, quiet = (seasonOf(s.day).id === 'winter' ? 0.35 : 1) * (1 - wet * 0.75); // con lluvia o en invierno, pájaros y grillos callan
   return {
-    day: (1 - night) * 0.95, night: night * 0.8, purr: v && v.step !== 'come' ? 0.9 : 0,
+    day: (1 - night) * 0.95 * quiet, night: night * 0.8 * quiet, rain: wet * 0.8, purr: v && v.step !== 'come' ? 0.9 : 0,
     river: Math.max(near01(Math.max(0, nearestRiver(p.x, p.y).edge), 7) * 0.5, near01(dist(p, fall), 12) * 1.4),
     fire: fires.length ? near01(Math.min(...fires.map(b => dist(b, p))), 7) * 0.7 : 0,
   };
@@ -51,7 +53,13 @@ export function createSound(h) {
     const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 8; limit.attack.value = 0.003; limit.release.value = 0.2; limit.connect(ctx.destination); // si coinciden muchos sonidos, no truena
     fx = ctx.createGain(); fx.connect(limit); door = ctx.createBiquadFilter(); door.type = 'lowpass'; door.frequency.value = 18000; door.connect(limit); bed = ctx.createGain(); bed.gain.value = 0; bed.connect(door);
     mouth = ctx.createGain(); mouth.connect(limit); tune = ctx.createGain(); tune.gain.value = 0; tune.connect(limit); rest = ctx.currentTime + 2;
-    decodeAll();
+    buffers.rain = shower(); decodeAll();
+  }
+  function shower() { // la lluvia no es una grabación: es ruido suave con gotas sueltas, en vuelta de cuatro segundos
+    const rate = ctx.sampleRate, long = rate * 4, b = ctx.createBuffer(2, long, rate); for (const ch of [0, 1]) {
+      const out = b.getChannelData(ch); let soft = 0, last = 0; for (let i = 0; i < long; i++) { const n = Math.random() * 2 - 1; soft += (n - soft) * 0.35; out[i] = (soft - last * 0.6) * 0.16; last = soft; }
+      for (let d = 0; d < 260; d++) { const at = Math.floor(Math.random() * (long - 900)), f = (1400 + Math.random() * 2600) * 6.283 / rate, v = 0.02 + Math.random() * 0.06; for (let i = 0; i < 900; i++) out[at + i] += Math.sin(i * f) * v * Math.exp(-i / 130); }
+    } return b;
   }
   function decode(data) { const raw = atob(data), out = new Uint8Array(raw.length); for (let i = 0; i < out.length; i++) out[i] = raw.charCodeAt(i); return ctx.decodeAudioData(out.buffer); }
   async function decodeAll() { // de uno en uno: no estorba al juego
@@ -95,7 +103,7 @@ export function createSound(h) {
   function keep(name, v) { // lleva un sonido continuo a su volumen; en silencio se apaga del todo
     let l = loops[name]; const now = ctx.currentTime;
     if (!l) {
-      if (v < 0.01 || !buffers[name]) return; const { from, to } = LOOPS[name], src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buffers[name]; src.loop = true; src.loopStart = from; src.loopEnd = to; g.gain.value = 0;
+      if (v < 0.01 || !buffers[name]) return; const { from, to } = LOOPS[name] || { from: 0, to: 4 }, src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buffers[name]; src.loop = true; src.loopStart = from; src.loopEnd = to; g.gain.value = 0;
       src.connect(g); g.connect(name === 'purr' ? fx : bed); src.start(0, from + Math.random() * (to - from)); l = loops[name] = { src, g, v: 0, off: 0 };
     }
     if (Math.abs(v - l.v) > 0.01 || (v < 0.01 && l.v)) { l.v = v < 0.01 ? 0 : v; l.g.gain.setTargetAtTime(l.v, now, name === 'purr' ? 0.35 : 0.8); l.off = l.v ? 0 : now + 5; }
@@ -110,7 +118,7 @@ export function createSound(h) {
       call = 7 + Math.random() * 11; const some = s.animals.filter(a => SOUNDS[a.kind] && dist(a, p) < 9), a = some[Math.floor(Math.random() * some.length)]; if (a && lightAt(s.minute)[1] > 180) play(a.kind, a, 0.7);
     }
     if ((soon -= dt) > 0) return; soon = 0.25;
-    const now = ctx.currentTime, inside = underRoof(s, p.x, p.y), v = ambience(s); for (const name in LOOPS) keep(name, v[name]);
+    const now = ctx.currentTime, inside = underRoof(s, p.x, p.y), v = ambience(s); for (const name in v) keep(name, v[name]);
     fx.gain.setTargetAtTime(level('sfx'), now, 0.05); mouth.gain.setTargetAtTime(level('voz'), now, 0.05); music(now, s.minute); tune.gain.setTargetAtTime(level('mus') * 0.55 * (now < until ? 0.55 : s.scene ? 0.7 : 1), now, 0.25); // la música baja cuando alguien habla
     bed.gain.setTargetAtTime(level('amb') * (inside ? 0.6 : 1), now, 0.3); door.frequency.setTargetAtTime(inside ? 1400 : 18000, now, 0.2); // dentro de casa, el bosque se oye apagado
   }

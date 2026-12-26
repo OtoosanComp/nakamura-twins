@@ -4,7 +4,10 @@ import { cue, addBond, readyBuilds } from './camp.js';
 
 export const YEAR = SEASONS.length * SEASON_DAYS; // días de un año
 export const yearDay = day => (day - 1) % YEAR + 1;
-export const yearOf = day => Math.floor((day - 1) / YEAR) + 1;
+export const yearOf = day => Math.floor((day - 1) / YEAR); // el primero es el año 0
+export const WEEK = 'LMMJVSD'; // cada estación es una semana
+const DIAL = [[300, 0], [480, 35], [1020, 90], [1170, 118], [1270, 135], [1740, 180]]; // qué señala la manecilla del reloj a cada hora: amanecer, día, tarde y noche
+export function dialAngle(minute) { const m = minute < 300 ? minute + 1440 : minute, i = DIAL.findIndex(d => d[0] > m), [a, b] = [DIAL[i - 1], DIAL[i]]; return a[1] + (b[1] - a[1]) * (m - a[0]) / (b[0] - a[0]); }
 export const seasonOf = day => SEASONS[Math.floor((yearDay(day) - 1) / SEASON_DAYS)];
 export const dayOf = day => (day - 1) % SEASON_DAYS + 1; // qué día de su estación
 export const dateText = day => `${seasonOf(day).name} ${dayOf(day)}`;

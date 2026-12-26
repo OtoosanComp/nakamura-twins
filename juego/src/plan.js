@@ -69,7 +69,7 @@ export function createPlan(r) {
     for (const o of dead) if (layerOf(o.type) === 'ground' && !o.plan) part(cx, o, T, 'bad');
     // Lo que está de pie: árboles, piedras, animales y la familia, de atrás hacia adelante.
     const stand = [], gone = ghost?.trees || kill?.trees, put = (o, sp, f, alpha = 1, flip) => stand.push({ o, sp, f: f * T, alpha, flip });
-    for (const o of resourcesNear(s, look.x, look.y, Math.max(W, H) / T / 2 + 3)) { if (!seen(o)) continue; const name = r.lookOf(s, o); if (name) put(o, r.piece(name), o.type === 'tree' ? 0.0115 : 0.0145, gone?.has(o) ? 0.25 : 0.88); }
+    for (const o of resourcesNear(s, look.x, look.y, Math.max(W, H) / T / 2 + 3)) { if (!seen(o)) continue; const name = r.lookOf(s, o); if (name) put(o, r.piece(name, r.bulkOf(o)), o.type === 'tree' ? 0.0115 : 0.0145, gone?.has(o) ? 0.25 : 0.88); }
     for (const l of LANDMARKS) if (seen(l)) put(l, r.piece(l.type), 0.013);
     for (const l of s.items) if (seen(l)) put(l, r.kit('log'), 0.012);
     for (const l of s.animals) if (seen(l)) put(l, r.kit(l.kind + '1'), 0.0125);

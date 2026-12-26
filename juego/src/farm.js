@@ -1,7 +1,8 @@
 // Comida y granja: qué comer, huerto, cocina, pesca y animales. Sin nada de pantalla.
 import { FOOD, DISHES, ITEM_NAMES, ONE, SEASONS, SEASON_VEG, SEASON_CROP, HONEY_ODDS, SEED_COST, HARVEST, BITE, BEASTS, TRUST, MAX_FARM, MAP, SOLID, BODY } from './config.js';
-import { DOCK, onDock, dist, waterAt, nearestRiver, isFree, freeSpot, walk, follow, findRoute, setAmount } from './world.js';
+import { DOCK, onDock, dist, waterAt, nearestRiver, isFree, freeSpot, walk, follow, findRoute, setAmount, sizeOf } from './world.js';
 import { seasonOf, isFeast } from './calendar.js';
+import { raining, skyOf } from './weather.js';
 import { cue, add, addBond, near, isChild, isSmall, traits, natureOf, shownFamily, workers, campOf, readyBuilds, girth, fellTree } from './camp.js';
 
 // ---------- Comida ----------
@@ -49,7 +50,10 @@ export function tendPlot(s, b) {
   }
   return b.crop ? 'Ya está regado. Mañana habrá crecido.' : '';
 }
-export function growPlots(s) { for (const b of s.structures) if (b.crop) { if (b.crop.wet && b.crop.g < 2) b.crop.g++; b.crop.wet = false; } }
+export function soak(s) { // la lluvia riega lo sembrado; el techo no la deja pasar, pero un huerto nunca va bajo techo
+  const dry = s.structures.filter(b => b.crop && !b.plan && b.crop.g < 2 && !b.crop.wet); for (const b of dry) b.crop.wet = true; return dry.length;
+}
+export function growPlots(s) { if (skyOf(s.day - 1).kind === 'rain') soak(s); for (const b of s.structures) if (b.crop) { if (b.crop.wet && b.crop.g < 2) b.crop.g++; b.crop.wet = false; } }
 
 // Al tirar un árbol, a veces había un panal.
 export function honeycomb(s, rng) { if (rng() >= HONEY_ODDS) return false; s.inventory.honey++; return true; }
@@ -58,7 +62,7 @@ export function honeycomb(s, rng) { if (rng() >= HONEY_ODDS) return false; s.inv
 export function castLine(s, rng = Math.random) {
   const p = s.player, w = nearestRiver(p.x, p.y), d = Math.max(0.1, w.d), out = Math.min(d, Math.max(0, w.edge) + Math.min(1.1, w.w));
   const spot = onDock(p.x, p.y) && w.edge < -0.6 ? { x: p.x + (DOCK.dx ? 0 : 1.7), y: p.y + (DOCK.dx ? 1.7 : 0) } : { x: p.x + (w.x - p.x) / d * out, y: p.y + (w.y - p.y) / d * out }; // desde el muelle, hacia el frente
-  cue(s, 'cast', p); p.fishing = { t: 0, bite: 2 + rng() * 4, ...spot }; p.face = { x: spot.x - p.x, y: spot.y - p.y };
+  cue(s, 'cast', p); p.fishing = { t: 0, bite: (2 + rng() * 4) * (raining(s) ? 0.55 : 1), ...spot }; p.face = { x: spot.x - p.x, y: spot.y - p.y };
   return 'Lanzaste el anzuelo. Toca en cuanto pique.';
 }
 export const biting = p => !!p.fishing && p.fishing.t >= p.fishing.bite;
@@ -215,7 +219,7 @@ export function endChore(s, c, a, rng) {
   else if (a.kind === 'collect') { if (a.animal.ready && s.animals.includes(a.animal)) { const [type, n] = collect(s, a.animal); c.carry = { type, n }; } }
   else if (a.kind === 'hunt') { if (s.animals.includes(a.animal)) c.carry = { type: 'meat', n: strike(s, a.animal, 9) }; }
   else if (a.kind === 'chop') { if (a.r.amount > 0) { setAmount(s, a.r, 0); fellTree(s, a.r); add(c, 'energy', -2); if (honeycomb(s, rng)) s.news.push(`🍯 ${c.name} encontró un panal en el árbol. +1 miel.`); } }
-  else if (a.kind === 'mine') { const n = Math.min(2, a.r.amount); if (n > 0) { setAmount(s, a.r, a.r.amount - n); c.carry = { type: 'stone', n: n * traits(c).strength + 1 }; add(c, 'energy', -2); } }
+  else if (a.kind === 'mine') { if (a.r.amount > 0) { setAmount(s, a.r, 0); c.carry = { type: 'stone', n: sizeOf(a.r) }; add(c, 'energy', -2); } }
 }
 export const CHORES = ['harvest', 'wet', 'sow', 'cook', 'pick', 'fetch', 'fish', 'collect', 'hunt', 'chop', 'mine'];
 

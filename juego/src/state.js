@@ -8,7 +8,7 @@ import { YEAR } from './calendar.js';
 
 export const KEY = 'ftn_save', PAST = 'ftn_save_past', BACKUP = 'ftn_save_bak', BROKEN = 'ftn_save_broken', OLD_KEY = 'ftn_v02';
 
-export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false, view: 'wide', zoom: 1, sfx: 3, amb: 2, mus: 2, voz: 3, talk: true });
+export const defaultSettings = () => ({ fps: 30, quality: 1.5, visibleChildren: 7, meter: false, view: 'wide', zoom: 1, sfx: 3, amb: 2, mus: 2, voz: 3, talk: true, near: true });
 
 // world: la semilla y el tamaño del terreno. Al crear una partida, ese terreno pasa a ser el que está en uso.
 export const newState = (now = Date.now(), world = CLASSIC) => ({
@@ -16,7 +16,7 @@ export const newState = (now = Date.now(), world = CLASSIC) => ({
   player: { id: 'otoosan', name: 'Otoosan', ...HOME, needs: { hunger: 12, thirst: 15, energy: 90 } },
   inventory: { wood: 0, stone: 0, fiber: 0, berries: 2, water: 0, fish: 0, rope: 0, rod: 0, seeds: 4, veg: 0, egg: 0, milk: 0, wool: 0, scarf: 0, meat: 0, grill: 0, roast: 0, soup: 0, omelet: 0, pie: 0, stew: 0, bell: 0, ribbon: 0, toyfish: 0,
     carrot: 0, potato: 0, tomato: 0, corn: 0, pumpkin: 0, wheat: 0, mushroom: 0, honey: 0, skewer: 0, fishsoup: 0, salad: 0, bread: 0, squash: 0, yogurt: 0, tea: 0, jam: 0, cheese: 0, honeymilk: 0, yarn: 0, bouquet: 0, starseed: 0, necklace: 0 },
-  known: [], trader: { next: TRADER.first, offers: null, met: false, visits: 0 }, niji: null, diary: { told: 0, lit: 0 }, // recetas aprendidas; la mercader: qué día llega, qué trae y si ya platicaron; ella, solo del momento; y lo ya anunciado
+  known: [], trader: { next: TRADER.first, offers: null, met: false, visits: 0 }, niji: null, diary: { told: 0, lit: 0, sky: 0 }, // recetas aprendidas; la mercader: qué día llega, qué trae y si ya platicaron; ella, solo del momento; y lo ya anunciado
   structures: [], items: [], animals: [], order: null, children: [], familyEventLog: [], goals: [], done: {},
   news: [], falls: [], puffs: [], fx: [], cues: [], play: null, scene: null, duo: null, doors: new Map(), voice: { t: 0, busy: 0, quiet: 0, wait: 8, said: {} }, // avisos, árboles cayendo, corazones, sonidos, juego y mimos: solo del momento, no se guardan
   twins: [
@@ -107,13 +107,13 @@ export function normalize(raw, now = Date.now()) {
     const over = s.structures.filter(b => layerOf(b.type) !== 'ground' && dockGap(b.x, b.y) < girth(b) + 0.7);
     if (over.length) { s.structures = s.structures.filter(b => !over.includes(b)); for (const b of over) refund(s.inventory, b); s.news.push(`⚓ En el lago hay un puerto nuevo. Quitamos ${over.length === 1 ? 'una construcción que estorbaba' : `${over.length} construcciones que estorbaban`} y sus materiales están en tu mochila.`); }
   }
-  if (isObj(raw.diary)) for (const k of ['told', 'lit']) s.diary[k] = Math.floor(num(raw.diary[k], 0, 0, s.day));
+  if (isObj(raw.diary)) for (const k of ['told', 'lit', 'sky']) s.diary[k] = Math.floor(num(raw.diary[k], 0, 0, s.day));
   const o = isObj(raw.settings) ? raw.settings : {}, set = s.settings;
   if ([30, 60].includes(o.fps)) set.fps = o.fps;
   if ([1, 1.5, 2].includes(o.quality)) set.quality = o.quality;
   if ([3, 5, 7].includes(o.visibleChildren)) set.visibleChildren = o.visibleChildren;
   for (const k of ['sfx', 'amb', 'mus', 'voz']) if ([0, 1, 2, 3].includes(o[k])) set[k] = o[k];
-  set.meter = o.meter === true; set.talk = o.talk !== false; set.view = o.view === 'tall' ? 'tall' : 'wide'; set.zoom = num(o.zoom, 1, 0.8, 2);
+  set.meter = o.meter === true; set.talk = o.talk !== false; set.near = o.near !== false; set.view = o.view === 'tall' ? 'tall' : 'wide'; set.zoom = num(o.zoom, 1, 0.8, 2);
   // Una partida anterior pudo guardarse donde ahora hay un árbol o agua.
   for (const c of [s.player, ...s.twins, ...s.children]) if (!isFree(s, c.x, c.y)) Object.assign(c, freeSpot(s, c.x, c.y) || HOME);
   if (shift) for (const c of [s.player, ...s.twins, ...s.children]) if (!findRoute(s, HOME, c, 0.5)) Object.assign(c, HOME);

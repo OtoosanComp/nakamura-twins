@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { newState, normalize, serialize } from '../src/state.js';
 import { tick, familyEvent } from '../src/sim.js';
+import { skyOf } from '../src/weather.js';
 import { ambience, groundSound, underRoof, songAt, MEOW, VOLUMES } from '../src/sound.js';
 import { SOUNDS, LOOPS } from '../src/sonidos.js';
 import { VOICES } from '../src/voces.js';
@@ -23,7 +24,7 @@ test('cada aviso del juego tiene su sonido y ninguno sobra', () => {
 
 test('el ambiente sigue la hora, el agua, el fuego y la escena', () => {
   const s = newState(), at = (x, y, minute) => { Object.assign(s.player, { x, y }); s.minute = minute; return ambience(s); };
-  assert.deepEqual(Object.keys(ambience(s)).sort(), Object.keys(LOOPS).sort());
+  assert.deepEqual(Object.keys(ambience(s)).sort(), [...Object.keys(LOOPS), 'rain'].sort()); { const e = newState(), d = [...Array(60)].map((_, i) => i + 2).find(d => skyOf(d).kind === 'rain'), w = skyOf(d); e.day = d; e.minute = w.from + 60; const wet = ambience(e); e.minute = w.from - 5; const dry = ambience(e); assert.ok(wet.rain > 0.5 && dry.rain === 0 && wet.day < dry.day, 'con lluvia callan los pájaros'); }
   const day = at(48, 48, 720), night = at(48, 48, 1380), dusk = at(48, 48, 1160); assert.ok(day.day > 0.9 && day.night === 0 && night.night > 0.7 && night.day === 0 && dusk.day > 0 && dusk.night > 0); assert.equal(day.river, 0); assert.equal(day.fire, 0); assert.equal(day.purr, 0);
   assert.ok(at(35.4, 48, 720).river > 0.3); assert.ok(at(22, 20.8, 720).river > at(35.4, 48, 720).river, 'la cascada suena más que la orilla'); assert.ok(at(39, 48, 720).river < 0.3 && at(39, 48, 720).river > 0);
   s.structures.push({ type: 'fire', x: 49, y: 48 }); s.structures = [...s.structures]; assert.ok(at(48, 48, 720).fire > at(45, 48, 720).fire && at(45, 48, 720).fire > 0); assert.equal(at(60, 48, 720).fire, 0);

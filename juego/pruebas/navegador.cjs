@@ -28,13 +28,13 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
   const see = (p, x, y) => S(p, ([x, y]) => { Object.assign(FTN.builder.look(), { x, y }); FTN.builder.redraw(); }, [x, y]); // lleva la vista a un punto, como con el joystick
   const done = async p => { await p.tap('#bdone'); await p.waitForFunction(() => !FTN.builder.on); };
   const count = (p, type) => S(p, type => FTN.state.structures.filter(b => b.type === type).length, type);
-  const overlap = (p, names = ['needs', 'clock', 'inventory', 'joy', 'action', 'action2', 'eat', 'drink', 'craft', 'family', 'bag', 'zoom', 'sleep', 'settings', 'card', 'hint']) => p.evaluate(names => {
+  const overlap = (p, names = ['needs', 'clock', 'wish', 'inventory', 'joy', 'action', 'action2', 'eat', 'drink', 'craft', 'family', 'bag', 'zoom', 'sleep', 'settings', 'card', 'hint']) => p.evaluate(names => {
     const ids = names.filter(i => document.getElementById(i).offsetWidth), r = ids.map(i => document.getElementById(i).getBoundingClientRect()), bad = [];
     r.forEach((a, i) => { if (a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight) bad.push(ids[i] + ' fuera');
       r.slice(i + 1).forEach((b, j) => { if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) bad.push(ids[i] + '/' + ids[i + 1 + j]); }); });
     return bad;
   }, names);
-  const cut = p => p.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetWidth && (b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1)).map(b => b.textContent.trim())); // letreros que no caben en su botón
+  const cut = p => p.evaluate(() => [...document.querySelectorAll('button')].filter(b => b.offsetWidth && b.id !== 'mark' && (b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1)).map(b => b.textContent.trim())); // letreros que no caben en su botón
   const tests = {
     async 'el bosque se ve en todos los rincones del mapa'(open) {
       const p = await open();
@@ -152,10 +152,10 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
     async 'calendario: el año completo cabe, cada día cuenta qué hay, y se puede ver el siguiente'(open) {
       const { defaultBrowserType, ...base } = phone, save = JSON.stringify({ version: 4, day: 4, minute: 600, settings: { view: 'wide' }, trader: { next: 5, visits: 0 }, children: [{ name: 'Hana', hair: 'copper', x: 49, y: 50, born: 2, nature: 'playful' }] });
       await Promise.all([[852, 393], [740, 360], [393, 852, 'tall']].map(async ([w, h, view]) => {
-        const p = await open({ ...base, viewport: { width: w, height: h } }, save.replace('"wide"', `"${view || 'wide'}"`)), name = `${w}x${h}`, day = d => p.locator(`#mb .day[data-day="${d}"]`); assert.match(await p.textContent('#clock'), /Primavera 4/); await p.waitForFunction(() => /Festival de las flores/.test(document.getElementById('toast').textContent));
+        const p = await open({ ...base, viewport: { width: w, height: h } }, save.replace('"wide"', `"${view || 'wide'}"`)), name = `${w}x${h}`, day = d => p.locator(`#mb .day[data-day="${d}"]`); assert.match(await p.getAttribute('#clock', 'aria-label'), /Primavera 4/); assert.equal(await p.textContent('#plate'), 'Año 0 · Día 4'); await p.waitForFunction(() => /Festival de las flores/.test(document.getElementById('toast').textContent));
         await p.tap('#clock'); assert.equal(await p.locator('#mb .day').count(), 28); assert.equal(await p.locator('#mb .season').count(), 4); assert.equal(await p.locator('#mb .today').count(), 1); assert.match(await p.textContent('#mp'), /Hoy, Primavera 4: Festival de las flores/); assert.deepEqual(await cut(p), [], name + ': calendario'); await shot(p, 'calendario_' + name);
         await day(5).tap(); assert.match(await p.textContent('#mp'), /Mañana, Primavera 5: Llega Niji/); await day(17).tap(); assert.match(await p.textContent('#mp'), /Tsuki y Yami/); await day(3).tap(); assert.match(await p.textContent('#mp'), /Ya pasó/);
-        await p.locator('#tabs button', { hasText: 'Año 2' }).tap(); await day(30).tap(); assert.match(await p.textContent('#mp'), /Cumpleaños de Hana/); assert.equal(await p.locator('#mb .today').count(), 0); await p.locator('#tabs button', { hasText: 'Año 1' }).tap(); assert.equal(await p.locator('#mb .today').count(), 1); await p.tap('#tabs >> text=Mapa y metas'); assert.ok(await p.isVisible('#map')); assert.deepEqual(await cut(p), [], name + ': mapa'); await p.tap('#close'); assert.deepEqual(p.errors, []);
+        await p.locator('#tabs button', { hasText: 'Año 1' }).tap(); await day(30).tap(); assert.match(await p.textContent('#mp'), /Cumpleaños de Hana/); assert.equal(await p.locator('#mb .today').count(), 0); await p.locator('#tabs button', { hasText: 'Año 0' }).tap(); assert.equal(await p.locator('#mb .today').count(), 1); await p.tap('#tabs >> text=Mapa y metas'); assert.ok(await p.isVisible('#map')); assert.deepEqual(await cut(p), [], name + ': mapa'); await p.tap('#close'); assert.deepEqual(p.errors, []);
       }));
     },
     async 'cepillar, pedir encargos y regalar'(open) {
@@ -201,7 +201,7 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
     },
     async 'sonido: empieza con el primer toque, suena lo que pasa y se calla al salir o al apagarlo'(open) {
       const p = await open(), state = () => S(p, () => FTN.sound.context?.state), heard = () => S(p, () => FTN.heard.splice(0).filter(n => !n.startsWith('song:'))); await clear(p); await S(p, () => { FTN.heard = []; }); assert.equal(await state(), undefined, 'antes de tocar no hace nada');
-      await p.tap('#zoom'); await p.waitForFunction(() => FTN.sound.context?.state === 'running' && FTN.sound.ready === 43); // 38 efectos y 5 sonidos continuos: todos se pudieron abrir
+      await p.tap('#zoom'); await p.waitForFunction(() => FTN.sound.context?.state === 'running' && FTN.sound.ready === 44); // 38 efectos, 5 sonidos continuos y la lluvia: todos se pudieron abrir
       await S(p, () => { const x = FTN.sound.context, a = x.createAnalyser(); a.fftSize = 32768; FTN.sound.output.fx.connect(a); FTN.sound.output.bed.connect(a); FTN.loud = () => { const d = new Float32Array(a.fftSize); a.getFloatTimeDomainData(d); return Math.sqrt(d.reduce((t, v) => t + v * v, 0) / d.length); }; });
       await p.waitForFunction(() => FTN.sound.loops.day > 0.5 && FTN.loud() > 0.0005); await S(p, () => { const s = FTN.state; s.resources = [...s.resources, { id: 'p', type: 'tree', look: 'oak1', x: s.player.x + 1, y: s.player.y, amount: 1, max: 1 }]; }); await p.waitForTimeout(500); await heard();
       await p.tap('#action'); await p.waitForTimeout(250); const tree = await heard(); assert.ok(tree.includes('chop') && tree.includes('fall') && !tree.includes('tap'), `talar: ${tree}`); await p.keyboard.down('d'); await p.waitForTimeout(900); await p.keyboard.up('d'); const steps = (await heard()).filter(n => n === 'stepGrass').length; assert.ok(steps >= 2 && steps <= 5, `pasos: ${steps}`);
@@ -253,6 +253,29 @@ const wide = { ...phone, viewport: { width: 852, height: 393 } };
     async 'si a una hija le quitan el tronco que cargaba con su hermana, el dibujo no se detiene'(open) {
       const p = await open(); await S(p, () => { const s = FTN.state; for (let i = 0; i < 2; i++) s.children.push({ ...structuredClone(s.twins[0]), id: 'child_' + (i + 1), name: 'N' + i, nature: 'playful', born: 1, x: s.player.x + 1 + i, y: s.player.y + 1, act: null, route: null, carry: null }); const [a, b] = s.children; Object.defineProperty(a, 'helper', { get: () => b, set() {}, enumerable: false }); });
       await p.waitForTimeout(700); assert.deepEqual(p.errors, []);
+    },
+    async 'botón junto al objeto: aparece encima, sirve, sigue a la cámara y se puede apagar'(open) {
+      for (const opts of [wide, phone]) {
+        const p = await open(opts); await clear(p); await S(p, () => { const s = FTN.state, a = s.player; s.structures.push({ type: 'well', x: a.x + 1.4, y: a.y }); s.twins.forEach(c => { c.x = 56; c.y = 56; }); }); await p.waitForFunction(() => /Agua/.test(document.getElementById('mark').textContent) && !document.getElementById('mark').hidden);
+        const far = () => S(p, () => { const w = FTN.state.structures.at(-1), q = FTN.screen(w.x, w.y), m = document.getElementById('mark').getBoundingClientRect(); return Math.hypot(m.left + m.width / 2 - q.x, m.top + m.height / 2 - q.y); }); assert.ok(await far() < 70, 'queda sobre el pozo'); await shot(p, 'boton' + opts.viewport.width);
+        const water = await S(p, () => FTN.state.inventory.water); await p.tap('#mark'); assert.equal(await S(p, () => FTN.state.inventory.water), water + 1); await S(p, () => { FTN.state.player.x -= 0.4; }); await p.waitForTimeout(500); assert.ok(await far() < 80, 'lo sigue');
+        await p.tap('#settings'); await p.locator('#dialog button', { hasText: 'Botón junto a las cosas: sí' }).tap(); await p.waitForTimeout(80); if (await p.isVisible('#close')) await p.tap('#close'); await p.waitForTimeout(250); assert.ok(await p.isHidden('#mark')); assert.equal(await S(p, () => FTN.state.settings.near), false);
+        await S(p, () => { FTN.state.settings.near = true; FTN.state.player.x -= 5; }); await p.waitForTimeout(350); const where = await p.locator('#mark').isVisible() ? await p.textContent('#mark') : ''; assert.ok(!/Agua/.test(where), 'lejos del pozo ya no lo ofrece'); assert.deepEqual(p.errors, []);
+      }
+    },
+    async 'banca: te sientas con el botón y te levantas al mover el joystick'(open) {
+      const p = await open(wide); await clear(p); await S(p, () => { const s = FTN.state, a = s.player; s.minute = 600; s.structures.push({ type: 'bench', x: a.x - 1, y: a.y }); s.twins.forEach((c, i) => Object.assign(c, { x: a.x + 1 + i, y: a.y + 2, act: null, route: null, bond: 80 })); }); await p.waitForFunction(() => /Sentarse/.test(document.getElementById('action').textContent)); await p.tap('#action'); assert.ok(await S(p, () => !!FTN.state.player.seat));
+      await p.waitForFunction(() => { const s = FTN.state; for (const c of s.twins) c.needs.thirst = c.needs.hunger = 0; return s.twins.some(c => c.act?.kind === 'bench' && c.act.there); }, null, { timeout: 15000 }); await p.waitForTimeout(300); await shot(p, 'banca'); assert.match(await p.textContent('#action'), /Levantarse/);
+      await p.keyboard.down('s'); await p.waitForTimeout(300); await p.keyboard.up('s'); assert.equal(await S(p, () => FTN.state.player.seat), null); assert.deepEqual(p.errors, []);
+    },
+    async 'estaciones y clima: el paisaje cambia, llueve, nieva y el reloj lo marca'(open) {
+      const p = await open(wide), look = () => S(p, () => { const c = document.getElementById('world'), g = c.getContext('2d').getImageData(c.width * 0.3, c.height * 0.3, c.width * 0.4, c.height * 0.3).data, n = [0, 0, 0]; for (let i = 0; i < g.length; i += 4) for (let k = 0; k < 3; k++) n[k] += g[i + k]; return n.map(v => Math.round(v / (g.length / 4))); });
+      const go = async (day, minute, id) => { await S(p, ([d, m]) => { const s = FTN.state; s.day = d; s.minute = m; s.diary.told = d; }, [day, minute]); await p.waitForFunction(id => FTN.view.season === id, id); await p.waitForTimeout(900); }, dial = () => S(p, () => [document.getElementById('plate').textContent, document.getElementById('hand').style.transform, document.getElementById('wedge').getAttribute('transform'), document.getElementById('today').style.left, document.getElementById('wish').textContent]);
+      const seen = {}; for (const [day, id] of [[3, 'spring'], [11, 'summer'], [18, 'autumn'], [23, 'winter']]) { await go(day, 600, id); seen[id] = await look(); const [plate, , wedge] = await dial(); assert.equal(plate, `Año 0 · Día ${day}`); assert.match(wedge, new RegExp(`rotate\\(${Math.floor((day - 1) / 7) * 45} `)); await shot(p, 'estacion_' + id); }
+      assert.ok(seen.winter[2] > seen.winter[0] && seen.winter[0] > 130, 'invierno blanco: ' + seen.winter); assert.ok(seen.autumn[0] > seen.autumn[1], 'otoño dorado: ' + seen.autumn); assert.ok(seen.spring[1] > seen.spring[2], 'primavera: ' + seen.spring);
+      const wet = await S(p, () => { for (let d = 2; d < 200; d++) { const w = FTN.skyOf(d); if (w.kind === 'rain') return [d, w.from + 60]; } }), cold = await S(p, () => { for (let d = 2; d < 200; d++) { const w = FTN.skyOf(d); if (w.kind === 'snow') return [d, w.from + 60]; } });
+      await go(...wet, await S(p, d => FTN.seasonOf(d).id, wet[0])); assert.match((await dial())[4], /🌧️/); await shot(p, 'lluvia'); await p.tap('#clock'); assert.match(await p.textContent('#mp'), /Llueve de/); await p.tap('#close'); await go(...cold, 'winter'); assert.match((await dial())[4], /❄️/); await shot(p, 'nieve');
+      await go(24, 1290, 'winter'); const night = (await dial())[1]; await go(24, 420, 'winter'); assert.notEqual((await dial())[1], night); assert.deepEqual(p.errors, []);
     },
     async 'sin sonido en el navegador, el juego sigue igual'(open) {
       const { defaultBrowserType, ...base } = phone, c = await browser.newContext(base), err = []; for (const how of ['delete window.AudioContext; delete window.webkitAudioContext;', 'AudioContext.prototype.decodeAudioData = () => Promise.reject(new Error("no"));']) {

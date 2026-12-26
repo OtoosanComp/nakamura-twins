@@ -10,6 +10,8 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
   - `src/atlas.js`: bosque, con `arte/recortar.py`.
   - `src/cast.js`: gemelas, hijas, Otoosan y Niji, con `arte/personajes.py`.
   - `src/kit.js`: construcciones, objetos, animales, caminos, muelle y balsa, con `arte/piezas.py` (después de `recortar.py`: el árbol de estrellas sale de un roble del bosque).
+  - `src/seasons.js`: el paisaje de cada estación, con `arte/estaciones.py`. Una lámina por estación; una pieza con el mismo nombre que otra del bosque o de las construcciones la sustituye mientras dura. Solo se abre la de la estación en curso (`wear` en `main.js`, `dress` en `render.js`).
+  - `src/clockart.js`: carátula y manecilla del reloj, con `arte/reloj.py`.
 - Sonidos: `src/sonidos.js`, con `arte/sonidos.py`. Las tomas se generaron en ElevenLabs y no están en el repositorio. Ahí mismo se cambia qué toma se usa (`FX` y `LOOPS`); el volumen de cada una está en `LEVEL`, en `sound.js`.
 - Voces y música: `src/voces.js` y `src/musica.js`, con `arte/voces.py`. También son tomas de ElevenLabs que no están en el repositorio. Los textos y el momento de cada línea están en `talk.js` (`PHRASES`, `SOUNDS_LIKE`, `SAY`).
 - `android/`: la app. `Juego.java` abre el mismo `index.html` a pantalla completa y sin permiso de Internet; `armar.sh` arma el APK sin Gradle. La clave de firma **nunca** va en el repositorio: hay que guardarla aparte y usar siempre la misma, o el teléfono pedirá desinstalar (y se pierde la partida).
@@ -19,7 +21,7 @@ Juego privado para Android: HTML + JavaScript + Canvas 2D, sin librerías ni con
 node juego/construir.mjs                              # genera index.html
 node --test juego/pruebas/*.test.js                   # reglas: unos 10 segundos
 node juego/pruebas/navegador.cjs [capturas] [nombre]  # pantalla: necesita Playwright
-ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.15 15   # el APK, después de construir.mjs
+ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.16 16   # el APK, después de construir.mjs
 ```
 
 ## Decisiones aprobadas
@@ -60,7 +62,15 @@ ANDROID_HOME=… CLAVE=… CLAVE_PASE=… juego/android/armar.sh salida.apk 0.15
 - Cultivos por estación (`SEASONS`): el huerto da verduras y lo de la temporada. En invierno solo verduras.
 - Recetas: las `secret` las enseña Niji y se aprenden una vez; las `own` solo las cocina el jugador, para que la familia no gaste lo especial.
 - Regalos (`GIFTS`): bufanda, cascabel, listón, pez de juguete, bola de estambre y ramo, para cualquiera de la familia.
-- Para después, ya acordado: clima (lluvia, nieve y paisaje de cada estación) y mina de piedra. Las estaciones de ahora solo cambian cultivos y fiestas. No convencieron: las flores y sentarse junto a la fogata.
+- Estaciones a la vista: cambian árboles, arbustos, flores, suelo, senderos y objetos del campamento. Los colores del suelo están en `LAND`, en `render.js`.
+- Clima (`weather.js`, `WEATHER`): sale de una cuenta con el terreno y el día, así que no se guarda nada. Llueve en primavera, verano y otoño, y nieva en invierno; las fiestas y el primer día son despejados. La lluvia moja los senderos, riega el huerto y ayuda a pescar. Nunca castiga. El calendario dice el clima de hoy y de mañana. El sonido de la lluvia se fabrica en `sound.js`, sin grabación.
+- Tamaños (`SIZES`, `sizeOf`): árboles y piedras dan de 1 a 5 según lo grandes que se ven. El tamaño sale de su posición: no se guarda.
+- Troncos: dos hijas por cada uno, siempre; una sola no lo levanta. Tsuki y Yami llevan hasta tres sin cansarse. Otoosan también carga tres, pero cada uno lo hace más lento (`LOG_PACE`).
+- Banca (`bench.js`): dos lugares. Otoosan descansa, alguien de la familia se sienta a su lado y sube el cariño. También se sientan solas.
+- Reloj: la manecilla marca el momento del día, y la carátula, la estación y el día de la semana. El primer año es el 0. Al tocarlo se abre el calendario.
+- Botón junto al objeto (`floatMark` en `main.js`): hace lo mismo que el botón grande. Se apaga en Ajustes.
+- De las hojas de poses de gato solo se usan las tranquilas: sentadas, hechas bolita y el saludo de Niji. Las sugerentes y la hoja en traje de baño no se usan.
+- Para después, por aprobar: la mina, con una mazmorra de diez niveles (hoja recibida y guardada), enemigos y armas. No convencieron: las flores y sentarse junto a la fogata.
 - Comida (`FOOD`): cada cosa llena distinto. Bayas 10, verduras 18, leche 30, sopa 45, pescado asado 65, carne asada 85. Con poca hambre se elige lo sencillo, y en la comida del día, lo más rico.
 - Caminos construidos: la orilla de pasto es la de los senderos (pieza `fringe`), con piedras sueltas y tierra donde topan con uno.
 - A veces llegan gemelas (`TWIN_ODDS`), sin pasar de siete.

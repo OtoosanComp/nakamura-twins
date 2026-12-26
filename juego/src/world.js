@@ -1,5 +1,5 @@
 // Geometría del mundo: río, senderos, recursos, obstáculos, movimiento y rutas. Sin nada de pantalla.
-import { MAP, HOME, CLEARING, HW, HH, SOLID, SPAN, BUILDS, BODY, FORD_HALF, AMOUNT, setGround } from './config.js';
+import { MAP, HOME, CLEARING, HW, HH, SOLID, SPAN, BUILDS, BODY, FORD_HALF, AMOUNT, SIZES, setGround } from './config.js';
 import { CLASSIC, classicLand, randomLand, nearestOn } from './land.js';
 
 // Azar repetible: con la misma semilla sale el mismo bosque, así el guardado solo anota lo que cambió.
@@ -163,6 +163,10 @@ function openPockets(list) {
   }
   return list;
 }
+
+// De qué tamaño salió: troncos que da un árbol o piedras que da una roca. Los chicos caen en menos golpes.
+export function sizeOf(r) { const all = SIZES[r.look] || SIZES[r.type]; return all ? all[Math.floor(hash(Math.round(r.x * 16), Math.round(r.y * 16), 130) * all.length)] : 0; }
+export const blowOf = r => { const n = sizeOf(r); return r.type === 'boulder' ? 1 : n <= 1 ? r.max : r.type === 'tree' && n === 2 ? 2 : 1; }; // cuánto le quita cada golpe
 
 // Índice espacial: solo se revisan los recursos cercanos, no los del mapa entero.
 export const CELL = 4;
